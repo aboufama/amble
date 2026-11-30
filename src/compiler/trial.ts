@@ -18,6 +18,9 @@ const KEYS: Array<[string, string]> = [
 
 const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+/** A page game's trial plays this many times faster than life. */
+const TRIAL_SPEED = 8;
+
 /** Plays `project` (with its compiled game) for `seconds`, and returns what went wrong, as "Target (script): message". */
 export async function trialRun(project: Project, seconds: number, signal?: AbortSignal): Promise<string[]> {
   // (Not where there is no real browser to run the player in, like the unit tests' jsdom.)
@@ -55,11 +58,12 @@ export async function trialRun(project: Project, seconds: number, signal?: Abort
 }
 
 /**
- * A page game's trial (a 3D game: page.ts): the page plays hidden for a moment, with the keys that
- * start and steer a game pressed, and what it reports as wrong is returned, each with its line
- * ("[line 12]") when it has one. Errors only: a warning is not a reason to hold a game back.
+ * A page game's trial (a 3D game: page.ts): the page plays hidden for a few seconds, several times
+ * faster than life (about twenty seconds of the game), with the keys that start it, steer it and
+ * fire held, and what it reports as wrong is returned, each with its line ("[line 12]") when it has
+ * one. Errors only: a warning is not a reason to hold a game back.
  */
-export async function pageTrial(page: string, signal?: AbortSignal, ms = 1600): Promise<string[]> {
+export async function pageTrial(page: string, signal?: AbortSignal, ms = 2600): Promise<string[]> {
   if (typeof document === 'undefined' || /jsdom/i.test(navigator.userAgent)) return [];
   const box = document.createElement('div');
   box.setAttribute('aria-hidden', 'true');
@@ -74,19 +78,22 @@ export async function pageTrial(page: string, signal?: AbortSignal, ms = 1600): 
       if (level === 'error') problems.push(message);
     },
   });
+  host.fast = TRIAL_SPEED;
   try {
     host.load({ mode: '3d', title: '', targets: [], page }, true);
     for (let waited = 0; !loaded && !problems.length && waited < 8000 && !signal?.aborted; waited += 100) await pause(100);
     if (!loaded && !problems.length && !signal?.aborted) problems.push('The page never finished loading.');
-    // Enter and Space start a game from its title card; the arrows steer it.
-    const keys: Array<[string, string]> = [['Enter', 'Enter'], [' ', 'Space'], ['ArrowUp', 'ArrowUp'], ['ArrowRight', 'ArrowRight'], ['ArrowLeft', 'ArrowLeft'], [' ', 'Space']];
+    // Enter and Space start a game from its title card; then Space is held (whatever fires, fires) while the arrows steer.
+    const keys: Array<[string, string]> = [['Enter', 'Enter'], ['ArrowUp', 'ArrowUp'], ['ArrowRight', 'ArrowRight'], ['ArrowLeft', 'ArrowLeft'], ['ArrowDown', 'ArrowDown'], ['ArrowLeft', 'ArrowLeft'], ['ArrowRight', 'ArrowRight']];
     const end = performance.now() + ms;
     for (let i = 0; loaded && performance.now() < end && !signal?.aborted; i++) {
       const [key, code] = keys[i % keys.length];
+      host.key('down', ' ', 'Space');
       host.key('down', key, code);
-      await pause(160);
+      await pause(170);
       host.key('up', key, code);
-      await pause(90);
+      host.key('up', ' ', 'Space');
+      await pause(60);
     }
   } finally {
     host.destroy();

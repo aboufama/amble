@@ -11,7 +11,6 @@
 import { AiError, chatText, effectiveSettings, type AiSettings, type Transport } from './openai';
 import { harness } from './harness';
 import { answersGuide } from './ask';
-import { creativeSeed, sparksGuide } from './sparks';
 import { aheadGuide, answersChange, applyEdits, checkPage, editUser, EDIT_SYSTEM, mendPage, PAGE_SYSTEM, pageNotes, pageOf, pageUser, parseEdits, readPage, watchPage, type Ahead, type PageInfo } from './page';
 import { traceEvent } from '../project/traces';
 import { pageTrial } from './trial';
@@ -174,7 +173,6 @@ export async function buildPageGame(project: Project, opts: CompileOptions, b: P
 
   // A whole new game. What it says of itself reaches the map as it is written: its name, its cast, their portraits.
   opts.onProgress?.({ stage: 'thinking', message: 'Thinking up your game' });
-  const sparks = harness().sparks ? `\n\n${sparksGuide(creativeSeed())}` : '';
   const broken = "Amble couldn't get this game working. Press Play to try again.";
   // Written ahead, while the author answered: their answers are added to that page as a change.
   if (opts.ahead) {
@@ -208,7 +206,8 @@ export async function buildPageGame(project: Project, opts: CompileOptions, b: P
       }
     }
   }
-  const told = (opts.answers ? `\n\n${answersGuide(opts.answers)}` : '') + sparks;
+  // (No creative seed for a page game: its random material and mood re-themed what was asked for: a fighter jet came out among soap bubbles.)
+  const told = opts.answers ? `\n\n${answersGuide(opts.answers)}` : '';
   const watch = watchPage({
     title: (title) => opts.onOutline?.({ title }),
     game: (info) => {
@@ -249,11 +248,10 @@ export function writeAhead(o: { idea: string; rules: string[]; questions: string
   let finished = false;
   const page = (async () => {
     try {
-      const sparks = harness().sparks ? `\n\n${sparksGuide(creativeSeed())}` : '';
       const reply = await chatText(o.transport, {
         model: o.settings.model,
         system: PAGE_SYSTEM,
-        user: pageUser({ idea: o.idea, rules: o.rules, told: `\n\n${aheadGuide(o.questions)}${sparks}` }),
+        user: pageUser({ idea: o.idea, rules: o.rules, told: `\n\n${aheadGuide(o.questions)}` }),
         name: 'amble_page',
         reasoningEffort: harness().gameEffort ?? o.settings.reasoningEffort,
         kind: 'code',

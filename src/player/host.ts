@@ -78,6 +78,8 @@ export class PlayerHost {
   iframe: HTMLIFrameElement;
   /** Which player the iframe runs. */
   mode: WorldMode = '2d';
+  /** A page game plays this many times faster than life (a trial run: src/compiler/trial.ts). */
+  fast = 1;
   /** A page game is its own player: the page the frame holds now (null: one of Amble's players). */
   private page: string | null = null;
   /** That page's hash (null with it). */
@@ -160,7 +162,7 @@ export class PlayerHost {
     note(hash);
     this.loading = hash;
     this.handlers.onState?.('idle');
-    this.swap(pageDocument(page, { origin: window.location.origin, base: base(), run, models: !models }));
+    this.swap(pageDocument(page, { origin: window.location.origin, base: base(), run, models: !models, fast: this.fast }));
   }
 
   /** Rebuilds the iframe with the other player (2D or 3D); messages wait for its hello. */

@@ -152,6 +152,9 @@ let x = 2;
     expect(doc).toContain('const wantModels = false;');
     expect(pageDocument(PAGE, { origin: 'https://amble.example', base: 'https://amble.example/', run: false, models: true })).toContain('const wantModels = true;');
     expect(doc).not.toContain('MODELS;');
+    // It plays as fast as life, unless it is a trial.
+    expect(doc).toContain('const fast = 1;');
+    expect(pageDocument(PAGE, { origin: 'https://amble.example', base: 'https://amble.example/', run: true, fast: 8 })).toContain('const fast = 8;');
     // The frame's own head comes first, then the page as it is.
     expect(doc.startsWith('<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src \'none\';')).toBe(true);
     expect(doc.endsWith(`</script></head>${PAGE}`)).toBe(true);

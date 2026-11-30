@@ -42,6 +42,33 @@ const SHIM = `(() => {
   let held = [];
   const raf = window.requestAnimationFrame.bind(window);
   window.requestAnimationFrame = (fn) => { if (running || drawn++ < 6) return raf(fn); held.push(fn); return 0; };
+  // A trial (src/compiler/trial.ts) plays the page faster than life, to see more of it in the time it has: each real frame
+  // runs several of the page's frames, on a clock that moves a sixtieth of a second for each.
+  const fast = FAST;
+  if (fast > 1) {
+    let clock = performance.now();
+    try { performance.now = () => clock; } catch (e) {}
+    let queue = [];
+    let asked = false;
+    let ids = 0;
+    const pump = () => {
+      asked = false;
+      for (let i = 0; i < fast && queue.length; i++) {
+        const batch = queue;
+        queue = [];
+        clock += 1000 / 60;
+        for (const q of batch) {
+          try { q.fn(clock); } catch (e) {
+            const at = /srcdoc:(\d+):\d+/.exec(String(e && e.stack));
+            post(Object.assign({ type: 'error', phase: 'run', message: String((e && e.message) || e).slice(0, 500) }, at ? { line: Number(at[1]) } : {}));
+          }
+        }
+      }
+      if (queue.length && !asked) { asked = true; raf(pump); }
+    };
+    window.requestAnimationFrame = (fn) => { const id = ++ids; queue.push({ id, fn }); if (!asked) { asked = true; raf(pump); } return id; };
+    window.cancelAnimationFrame = (id) => { queue = queue.filter((q) => q.id !== id); };
+  }
   const audio = [];
   for (const name of ['AudioContext', 'webkitAudioContext']) {
     const Real = window[name];
@@ -208,13 +235,16 @@ function withHead(page: string, head: string): string {
 /**
  * The frame's document for a page game: locked, with Three.js and Amble's controls. `run`: it starts playing at once.
  * `models`: it also draws each character's model, for the map (once per page is enough: see host.ts).
+ * `fast`: it plays this many times faster than life (a trial run).
  * The frame's own <head> comes first, whole, and then the page exactly as it is: the browser folds the
  * page's doctype, <html> and <head> into the ones already there. (Looking for the page's <head> to put
  * the lock in would let the page say where: `<!--<head>-->` put it in a comment.) No line break outside
  * the script, so the page's first line starts on the line the script ends on: see PAGE_LINE_OFFSET.
  */
-export function pageDocument(page: string, opts: { origin: string; base: string; run: boolean; models?: boolean }): string {
-  const shim = SHIM.replace('let running = RUN;', `let running = ${opts.run ? 'true' : 'false'};`).replace('const wantModels = MODELS;', `const wantModels = ${opts.models ? 'true' : 'false'};`);
+export function pageDocument(page: string, opts: { origin: string; base: string; run: boolean; models?: boolean; fast?: number }): string {
+  const shim = SHIM.replace('let running = RUN;', `let running = ${opts.run ? 'true' : 'false'};`)
+    .replace('const wantModels = MODELS;', `const wantModels = ${opts.models ? 'true' : 'false'};`)
+    .replace('const fast = FAST;', `const fast = ${Math.max(1, Math.min(16, Math.round(opts.fast ?? 1)))};`);
   const head = `<meta http-equiv="Content-Security-Policy" content="${policy(opts.origin)}"><script>${shim}</script><script type="importmap">${importMap(`${opts.base}${THREE_PATH}`)}</script>`;
   return `<!doctype html><html><head>${head}</head>${page}`;
 }
