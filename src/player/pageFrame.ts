@@ -6,7 +6,7 @@
  *  - Three.js, by an import map to Amble's own copy (/lib/three@version, or a CDN for an exported page);
  *  - a small script that speaks the player's protocol for it: hello, start and stop (it holds the
  *    page's animation frames and sound while stopped), a picture of the stage, keys sent from the
- *    editor, and what goes wrong.
+ *    editor, what goes wrong, and a picture of each character's own 3D model, for the map.
  * The frame's head comes before anything of the page's, so nothing the page says (it may be a
  * stranger's, in a shared project) can move the lock or run ahead of it.
  */
@@ -80,6 +80,83 @@ const SHIM = `(() => {
     } catch (e) {}
     post({ type: 'snapshot', id, dataUrl: url });
   };
+  // The map shows the game's own models. The page names the function that builds each character
+  // (window.ambleModels); each is built here once and drawn alone, on a clear background.
+  const wantModels = MODELS;
+  const portraits = async () => {
+    const made = window.ambleModels;
+    const names = made && typeof made === 'object' ? Object.keys(made).filter((n) => typeof made[n] === 'function').slice(0, 12) : [];
+    if (!names.length) return false;
+    const pictures = {};
+    let renderer = null;
+    try {
+      const T = await import('three');
+      const size = 320;
+      const canvas = document.createElement('canvas');
+      renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true });
+      renderer.setPixelRatio(1);
+      renderer.setSize(size, size, false);
+      renderer.setClearColor(0x000000, 0);
+      const fov = 24;
+      const t = Math.tan((fov * Math.PI) / 360);
+      // Seen from the front, a little to one side and from above.
+      const dir = new T.Vector3(0.6, 0.4, 1).normalize();
+      for (const name of names) {
+        try {
+          let model = made[name]();
+          if (!model || !model.isObject3D) continue;
+          // (One that is already in the game stays there: its copy is drawn.)
+          if (model.parent) model = model.clone(true);
+          const scene = new T.Scene();
+          const sun = new T.DirectionalLight(0xffffff, 2.2);
+          sun.position.set(-1.5, 3, 2.5);
+          scene.add(new T.HemisphereLight(0xffffff, 0xa3a8b5, 1.8), sun, model);
+          scene.updateMatrixWorld(true);
+          // The box around what can be seen of it.
+          const box = new T.Box3();
+          const part = new T.Box3();
+          const grow = (o) => {
+            if (!o.visible) return;
+            if (o.geometry && (o.isMesh || o.isLine || o.isPoints)) {
+              if (o.isInstancedMesh || o.isSkinnedMesh) { o.computeBoundingBox(); part.copy(o.boundingBox); }
+              else { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); part.copy(o.geometry.boundingBox); }
+              if (!part.isEmpty()) box.union(part.applyMatrix4(o.matrixWorld));
+            }
+            for (const c of o.children) grow(c);
+          };
+          grow(model);
+          if (box.isEmpty()) box.setFromObject(model);
+          if (box.isEmpty()) continue;
+          const center = box.getCenter(new T.Vector3());
+          const camera = new T.PerspectiveCamera(fov, 1, 0.01, 1000);
+          camera.position.copy(center).add(dir);
+          camera.lookAt(center);
+          camera.updateMatrixWorld(true);
+          const view = camera.matrixWorld.clone().invert();
+          // As near as it can be with every corner of the box in the picture.
+          let d = 0;
+          for (let i = 0; i < 8; i++) {
+            const v = new T.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).applyMatrix4(view);
+            d = Math.max(d, Math.abs(v.x) / t + v.z + 1, Math.abs(v.y) / t + v.z + 1);
+          }
+          d = Math.max(d * 1.06, 0.001);
+          camera.position.copy(center).addScaledVector(dir, d);
+          camera.near = d / 50;
+          camera.far = d * 20;
+          camera.updateProjectionMatrix();
+          camera.lookAt(center);
+          renderer.render(scene, camera);
+          pictures[name] = canvas.toDataURL('image/png');
+          scene.remove(model);
+        } catch (e) {}
+      }
+    } catch (e) {}
+    if (renderer) { try { renderer.dispose(); } catch (e) {} }
+    post({ type: 'models', pictures });
+    return true;
+  };
+  // (A page may name its models a moment after it loads: asked three times, then there are none.)
+  const askModels = (n) => portraits().then((ok) => { if (ok) return; if (n < 2) setTimeout(() => askModels(n + 1), n ? 2500 : 500); else post({ type: 'models', pictures: {} }); }, () => {});
   const down = new Set();
   const key = (phase, k, code) => {
     if (phase === 'down') down.add(code + '|' + k); else down.delete(code + '|' + k);
@@ -95,7 +172,7 @@ const SHIM = `(() => {
     else if (m.type === 'greenFlag') go(true);
   });
   post({ type: 'hello' });
-  window.addEventListener('load', () => { post({ type: 'loaded' }); post({ type: 'status', state: running ? 'running' : 'idle' }); if (running) window.focus(); });
+  window.addEventListener('load', () => { post({ type: 'loaded' }); post({ type: 'status', state: running ? 'running' : 'idle' }); if (running) window.focus(); if (wantModels) setTimeout(() => askModels(0), 0); });
 })();`;
 
 /** How many lines the script above puts before the page's own (errors say lines of the page as it was written). */
@@ -118,13 +195,15 @@ function withHead(page: string, head: string): string {
 
 /**
  * The frame's document for a page game: locked, with Three.js and Amble's controls. `run`: it starts playing at once.
+ * `models`: it also draws each character's model, for the map (once per page is enough: see host.ts).
  * The frame's own <head> comes first, whole, and then the page exactly as it is: the browser folds the
  * page's doctype, <html> and <head> into the ones already there. (Looking for the page's <head> to put
  * the lock in would let the page say where: `<!--<head>-->` put it in a comment.) No line break outside
  * the script, so the page's first line starts on the line the script ends on: see PAGE_LINE_OFFSET.
  */
-export function pageDocument(page: string, opts: { origin: string; base: string; run: boolean }): string {
-  const head = `<meta http-equiv="Content-Security-Policy" content="${policy(opts.origin)}"><script>${SHIM.replace('let running = RUN;', `let running = ${opts.run ? 'true' : 'false'};`)}</script><script type="importmap">${importMap(`${opts.base}${THREE_PATH}`)}</script>`;
+export function pageDocument(page: string, opts: { origin: string; base: string; run: boolean; models?: boolean }): string {
+  const shim = SHIM.replace('let running = RUN;', `let running = ${opts.run ? 'true' : 'false'};`).replace('const wantModels = MODELS;', `const wantModels = ${opts.models ? 'true' : 'false'};`);
+  const head = `<meta http-equiv="Content-Security-Policy" content="${policy(opts.origin)}"><script>${shim}</script><script type="importmap">${importMap(`${opts.base}${THREE_PATH}`)}</script>`;
   return `<!doctype html><html><head>${head}</head>${page}`;
 }
 

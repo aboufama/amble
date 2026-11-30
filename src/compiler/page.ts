@@ -6,7 +6,10 @@
  *
  *   <title>             the game's name
  *   #amble-game         JSON: how to play, the world, and each character (its part, what it does, who it meets)
- *   #amble-icons        an SVG <symbol> per character: its portrait, for the map
+ *   #amble-icons        an SVG <symbol> per character: its portrait, for the map while the page is written
+ *
+ * and its script names the function that builds each character (window.ambleModels), so the map can
+ * show the game's own 3D models once the page runs (the frame draws them: src/player/pageFrame.ts).
  *
  * A change to the game is a few find-and-replace edits to the page (the manifest and icons with it).
  * The page runs in the player's sandboxed frame (src/player/pageFrame.ts adds Three.js and the
@@ -53,7 +56,8 @@ const START = `# What the page starts with (Amble reads these as you write them,
      "characters": [ { "name": one or two words, "role": its part, 1 to 3 words a kid would say ("you", "chases you", "the prize", "the boss"), "does": [2 or 3 things it does, 2 to 4 words each], "meets": [ { "who": another character's name, "then": what happens and then its score or effect after a colon ("catches you: -1 heart", "collects it: +1") } ] } ] }
    Every kind of thing that acts in the game is a character: the player first, at most 8. Scenery is not. Each meeting is told once, by the one that does it.
 3. First in the <body>: <svg id="amble-icons" width="0" height="0" style="position:absolute" aria-hidden="true"> with one <symbol data-name="the character's name" viewBox="0 0 64 64"> per character: its portrait, flat, in the same shapes and colours as its 3D model, bold and simple, filling the box.
-Then the rest: the styles, the HUD, the game.`;
+Then the rest: the styles, the HUD, the game.
+4. In the game's script, each character is built by a function of its own. It takes nothing, returns a new THREE.Group with the whole character in it (standing on y = 0, its face and front toward +Z, at the size it has in the game) and touches nothing else: no scene.add, no game state. The game makes its characters by calling these same functions. Right after them, when the script first runs (not when the game starts): window.ambleModels = { "the character's name": itsFunction, ... } with every name in "characters". Amble calls each one and draws what it returns on the map, so the map shows the game's real models.`;
 
 export const PAGE_SYSTEM = `You make complete, polished, original 3D browser games for Amble, a game maker for kids. A child gave you their idea; you write the game they pictured as ONE self-contained HTML page with Three.js. It should look and feel like a real game someone would want to keep playing, not a tech demo.
 
@@ -93,6 +97,7 @@ what they become
 
 # Keep the page true
 - Its start is what Amble shows of the game: the "amble-game" JSON (how to play, the world, each character with what it does and who it meets) and the "amble-icons" symbols (a portrait per character, data-name its name). Keep them in step with the game: a new character gets an entry and a symbol, one that is removed loses both, one that looks different gets a new portrait.
+- window.ambleModels names the function that builds each character (it takes nothing, returns a new THREE.Group with the character facing +Z, and touches nothing else): Amble draws those on the map. Keep it in step too: a new character gets a function and an entry, one that is removed loses its entry. A page without window.ambleModels gets one with your edits when its characters are already built by functions like that; otherwise leave it out.
 ${RULES}
 - ${FOR_CHILDREN}
 - No errors in the console. Run the changed game in your head: nothing undefined, nothing left half-wired.`;

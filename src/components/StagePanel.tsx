@@ -340,6 +340,7 @@ export function StagePanel() {
       },
       onLog: (level, message) => store().addLog(level, message),
       onSpriteMoved: moveSpriteFromStage,
+      onModels: (pictures) => store().setModels(store().project.id, pictures),
     });
     hostRef.current = host;
     registerPlayer(host);

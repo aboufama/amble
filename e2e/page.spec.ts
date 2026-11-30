@@ -41,7 +41,10 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color('#2a5db0');
 const camera = new THREE.PerspectiveCamera(50, 4 / 3, 0.1, 50);
 camera.position.z = 4;
-const box = new THREE.Mesh(new RoundedBoxGeometry(1.4, 1.4, 1.4, 4, 0.2), new THREE.MeshNormalMaterial());
+const makeBox = () => { const g = new THREE.Group(); g.add(new THREE.Mesh(new RoundedBoxGeometry(1.4, 1.4, 1.4, 4, 0.2), new THREE.MeshNormalMaterial())); return g; };
+const makeStar = () => { const g = new THREE.Group(); const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.5), new THREE.MeshStandardMaterial({ color: '#ffe27a' })); m.position.y = 0.5; g.add(m); return g; };
+window.ambleModels = { Box: makeBox, Star: makeStar };
+const box = makeBox();
 scene.add(box);
 const speed = 1;
 let frames = 0;
@@ -250,6 +253,29 @@ test('a 3D game is one page the model writes: it plays in the locked frame, its 
   await expect(node('Box').locator('img')).toBeVisible();
   await expect(node('Star').locator('img')).toBeVisible();
   await expect(node('Blue Room')).toBeVisible();
+  // Each one is the game's own 3D model, drawn alone by the page's frame (not the flat portrait the page came with): a
+  // picture with the model in it, on a clear background.
+  for (const name of ['Box', 'Star']) {
+    await expect(node(name).locator('img')).toHaveAttribute('src', /^data:image\/png;base64,/);
+    const drawn = await node(name).locator('img').evaluate(async (img: HTMLImageElement) => {
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      const ctx = c.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      const px = ctx.getImageData(0, 0, c.width, c.height).data;
+      let solid = 0;
+      for (let i = 3; i < px.length; i += 4) if (px[i] > 200) solid++;
+      return { size: c.width, corner: px[3], solid: solid / (px.length / 4) };
+    });
+    expect(drawn.size).toBe(320);
+    expect(drawn.corner).toBe(0);
+    expect(drawn.solid).toBeGreaterThan(0.08);
+    expect(drawn.solid).toBeLessThan(0.9);
+  }
+  // The game on the stage is as it was: one box in it, and no errors.
+  expect((await editor(page)).errors).toBe(0);
 
   // Stop holds it still; Play starts it over from its first frame.
   await page.getByRole('button', { name: 'Stop' }).click();

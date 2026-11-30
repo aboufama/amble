@@ -8,7 +8,16 @@ export interface PlayerHandlers {
   onError?(error: PlayerError): void;
   onLog?(level: 'log' | 'warn' | 'error', message: string): void;
   onSpriteMoved?(name: string, x: number, y: number): void;
+  /** The pictures of the game's own 3D models, by character name in lower case ({}: it has none, or isn't a page game). */
+  onModels?(pictures: Record<string, string>): void;
 }
+
+/** Each page's models as pictures, once a frame has drawn them (by the page's hash), so they are drawn once and not on every Play. */
+const modelsOf = new Map<string, Record<string, string>>();
+const MODELS_KEPT = 24;
+
+/** The name a character's model picture goes by. */
+export const modelKey = (name: string): string => name.trim().toLowerCase();
 
 const base = (): string => new URL(import.meta.env?.BASE_URL ?? '/', window.location.href).href;
 
@@ -73,6 +82,8 @@ export class PlayerHost {
   mode: WorldMode = '2d';
   /** A page game is its own player: the page the frame holds now (null: one of Amble's players). */
   private page: string | null = null;
+  /** That page's hash (null with it). */
+  private pageHash: string | null = null;
   /** The page the frame is still loading, as noted in storage (null: none, or it has loaded). */
   private loading: string | null = null;
   private ready = false;
@@ -128,6 +139,10 @@ export class PlayerHost {
     this.page = page;
     this.mode = '3d';
     const hash = `${page.length.toString(36)}-${hashString(page)}`;
+    this.pageHash = hash;
+    // Its models, if a frame drew them before (the same game's last ones stay on the map until this page's come).
+    const models = modelsOf.get(hash);
+    if (models) this.handlers.onModels?.(models);
     if (noted() === hash && !begun.has(hash)) {
       // An earlier visit began to load this page and never saw it loaded. Not again by itself: Play tries once more.
       waiting.add(hash);
@@ -147,7 +162,7 @@ export class PlayerHost {
     note(hash);
     this.loading = hash;
     this.handlers.onState?.('idle');
-    this.swap(pageDocument(page, { origin: window.location.origin, base: base(), run }));
+    this.swap(pageDocument(page, { origin: window.location.origin, base: base(), run, models: !models }));
   }
 
   /** Rebuilds the iframe with the other player (2D or 3D); messages wait for its hello. */
@@ -155,6 +170,7 @@ export class PlayerHost {
     if (mode === this.mode && this.page === null) return;
     this.mode = mode;
     this.page = null;
+    this.pageHash = null;
     this.settle();
     this.swap();
   }
@@ -194,6 +210,23 @@ export class PlayerHost {
         const url: unknown = msg.dataUrl;
         this.snapshots.get(msg.id)?.(typeof url === 'string' && (url.startsWith('data:image/jpeg;base64,') || url.startsWith('data:image/png;base64,')) ? url : null);
         this.snapshots.delete(msg.id);
+        break;
+      }
+      case 'models': {
+        if (this.pageHash === null) break;
+        // Pictures and nothing else, a few of them: what a page game's frame sends here is whatever its page likes.
+        const given: unknown = msg.pictures;
+        const pictures: Record<string, string> = {};
+        for (const [name, url] of given && typeof given === 'object' ? Object.entries(given as Record<string, unknown>).slice(0, 12) : []) {
+          if (typeof url === 'string' && url.startsWith('data:image/png;base64,') && url.length < 600_000) pictures[modelKey(name).slice(0, 80)] = url;
+        }
+        modelsOf.delete(this.pageHash);
+        modelsOf.set(this.pageHash, pictures);
+        for (const old of modelsOf.keys()) {
+          if (modelsOf.size <= MODELS_KEPT) break;
+          modelsOf.delete(old);
+        }
+        this.handlers.onModels?.(pictures);
         break;
       }
     }
@@ -246,6 +279,7 @@ export class PlayerHost {
       return;
     }
     this.switchMode(pkg.mode === '3d' ? '3d' : '2d');
+    this.handlers.onModels?.({});
     this.send({ type: 'load', pkg, start });
   }
 

@@ -129,6 +129,10 @@ let x = 2;
     expect(doc).toContain('"three":"https://amble.example/lib/three@0.187.0/build/three.module.js"');
     expect(doc).toContain('let running = true;');
     expect(pageDocument(PAGE, { origin: 'https://amble.example', base: 'https://amble.example/', run: false })).toContain('let running = false;');
+    // The characters' models are drawn for the map only when asked (once per page).
+    expect(doc).toContain('const wantModels = false;');
+    expect(pageDocument(PAGE, { origin: 'https://amble.example', base: 'https://amble.example/', run: false, models: true })).toContain('const wantModels = true;');
+    expect(doc).not.toContain('MODELS;');
     // The frame's own head comes first, then the page as it is.
     expect(doc.startsWith('<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src \'none\';')).toBe(true);
     expect(doc.endsWith(`</script></head>${PAGE}`)).toBe(true);

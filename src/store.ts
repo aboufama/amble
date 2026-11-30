@@ -88,6 +88,8 @@ export interface EditorState {
   /** Words can't build without a sign-in or a key: found on the last try, until the settings or the sign-in change. */
   needsAccount: boolean;
   run: { state: RunState; errors: PlayerError[]; logs: LogEntry[] };
+  /** A 3D game's characters as its own models, drawn by its page on the stage: pictures by name (lower case), and the game they are of. */
+  models: { game: string; pictures: Record<string, string> };
   dialog: null | 'settings' | 'about' | 'share';
   /** Home is shown: a page of its own, in place of the editor (which stays as it is underneath). */
   home: boolean;
@@ -131,6 +133,7 @@ export interface EditorState {
   setCompile(patch: Partial<EditorState['compile']>): void;
   setNeedsAccount(needs: boolean): void;
   setRunState(state: RunState): void;
+  setModels(game: string, pictures: Record<string, string>): void;
   addError(error: PlayerError): void;
   addLog(level: LogEntry['level'], message: string): void;
   clearRunOutput(): void;
@@ -183,6 +186,7 @@ export const useStore = create<EditorState>()(
     compile: { status: 'idle', progress: null, error: null, building: [], forPlay: false, failed: [] },
     needsAccount: false,
     run: { state: 'loading', errors: [], logs: [] },
+    models: { game: '', pictures: {} },
     dialog: null,
     home: false,
     homeFromEditor: false,
@@ -270,6 +274,12 @@ export const useStore = create<EditorState>()(
     setRunState: (state) =>
       set((s) => {
         s.run.state = state;
+      }),
+    setModels: (game, pictures) =>
+      set((s) => {
+        // (Nothing to nothing is no change: a 2D game says "none" every time it loads.)
+        if (!Object.keys(pictures).length && !Object.keys(s.models.pictures).length) return;
+        s.models = { game, pictures };
       }),
     addError: (error) =>
       set((s) => {

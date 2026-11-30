@@ -112,6 +112,8 @@ export type FromPlayer =
   /** A sprite was dragged to a new place on the stopped stage (editor only, 2D). */
   | { type: 'spriteMoved'; name: string; x: number; y: number }
   /** The stage as a JPEG data URL, or null if it can't be drawn. */
-  | { type: 'snapshot'; id: number; dataUrl: string | null };
+  | { type: 'snapshot'; id: number; dataUrl: string | null }
+  /** A page game's characters, each one's own 3D model drawn alone (PNG data URLs by name; none when the page names no models). */
+  | { type: 'models'; pictures: Record<string, string> };
 
 export const CHANNEL = 'amble-player';
