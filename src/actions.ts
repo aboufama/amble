@@ -502,6 +502,31 @@ export function fixProblems(): void {
   void compile(problems.length ? problems.slice(0, 30) : ['The game does not behave the way the blocks describe. Review it carefully.']);
 }
 
+/** A 3D game is put right by itself this many times per visit; after that, the warning button and its Fix are the way. */
+const SELF_FIXES = 2;
+const selfFixed = new Map<string, number>();
+let selfFixTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * A 3D game (a page) reported an error while it was being played. It was tried before it was handed
+ * over (pageBuild.ts), but a trial can't reach everything: so the first errors of a game are sent
+ * to be fixed without anyone asking, a moment after they happen (others often follow at once), and
+ * the game starts again mended.
+ */
+export function gameWentWrong(): void {
+  const s = useStore.getState();
+  const id = s.project.id;
+  if (selfFixTimer || controller || s.needsAccount || !isPageGame(s.project) || !s.project.compiled?.page) return;
+  if ((selfFixed.get(id) ?? 0) >= SELF_FIXES) return;
+  selfFixTimer = setTimeout(() => {
+    selfFixTimer = null;
+    const now = useStore.getState();
+    if (controller || now.project.id !== id || !now.run.errors.length || !now.project.compiled?.page) return;
+    selfFixed.set(id, (selfFixed.get(id) ?? 0) + 1);
+    fixProblems();
+  }, 700);
+}
+
 // -----------------------------------------------------------------------------
 // Sign in with ChatGPT (through Codex, when Amble runs on your computer)
 // -----------------------------------------------------------------------------

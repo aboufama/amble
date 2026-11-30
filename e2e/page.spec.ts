@@ -78,7 +78,7 @@ interface Call {
   user: string;
 }
 
-async function mockModel(page: Page, calls: Call[], editReply: (call: Call) => string = () => EDIT, asks: object = { questions: [], starters: [] }) {
+async function mockModel(page: Page, calls: Call[], editReply: (call: Call) => string = () => EDIT, asks: object = { questions: [], starters: [] }, built: string = PAGE) {
   await page.route('https://api.openai.com/v1/**', async (route) => {
     const body = JSON.parse(route.request().postData() ?? '{}');
     const name: string = body.response_format?.json_schema?.name ?? '';
@@ -86,7 +86,7 @@ async function mockModel(page: Page, calls: Call[], editReply: (call: Call) => s
     const user: string = body.messages?.[1]?.content ?? '';
     const kind: Call['kind'] = name === 'amble_ask' ? 'ask' : name ? 'other' : /^You change a 3D game/.test(system) ? 'edit' : 'page';
     calls.push({ kind, system, user });
-    const reply = kind === 'ask' ? JSON.stringify(asks) : kind === 'page' ? PAGE : kind === 'edit' ? editReply({ kind, system, user }) : '{}';
+    const reply = kind === 'ask' ? JSON.stringify(asks) : kind === 'page' ? built : kind === 'edit' ? editReply({ kind, system, user }) : '{}';
     await route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream', 'access-control-allow-origin': '*' }, body: sse(reply) });
   });
 }
@@ -412,4 +412,36 @@ test('a 3D game is written while its questions are answered, and the answers are
   await expect.poll(async () => (await running(page))?.speed, { timeout: 30_000 }).toBe(2);
   expect((await editor(page)).errors).toBe(0);
   for (const name of ['Box', 'Star']) await expect(node(name).locator('img')).toHaveAttribute('src', /^data:image\/png;base64,/);
+});
+
+// A game with a fault no trial finds: it only goes wrong when X is pressed.
+const FAULTY = PAGE.replace("window.addEventListener('keydown', (e) => window.__keys.push(e.code));", "window.addEventListener('keydown', (e) => { window.__keys.push(e.code); if (e.code === 'KeyX') explode(); });");
+const MENDS_X = `<<<<<<< FIND
+if (e.code === 'KeyX') explode();
+=======
+if (e.code === 'KeyX') window.__mended = true;
+>>>>>>> END`;
+
+test('a 3D game that goes wrong while it is played is put right by itself, and starts again', async ({ page }) => {
+  const calls: Call[] = [];
+  await mockModel(page, calls, () => MENDS_X, undefined, FAULTY);
+  expect(FAULTY).toContain('explode()');
+  await makeBoxGame(page);
+  // Tried before it was handed over, and nothing went wrong then: no fix was asked for.
+  expect(calls.map((c) => c.kind)).toEqual(['ask', 'page']);
+  expect((await editor(page)).errors).toBe(0);
+
+  // The player presses X: the game breaks. Nobody presses Fix.
+  await page.locator('.stage-shell').click();
+  await page.keyboard.press('x');
+  await expect.poll(() => calls.filter((c) => c.kind === 'edit').length, { timeout: 20_000 }).toBe(1);
+  const fix = calls.find((c) => c.kind === 'edit')!;
+  expect(fix.user).toContain('explode is not defined');
+  expect(fix.user).toContain("(at: window.addEventListener('keydown'");
+  // Mended, it plays again, with nothing wrong.
+  await expect.poll(async () => (await editor(page)).page.includes('window.__mended = true;'), { timeout: 60_000 }).toBe(true);
+  await expect.poll(async () => (await editor(page)).build, { timeout: 30_000 }).toBe('done');
+  await expect.poll(async () => (await editor(page)).run, { timeout: 30_000 }).toBe('running');
+  expect((await editor(page)).errors).toBe(0);
+  expect((await editor(page)).page).not.toContain('explode()');
 });

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PlayerHost } from '../player/host';
-import { addWish, changeWorld, hasGameLine, moveSpriteFromStage, previewProject, registerPlayer, startGame, stopGame } from '../actions';
+import { addWish, changeWorld, hasGameLine, moveSpriteFromStage, previewProject, registerPlayer, startGame, stopGame, gameWentWrong } from '../actions';
 import { confirmUser } from '../prompt';
 import { compileNeedsRequest, type BuildPreview, type CompileProgress } from '../compiler/compile';
 import { sketchUrl } from '../compiler/sketch';
@@ -337,6 +337,8 @@ export function StagePanel() {
       onError: (e) => {
         store().addError(e);
         store().setOutputTab('problems');
+        // (A 3D game mends itself the first times it goes wrong.)
+        gameWentWrong();
       },
       onLog: (level, message) => store().addLog(level, message),
       onSpriteMoved: moveSpriteFromStage,
