@@ -23,7 +23,7 @@ import { CAST_SCHEMA, CAST_WRITER_GUIDE, CAST_WRITER_GUIDE_SLIM, castWriterPart,
 import { artBrief, styleWords } from '../project/styles';
 import { cleanNotes, mapAfterBuild } from '../project/gameMap';
 import { hashString, uid } from '../project/ids';
-import type { EarlyModels } from './earlyModels';
+import type { Ahead } from './page';
 import type { CompiledAsset, CompiledCode, CompiledGame, CompiledPiece, CompiledQuestion, CompiledSprite, MapNote, Project } from '../project/types';
 
 export type CompileStage = 'preparing' | 'thinking' | 'writing' | 'checking' | 'repairing' | 'assets' | 'done';
@@ -64,7 +64,9 @@ export interface CompileOptions {
    * words for the writer (`guide`); `take` hands over the drawing for a job that asks for the same
    * thing; `seed` is what the map already shows of them.
    */
-  starters?: { guide: string; take(job: AssetJob): Promise<CompiledAsset | null> | null; seed?: Pick<BuildPreview, 'cast' | 'drawings' | 'notes'>; /** A 3D game's first models, begun then too (earlyModels.ts). */ models?: EarlyModels };
+  starters?: { guide: string; take(job: AssetJob): Promise<CompiledAsset | null> | null; seed?: Pick<BuildPreview, 'cast' | 'drawings' | 'notes'> };
+  /** A 3D game's page, being written from the idea alone since the questions went up (pageBuild.ts): the answers are added to it. */
+  ahead?: Ahead;
   onProgress?(p: CompileProgress): void;
   /** A new game's title and how to play, as soon as the model has written them (while the rest is made). */
   onOutline?(o: { title?: string; howToPlay?: string }): void;

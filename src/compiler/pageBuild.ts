@@ -1,9 +1,10 @@
 /**
  * Builds a page game (a 3D game: see page.ts). A new game is one request, streamed: its name, its
  * characters and their portraits show on the map as they arrive, and the page that follows is the
- * game. Characters modelled while the author answered questions (earlyModels.ts) are not written
- * again: the game calls them, and their scripts go into its page. A change is a request for a few
- * edits to the page; so is a fix. Before anyone sees a page it is checked (it parses, and it plays
+ * game. When the author is asked questions first, the page is begun from the idea alone the moment
+ * the questions go up (writeAhead), and their answers are then added to it as a change: by the time
+ * they have answered, most of the game is written. A change is a request for a few edits to the
+ * page; so is a fix. Before anyone sees a page it is checked (it parses, and it plays
  * for a moment, hidden, without an error); what is wrong is sent back to be put right, a few times
  * over, and a page that is still broken is never handed over.
  */
@@ -11,8 +12,7 @@ import { AiError, chatText, effectiveSettings, type AiSettings, type Transport }
 import { harness } from './harness';
 import { answersGuide } from './ask';
 import { creativeSeed, sparksGuide } from './sparks';
-import { modelsGuide, withModels } from './earlyModels';
-import { applyEdits, checkPage, editUser, EDIT_SYSTEM, mendPage, PAGE_SYSTEM, pageNotes, pageOf, pageUser, parseEdits, readPage, watchPage, type PageInfo } from './page';
+import { aheadGuide, answersChange, applyEdits, checkPage, editUser, EDIT_SYSTEM, mendPage, PAGE_SYSTEM, pageNotes, pageOf, pageUser, parseEdits, readPage, watchPage, type Ahead, type PageInfo } from './page';
 import { traceEvent } from '../project/traces';
 import { pageTrial } from './trial';
 import type { PieceRequest } from './codegen';
@@ -42,6 +42,9 @@ export const isPageGame = (project: Project): boolean => project.mode === '3d' &
 
 /** How many times a page with something wrong is sent back to be put right before it is given up on. */
 const FIX_ROUNDS = 3;
+
+/** A page written ahead is kept once this much of a usual page is written when the answers come in; with less, it is written again with the answers in it. */
+const AHEAD_WORTH = 0.25;
 
 /** How long a page usually is, in characters: for the progress bar. */
 const USUAL = 30_000;
@@ -172,11 +175,40 @@ export async function buildPageGame(project: Project, opts: CompileOptions, b: P
   // A whole new game. What it says of itself reaches the map as it is written: its name, its cast, their portraits.
   opts.onProgress?.({ stage: 'thinking', message: 'Thinking up your game' });
   const sparks = harness().sparks ? `\n\n${sparksGuide(creativeSeed())}` : '';
-  // The characters modelled while the author answered: the ones that are ready (it waits a little for the rest).
-  const early = (await opts.starters?.models?.settle()) ?? [];
-  if (opts.starters?.models) traceEvent('models ready', early.map((m) => m.name));
-  const modelled = new Set(early.map((m) => m.name.toLowerCase()));
-  const told = (opts.answers ? `\n\n${answersGuide(opts.answers)}` : '') + (early.length ? `\n\n${modelsGuide(early)}` : '') + sparks;
+  const broken = "Amble couldn't get this game working. Press Play to try again.";
+  // Written ahead, while the author answered: their answers are added to that page as a change.
+  if (opts.ahead) {
+    const ahead = opts.ahead;
+    if (opts.answers && !ahead.finished() && ahead.written() < USUAL * AHEAD_WORTH) {
+      // Answered almost at once: little is written yet, and writing it with the answers in is as quick as adding them after.
+      ahead.stop();
+      traceEvent('written ahead', 'barely begun: written again with the answers');
+    } else {
+      const tick = setInterval(() => writing(ahead.written()), 300);
+      const base = await ahead.page.finally(() => clearInterval(tick));
+      if (opts.signal?.aborted) throw new DOMException('Stopped', 'AbortError');
+      traceEvent('written ahead', base ? { chars: base.length } : 'did not come out: written again');
+      if (base) {
+        let page = base;
+        if (opts.answers) {
+          opts.onProgress?.({ stage: 'writing', message: 'Adding your answers', chars: Math.round(14_000 * 0.8) });
+          try {
+            page = await change(base, { changes: [answersChange(opts.answers)] });
+          } catch (err) {
+            if (opts.signal?.aborted) throw err;
+            // The answers couldn't be added as edits: the game is written again with them in (below).
+            traceEvent('written ahead', 'the answers could not be added: written again');
+            page = '';
+          }
+        }
+        if (page) {
+          opts.onProgress?.({ stage: 'checking', message: 'Checking the code' });
+          return done(await sound(page, broken), b.modelName(t, settings), true);
+        }
+      }
+    }
+  }
+  const told = (opts.answers ? `\n\n${answersGuide(opts.answers)}` : '') + sparks;
   const watch = watchPage({
     title: (title) => opts.onOutline?.({ title }),
     game: (info) => {
@@ -185,8 +217,7 @@ export async function buildPageGame(project: Project, opts: CompileOptions, b: P
       opts.onCast?.({ note: notes[0] });
       info.characters.forEach((c, i) => opts.onCast?.({ cast: { name: c.name, description: c.role, x: 0, y: 0 }, note: notes[i + 1] }));
     },
-    // (One that is modelled already is on the map as its model: its flat portrait doesn't take its place.)
-    icon: (name, svg) => void (modelled.has(name.toLowerCase()) || opts.onSketch?.({ target: name, name: 'portrait', kind: 'costume', svg, done: true })),
+    icon: (name, svg) => opts.onSketch?.({ target: name, name: 'portrait', kind: 'costume', svg, done: true }),
   });
   const reply = await chatText(t, {
     model,
@@ -199,11 +230,46 @@ export async function buildPageGame(project: Project, opts: CompileOptions, b: P
     onProgress: (p) => p.phase === 'writing' && writing(p.chars),
     onText: watch,
   });
-  const written = pageOf(reply);
-  if (!/<html[\s>]/i.test(written) || written.length < 400) throw new AiError("The game didn't come out as a page. Press Play to try again.");
-  const page = withModels(written, early);
+  const page = pageOf(reply);
+  if (!/<html[\s>]/i.test(page) || page.length < 400) throw new AiError("The game didn't come out as a page. Press Play to try again.");
   opts.onProgress?.({ stage: 'checking', message: 'Checking the code' });
-  return done(await sound(page, "Amble couldn't get this game working. Press Play to try again."), b.modelName(t, settings), true);
+  return done(await sound(page, broken), b.modelName(t, settings), true);
+}
+
+/**
+ * Begins a new game's page from the idea alone, while its author answers `questions` about it: what
+ * it says of itself reaches `watch` as it is written (its name, its cast, their portraits), as a
+ * whole build's does. The answers are added afterwards (buildPageGame, `opts.ahead`).
+ */
+export function writeAhead(o: { idea: string; rules: string[]; questions: string[]; transport: Transport; settings: AiSettings; signal?: AbortSignal; watch: Parameters<typeof watchPage>[0] }): Ahead {
+  const stop = new AbortController();
+  if (o.signal?.aborted) stop.abort();
+  o.signal?.addEventListener('abort', () => stop.abort());
+  let chars = 0;
+  let finished = false;
+  const page = (async () => {
+    try {
+      const sparks = harness().sparks ? `\n\n${sparksGuide(creativeSeed())}` : '';
+      const reply = await chatText(o.transport, {
+        model: o.settings.model,
+        system: PAGE_SYSTEM,
+        user: pageUser({ idea: o.idea, rules: o.rules, told: `\n\n${aheadGuide(o.questions)}${sparks}` }),
+        name: 'amble_page',
+        reasoningEffort: harness().gameEffort ?? o.settings.reasoningEffort,
+        kind: 'code',
+        signal: stop.signal,
+        onProgress: (p) => void (p.phase === 'writing' && (chars = p.chars)),
+        onText: watchPage(o.watch),
+      });
+      const written = pageOf(reply);
+      return /<html[\s>]/i.test(written) && written.length >= 400 ? written : null;
+    } catch {
+      return null;
+    } finally {
+      finished = true;
+    }
+  })();
+  return { page, written: () => chars, finished: () => finished, stop: () => stop.abort() };
 }
 
 /** A page's characters as the editor keeps them: a sprite each (the same one as before, by name), and its portrait. */

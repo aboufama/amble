@@ -31,8 +31,8 @@ export interface Harness {
   askFirst: boolean;
   /** While the author answers (askFirst), the first drawings start: what the idea itself settles (starters.ts). */
   starters: boolean;
-  /** While the author answers, a 3D game's first characters are modelled (earlyModels.ts), and the game that follows calls them instead of writing them again. */
-  earlyModels: boolean;
+  /** While the author answers, a 3D game is already being written from the idea alone; their answers are then added to it as a change (pageBuild.ts). */
+  writeAhead: boolean;
   /** A creative seed for each new game: three random sparks that steer what the idea leaves open. */
   sparks: boolean;
   /** Reasoning for each backdrop (null: artEffort). A backdrop at low reasoning thought 4-7 seconds before its first stroke. */
@@ -178,7 +178,7 @@ export const DEFAULT_HARNESS: Harness = {
   askQuestions: 4,
   askFirst: true,
   starters: true,
-  earlyModels: false,
+  writeAhead: true,
   sparks: true,
   streamEdits: true,
   editProvider: null,

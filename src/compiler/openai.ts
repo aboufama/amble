@@ -255,7 +255,6 @@ const OUTPUT_CAPS: Record<string, number> = {
   sound_recipe: 3_000,
   amble_page: 40_000,
   amble_page_edit: 24_000,
-  amble_model: 8_000,
 };
 
 export function outputCap(req: Pick<ChatJsonRequest, 'schemaName' | 'reasoningEffort'>): number | undefined {

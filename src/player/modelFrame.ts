@@ -1,7 +1,7 @@
 /**
  * Draws a page's 3D models without showing the page: a hidden frame, locked like the stage's
  * (pageFrame.ts), runs it and sends back a picture of each model its script names
- * (window.ambleModels). For models made before their game is (src/compiler/earlyModels.ts).
+ * (window.ambleModels). For a game written ahead of its author's answers (src/compiler/pageBuild.ts): its models show on the map while they are still answering.
  */
 import { CHANNEL } from './protocol';
 import { modelPictures, pageDocument } from './pageFrame';

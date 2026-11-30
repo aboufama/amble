@@ -1,10 +1,12 @@
-import { compileNeedsRequest, compileProject, inputHash, NO_ACCOUNT, piecesToWrite, WORLD_AIM, type CompileOptions } from './compiler/compile';
+import { compileNeedsRequest, compileProject, inputHash, NO_ACCOUNT, piecesToWrite, WORLD_AIM, type BuildPreview, type CompileOptions } from './compiler/compile';
 import { startersGuide } from './compiler/starters';
-import { isPageGame } from './compiler/pageBuild';
+import { isPageGame, writeAhead } from './compiler/pageBuild';
+import { pageNotes, type Ahead } from './compiler/page';
+import { drawModels } from './player/modelFrame';
 import { modelKey } from './player/pageFrame';
 import { projectFreedom } from './compiler/codegen';
 import { isDisabled, oneLine, topBlocks } from './compiler/serialize';
-import { AiError } from './compiler/openai';
+import { AiError, effectiveSettings, resolveTransport } from './compiler/openai';
 import { harness } from './compiler/harness';
 import { askFirst, askPlayer } from './asking';
 import { beginTrace, endTrace, traceEvent } from './project/traces';
@@ -74,6 +76,30 @@ function runGame(): void {
 function isTyping(): boolean {
   const el = document.activeElement as HTMLElement | null;
   return Boolean(el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)));
+}
+
+/** A page written ahead whose request is still being set up (the way to the model is looked up first). */
+function lateAhead(starting: Promise<Ahead | null>): Ahead {
+  let real: Ahead | null = null;
+  let stopped = false;
+  let failed = false;
+  void starting.then(
+    (a) => {
+      real = a;
+      failed = !a;
+      if (stopped) a?.stop();
+    },
+    () => (failed = true),
+  );
+  return {
+    page: starting.then((a) => (a ? a.page : null)).catch(() => null),
+    written: () => real?.written() ?? 0,
+    finished: () => failed || Boolean(real?.finished()),
+    stop: () => {
+      stopped = true;
+      real?.stop();
+    },
+  };
 }
 
 /** Stop: stops the game, and a build the flag asked for (a quiet build carries on, without starting the game). */
@@ -236,6 +262,8 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
   let answers: string | undefined = kept || undefined;
   /** What was drawn while the author answered (starters.ts), for the build that follows. */
   let starters: CompileOptions['starters'];
+  /** A 3D game's page, being written since the questions went up (pageBuild.ts). */
+  let ahead: Ahead | undefined;
   if (first) {
     const mode = project.mode === '3d' ? '3d' : '2d';
     const waiting = { stage: 'preparing' as const, message: 'Waiting for your answers' };
@@ -246,7 +274,57 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
       const asked = await askFirst(idea!, store.settings, controller.signal, {
         mode,
         style: projectStyle(project),
-        models: isPageGame(project),
+        // A 3D game starts being written the moment its questions are up: from the idea alone, with the answers added after.
+        onQuestions: (questions) => {
+          if (!harness().writeAhead || !isPageGame(project) || ahead) return;
+          const preview: BuildPreview = { drawings: [], cast: [], notes: [] };
+          const show = () => {
+            seed = { cast: [...(preview.cast ?? [])], drawings: [...preview.drawings], notes: [...(preview.notes ?? [])] };
+            if (useStore.getState().compile.status === 'running' && useStore.getState().projectLoads === loads) useStore.getState().setCompile({ progress: { ...waiting, preview: { ...preview, ...seed } } });
+          };
+          const draw = (sketch: BuildPreview['drawings'][number]) => {
+            preview.drawings = [...preview.drawings.filter((d) => d.target !== sketch.target), sketch];
+            show();
+          };
+          const signal = controller!.signal;
+          ahead = lateAhead(
+            (async () => {
+              const t = await resolveTransport(store.settings);
+              if (!t) return null;
+              traceEvent('writing ahead', questions.map((q) => q.ask));
+              const writing = writeAhead({
+                idea: idea!,
+                rules: [],
+                questions: questions.map((q) => q.ask),
+                transport: t,
+                settings: effectiveSettings(store.settings, t),
+                signal,
+                watch: {
+                  title: (title) => void ((preview.title = title), show()),
+                  game: (info) => {
+                    const notes = pageNotes({ title: '', ...info });
+                    preview.notes = notes;
+                    preview.cast = info.characters.map((c) => ({ name: c.name, description: c.role, x: 0, y: 0 }));
+                    show();
+                  },
+                  icon: (name, svg) => draw({ target: name, name: 'portrait', kind: 'costume', svg, done: true }),
+                },
+              });
+              // Written before the answers are in: its characters' own 3D models go on the map in place of their flat portraits.
+              void writing.page.then(async (page) => {
+                if (!page || signal.aborted) return;
+                const pictures = await drawModels(page, signal);
+                if (signal.aborted || useStore.getState().projectLoads !== loads || !Object.keys(pictures).length) return;
+                for (const c of preview.cast ?? []) {
+                  const url = pictures[modelKey(c.name)];
+                  if (url) draw({ target: c.name, name: 'portrait', kind: 'costume', svg: '', url, done: true });
+                }
+                useStore.getState().setModels(project.id, pictures);
+              });
+              return writing;
+            })(),
+          );
+        },
         onSketches: (names, sketches) => {
           const place = names.find((s) => s.kind === 'scenery');
           seed = {
@@ -254,18 +332,12 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
             drawings: sketches,
             ...(place ? { notes: [{ name: 'World', role: 'the world', does: [], meets: [] }] } : {}),
           };
-          if (useStore.getState().compile.status !== 'running' || useStore.getState().projectLoads !== loads) return;
-          useStore.getState().setCompile({ progress: { ...waiting, preview: { ...seed, drawings: [...sketches] } } });
-          // A 3D game's early models are its characters' own: the map keeps showing them once the game is built, until its page has drawn them all.
-          const drawn = sketches.filter((s) => s.url);
-          if (drawn.length) useStore.getState().setModels(project.id, Object.fromEntries(drawn.map((s) => [modelKey(s.target), s.url!])));
+          if (useStore.getState().compile.status === 'running' && useStore.getState().projectLoads === loads) useStore.getState().setCompile({ progress: { ...waiting, preview: { ...seed, drawings: [...sketches] } } });
         },
       });
       answers = asked.answers || undefined;
-      if (asked.models) {
-        starters = { guide: '', take: () => null, seed, models: asked.models };
-        traceEvent('models', asked.models.list.map((s) => s.name));
-      }
+      // What the page written ahead has shown of itself stays on the map while the answers are added.
+      if (ahead && seed) starters = { guide: '', take: () => null, seed };
       if (asked.starters) {
         const drawn = asked.starters;
         starters = { guide: startersGuide(drawn.list, mode), take: (job) => drawn.take(job), seed };
@@ -331,6 +403,7 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
         picks,
         answers,
         starters,
+        ahead,
         aim: made?.aimAt,
         onProgress: instant
           ? undefined

@@ -49,7 +49,7 @@ export interface Sketch {
   kind: 'costume' | 'backdrop';
   svg: string;
   done: boolean;
-  /** A finished picture to show as it is, in place of the SVG (a 3D model, drawn: earlyModels.ts). */
+  /** A finished picture to show as it is, in place of the SVG (a 3D model, drawn: src/player/modelFrame.ts). */
   url?: string;
 }
 

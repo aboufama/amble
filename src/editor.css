@@ -735,6 +735,17 @@
   animation: drawing 1.2s var(--ease-in-out) infinite alternate;
 }
 
+/* Named, and still being made (a 3D model arrives whole, a few seconds on): a soft shape holds its place. */
+.map-node.drawing .map-node-figure:empty::before {
+  content: '';
+  width: 42px;
+  height: 50px;
+  margin-bottom: 6px;
+  border-radius: 21px 21px 15px 15px;
+  background: var(--rim);
+  animation: drawing 0.9s var(--ease-in-out) infinite alternate;
+}
+
 @keyframes drawing {
   from {
     opacity: 0.55;

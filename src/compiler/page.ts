@@ -57,7 +57,7 @@ const START = `# What the page starts with (Amble reads these as you write them,
    Every kind of thing that acts in the game is a character: the player first, at most 8. Scenery is not. Each meeting is told once, by the one that does it.
 3. First in the <body>: <svg id="amble-icons" width="0" height="0" style="position:absolute" aria-hidden="true"> with one <symbol data-name="the character's name" viewBox="0 0 64 64"> per character: its portrait, flat, in the same shapes and colours as its 3D model, bold and simple, filling the box.
 Then the rest: the styles, the HUD, the game.
-4. In the game's script, each character is built by a function of its own. It takes nothing, returns a new THREE.Group with the whole character in it (standing on y = 0, its face and front toward +Z, at the size it has in the game) and touches nothing else: no scene.add, no game state. The game makes its characters by calling these same functions. Right after them, when the script first runs (not when the game starts): Object.assign((window.ambleModels ||= {}), { "the character's name": itsFunction, ... }) with every name in "characters". Amble calls each one and draws what it returns on the map, so the map shows the game's real models.`;
+4. In the game's script, each character is built by a function of its own. It takes nothing, returns a new THREE.Group with the whole character in it (standing on y = 0, its face and front toward +Z, at the size it has in the game) and touches nothing else: no scene.add, no game state. The game makes its characters by calling these same functions. Right after them, when the script first runs (not when the game starts): window.ambleModels = { "the character's name": itsFunction, ... } with every name in "characters". Amble calls each one and draws what it returns on the map, so the map shows the game's real models.`;
 
 export const PAGE_SYSTEM = `You make complete, polished, original 3D browser games for Amble, a game maker for kids. A child gave you their idea; you write the game they pictured as ONE self-contained HTML page with Three.js. It should look and feel like a real game someone would want to keep playing, not a tech demo.
 
@@ -107,6 +107,29 @@ export function pageUser(o: { idea: string; rules: string[]; told: string }): st
   const lines = [`Their idea: "${o.idea.trim().slice(0, 600)}"`];
   if (o.rules.length) lines.push(`They also asked for:\n${o.rules.map((r) => `- ${r}`).join('\n')}`);
   return lines.join('\n\n') + o.told;
+}
+
+/** A page being written while its author answers questions about it: its text when done (null: it didn't come out), how far it has got, and a way to give it up. */
+export interface Ahead {
+  page: Promise<string | null>;
+  /** Characters written so far. */
+  written(): number;
+  /** It has finished (one way or the other). */
+  finished(): boolean;
+  stop(): void;
+}
+
+/** For a game written while its author is still answering: what they are being asked, and to leave that open. */
+export function aheadGuide(questions: string[]): string {
+  return `## Their answers come later
+Right now the author is answering these questions about their game:
+${questions.map((q) => `- ${q}`).join('\n')}
+Their answers are added to the game after you finish, as changes to your page. So make the whole game their idea describes, complete and polished, and leave what those questions ask about plain and easy to change: decide nothing there that would have to be undone (no names, powers or twists of your own for those things).`;
+}
+
+/** The author's answers, as a change to a game written before they gave them. */
+export function answersChange(answers: string): string {
+  return `Before this game was finished, its author answered these questions about it, in their own words. Build every answer in, plainly and generously: they are what makes this game theirs (their names, powers, places and twists). Where an answer is about a character or the world, the "amble-game" notes and the portraits follow it too.\n${answers}`;
 }
 
 /** The message for a change (or a fix): the page, and what is asked. */

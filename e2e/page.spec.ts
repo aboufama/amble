@@ -78,7 +78,7 @@ interface Call {
   user: string;
 }
 
-async function mockModel(page: Page, calls: Call[], editReply: (call: Call) => string = () => EDIT) {
+async function mockModel(page: Page, calls: Call[], editReply: (call: Call) => string = () => EDIT, asks: object = { questions: [], starters: [] }) {
   await page.route('https://api.openai.com/v1/**', async (route) => {
     const body = JSON.parse(route.request().postData() ?? '{}');
     const name: string = body.response_format?.json_schema?.name ?? '';
@@ -86,7 +86,7 @@ async function mockModel(page: Page, calls: Call[], editReply: (call: Call) => s
     const user: string = body.messages?.[1]?.content ?? '';
     const kind: Call['kind'] = name === 'amble_ask' ? 'ask' : name ? 'other' : /^You change a 3D game/.test(system) ? 'edit' : 'page';
     calls.push({ kind, system, user });
-    const reply = kind === 'ask' ? JSON.stringify({ questions: [], starters: [] }) : kind === 'page' ? PAGE : kind === 'edit' ? editReply({ kind, system, user }) : '{}';
+    const reply = kind === 'ask' ? JSON.stringify(asks) : kind === 'page' ? PAGE : kind === 'edit' ? editReply({ kind, system, user }) : '{}';
     await route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream', 'access-control-allow-origin': '*' }, body: sse(reply) });
   });
 }
@@ -361,4 +361,55 @@ test("a change that can't be made to work is not kept: the game stays as it was"
   expect(after.page).not.toContain('explode()');
   expect((await running(page))?.speed).toBe(1);
   expect(after.errors).toBe(0);
+});
+
+// The author's answer, added to the game that was written while they answered.
+const ANSWERED = `<<<<<<< FIND
+const speed = 1;
+=======
+const speed = 2; // Boxy spins
+>>>>>>> END`;
+
+test('a 3D game is written while its questions are answered, and the answers are added to it', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window === window.top) (window as unknown as { __ambleHarness: object }).__ambleHarness = { writeAhead: true };
+  });
+  const calls: Call[] = [];
+  await mockModel(page, calls, () => ANSWERED, { questions: [{ ask: 'What is the box called?', choices: [] }], starters: [] });
+  await page.goto('/#home');
+  const home = page.getByRole('region', { name: 'Home' });
+  await home.getByLabel('What do you want to make?').fill('a box that spins in a blue room');
+  await home.getByRole('radio', { name: '3D' }).click();
+  await home.getByRole('button', { name: 'Make my game' }).click();
+
+  // The question is up and nothing is answered, and the game is already being written, from the idea alone.
+  const dialog = page.getByRole('dialog', { name: 'Questions about your game' });
+  await expect(dialog).toContainText('What is the box called?');
+  await expect.poll(() => calls.map((c) => c.kind)).toEqual(['ask', 'page']);
+  expect(calls[1].user).toContain('a box that spins in a blue room');
+  expect(calls[1].user).toContain('## Their answers come later');
+  expect(calls[1].user).toContain('- What is the box called?');
+  // Its characters land on the map behind the question, and then their own 3D models, drawn from the page.
+  const node = (name: string) => page.locator('.map-node', { has: page.locator('.map-node-name', { hasText: new RegExp(`^${name}$`) }) });
+  await expect(node('Box')).toBeVisible();
+  await expect(node('Star')).toBeVisible();
+  for (const name of ['Box', 'Star']) await expect(node(name).locator('img')).toHaveAttribute('src', /^data:image\/png;base64,/, { timeout: 20_000 });
+  await expect(dialog).toBeVisible();
+  expect((await editor(page)).build).toBe('running');
+  expect((await editor(page)).page).toBe('');
+
+  // The answer is in: it is added to the page that is already written, as a change. Nothing is written twice.
+  await dialog.getByLabel('What is the box called?').fill('Boxy');
+  await dialog.getByRole('button', { name: 'Build my game' }).click();
+  await expect.poll(async () => (await editor(page)).build, { timeout: 60_000 }).toBe('done');
+  expect(calls.map((c) => c.kind)).toEqual(['ask', 'page', 'edit']);
+  expect(calls[2].user).toContain('its author answered these questions');
+  expect(calls[2].user).toContain('What is the box called? Boxy.');
+  expect(calls[2].user).toContain('const speed = 1;');
+  const built = await editor(page);
+  expect(built.page).toContain('const speed = 2; // Boxy spins');
+  expect(built.cast).toEqual(['Box', 'Star']);
+  await expect.poll(async () => (await running(page))?.speed, { timeout: 30_000 }).toBe(2);
+  expect((await editor(page)).errors).toBe(0);
+  for (const name of ['Box', 'Star']) await expect(node(name).locator('img')).toHaveAttribute('src', /^data:image\/png;base64,/);
 });
