@@ -144,14 +144,20 @@
 .home-brand {
   display: flex;
   align-items: center;
-  gap: 0;
+  gap: 7px;
   height: 30px;
   margin: 0;
   padding: 0 var(--space-1);
   color: var(--ink-1);
-  font: var(--weight-bold) var(--text-xl) / var(--leading-xl) var(--font-ui);
+  font: var(--weight-bold) 18px / var(--leading-xl) var(--font-ui);
   letter-spacing: -0.02em;
   user-select: none;
+}
+
+/* The mark sits on the name's baseline line: its leaves rise above the letters, its chin rests level with them. */
+.home-brand svg {
+  flex: none;
+  margin-top: -3px;
 }
 
 .home-page {

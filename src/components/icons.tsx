@@ -677,11 +677,14 @@ export const NoteMark = ({ mark, ...p }: P & { mark: keyof typeof NOTE_GLYPHS })
   </svg>
 );
 
-/** Amble's mark for the menu bar: the Amble character's head. */
-export const AmbleMark = ({ size = 26, ...rest }: P) => (
+/**
+ * Amble's mark: the Amble character's head. Outlined in white for a coloured bar (the blocks view's
+ * menu bar), or `inked` in its own browns and greens, as on the site's icon, for a plain surface (Home).
+ */
+export const AmbleMark = ({ size = 26, inked = false, ...rest }: P & { inked?: boolean }) => (
   <svg width={size} height={size} viewBox="0 0 26 26" aria-hidden="true" {...rest}>
-    <path d="M13 6.2c6.2 0 9.8 4.6 9.8 10.3 0 5.3-3.8 8.3-9.8 8.3s-9.8-3-9.8-8.3C3.2 10.8 6.8 6.2 13 6.2z" fill="#ffb347" stroke="#fff" strokeWidth="1.6" />
-    <path d="M13 6.4c-.6-2.6-2.6-4-5.1-3.7.9 2 2.6 3.4 5.1 3.7zM13.3 6.4c.9-2.3 2.8-3.1 4.8-2.6-.9 1.7-2.6 2.6-4.8 2.6z" fill="#86d35f" stroke="#fff" strokeWidth="1.2" strokeLinejoin="round" />
+    <path d="M13 6.2c6.2 0 9.8 4.6 9.8 10.3 0 5.3-3.8 8.3-9.8 8.3s-9.8-3-9.8-8.3C3.2 10.8 6.8 6.2 13 6.2z" fill="#ffb347" stroke={inked ? '#6b3412' : '#fff'} strokeWidth={inked ? 1.3 : 1.6} strokeLinejoin="round" />
+    <path d="M13 6.4c-.6-2.6-2.6-4-5.1-3.7.9 2 2.6 3.4 5.1 3.7zM13.3 6.4c.9-2.3 2.8-3.1 4.8-2.6-.9 1.7-2.6 2.6-4.8 2.6z" fill="#86d35f" stroke={inked ? '#2f6b1f' : '#fff'} strokeWidth={inked ? 1 : 1.2} strokeLinejoin="round" />
     <ellipse cx="11" cy="13.4" rx="2" ry="2.5" fill="#fff" />
     <ellipse cx="16.6" cy="13.4" rx="2" ry="2.5" fill="#fff" />
     <circle cx="11.7" cy="13.9" r="1.1" fill="#2b1a10" />

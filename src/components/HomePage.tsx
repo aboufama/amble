@@ -13,6 +13,7 @@ import { confirmUser } from '../prompt';
 import { copyGame, openGame, pictureOpenGame, removeGame, saveNow, switchToGame, type OpenOptions } from '../games';
 import { listGames, thumbsOf, whenChanged, type GameInfo } from '../project/myGames';
 import { GameDial } from './GameDial';
+import { AmbleMark } from './icons';
 import { Key } from './Keys';
 import { LineIcon } from './LineIcons';
 import { StyleKnob } from './StyleKnob';
@@ -342,7 +343,11 @@ export function HomePage() {
   return (
     <section className="home" aria-label="Home" tabIndex={-1}>
       <header className="home-bar">
-        <h1 className="home-brand">amble</h1>
+        {/* The logo: Amble's mark and its name. */}
+        <h1 className="home-brand">
+          <AmbleMark size={28} inked />
+          amble
+        </h1>
       </header>
       <div className="home-page">
         <div className="home-make">
