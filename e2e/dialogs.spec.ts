@@ -43,7 +43,7 @@ test("confirmations use Amble's dialog, never the browser's", async ({ page }) =
   const home = page.getByRole('region', { name: 'Home' });
   await expect(home).toBeVisible();
   await expect(amble).toBeHidden();
-  await home.getByRole('button', { name: 'Back to editor' }).click();
+  await home.getByRole('button', { name: /^In the editor: / }).click();
   await expect(home).toBeHidden();
   await expect(amble).toBeVisible();
 

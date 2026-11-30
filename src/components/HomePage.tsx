@@ -12,10 +12,10 @@ import { confirmUser } from '../prompt';
 import { copyGame, openGame, pictureOpenGame, removeGame, saveNow, switchToGame, type OpenOptions } from '../games';
 import { listGames, thumbsOf, whenChanged, type GameInfo } from '../project/myGames';
 import { GameDial } from './GameDial';
-import { Icon, Key } from './Keys';
+import { Key } from './Keys';
 import { LineIcon } from './LineIcons';
 import { StyleKnob } from './StyleKnob';
-import { copyText, listHub, myShares, openHubProject, playLink, removeFromHub, reportHub, thumbUrl, type HubEntry, type HubList } from '../hub/hub';
+import { likeGame, listHub, myLikes, myShares, openHubProject, playLink, removeFromHub, reportHub, shareLink, thumbUrl, type HubEntry, type HubList } from '../hub/hub';
 
 const HOME_SEEN = 'amble:start';
 
@@ -36,7 +36,7 @@ function markHomeSeen(): void {
   }
 }
 
-/** Opens Home at My games (File > My games). */
+/** Opens Home at Your projects (File > My games). */
 export function showMyGames(): void {
   useStore.getState().openHome(true);
   window.setTimeout(() => document.getElementById('my-games')?.scrollIntoView({ block: 'start' }), 60);
@@ -114,6 +114,7 @@ export function HomePage() {
   const setDialog = useStore((s) => s.setDialog);
   const notify = useStore((s) => s.notify);
   const openId = useStore((s) => s.project.id);
+  const openTitle = useStore((s) => s.project.title);
   const [idea, setIdea] = useState('');
   const [dial, setDial] = useState<Dial>(DEFAULT_DIAL);
   const [style, setStyle] = useState('');
@@ -127,6 +128,9 @@ export function HomePage() {
   const [hub, setHub] = useState<HubList | null>(null);
   const [mine, setMine] = useState(() => myShares());
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  // Likes: the ones from this browser, and each game's count (from the hub, moved at once by a like here).
+  const [liked, setLiked] = useState(() => myLikes());
+  const [likes, setLikes] = useState<Record<string, number>>({});
   // My games: every game made here, newest first (null while it loads), and their pictures.
   const [games, setGames] = useState<GameInfo[] | null>(null);
   const [thumbs, setThumbs] = useState<Record<string, string | null>>({});
@@ -139,7 +143,10 @@ export function HomePage() {
   };
 
   useEffect(() => {
-    void listHub().then(setHub);
+    void listHub().then((h) => {
+      setHub(h);
+      if (h.ok) setLikes((mine) => ({ ...h.likes, ...mine }));
+    });
     // The game in the editor first gets saved as it is now, and pictured, so its card is up to date.
     void saveNow()
       .then(refreshGames)
@@ -204,6 +211,9 @@ export function HomePage() {
     }
   };
 
+  // The game in the editor comes first.
+  const mineFirst = games ? [...games.filter((g) => g.id === openId), ...games.filter((g) => g.id !== openId)] : [];
+
   const words = idea.trim();
   // On "My blocks" Amble makes nothing: the sentence goes on the stage, and the blocks are the game.
   const makes = dial > 0;
@@ -248,18 +258,44 @@ export function HomePage() {
       notify((err as Error).message, 'error');
     }
   };
-  const copyLink = async (id: string) => {
-    if (await copyText(playLink(id))) {
+  const share = async (id: string, title: string) => {
+    const how = await shareLink(id, title);
+    if (how === 'copied') {
       setCopiedId(id);
       window.setTimeout(() => setCopiedId((c) => (c === id ? null : c)), 1600);
-    } else notify(playLink(id), 'info');
+    } else if (how === 'failed') notify(playLink(id), 'info');
   };
+  const toggleLike = async (id: string) => {
+    const on = !liked[id];
+    // At once on the page; the hub's own count follows.
+    setLiked((l) => {
+      const next = { ...l };
+      if (on) next[id] = true;
+      else delete next[id];
+      return next;
+    });
+    setLikes((n) => ({ ...n, [id]: Math.max(0, (n[id] ?? 0) + (on ? 1 : -1)) }));
+    const count = await likeGame(id, on);
+    if (count !== null) setLikes((n) => ({ ...n, [id]: count }));
+  };
+  /** A game's Like and Share, as on any gallery. */
+  const cardActions = (id: string, title: string) => (
+    <>
+      <Key small className={`hub-action hub-like ${liked[id] ? 'on' : ''}`} aria-pressed={Boolean(liked[id])} aria-label={`${liked[id] ? 'Unlike' : 'Like'} ${title}`} title={liked[id] ? 'Unlike' : 'Like'} onClick={() => void toggleLike(id)}>
+        <LineIcon name="heart" />
+        {(likes[id] ?? 0) > 0 && <span className="hub-like-count">{likes[id]}</span>}
+      </Key>
+      <Key small className="hub-action" aria-label={`Share ${title}`} onClick={() => void share(id, title)}>
+        <LineIcon name="share" /> {copiedId === id ? 'Link copied' : 'Share'}
+      </Key>
+    </>
+  );
   const remove = async (entry: HubEntry) => {
-    if (!(await confirmUser({ title: 'Take it out of the hub', message: `Take “${entry.title}” out of the hub? Its link stops working. Your game itself stays in My games.`, confirmLabel: 'Take it out', danger: true }))) return;
+    if (!(await confirmUser({ title: 'Take it out of the hub', message: `Take “${entry.title}” out of the hub? Its link stops working. Your game itself stays in Your projects.`, confirmLabel: 'Take it out', danger: true }))) return;
     try {
       await removeFromHub(entry.id);
       setMine(myShares());
-      setHub((h) => (h?.ok ? { ok: true, projects: h.projects.filter((p) => p.id !== entry.id) } : h));
+      setHub((h) => (h?.ok ? { ...h, projects: h.projects.filter((p) => p.id !== entry.id) } : h));
     } catch (err) {
       notify((err as Error).message, 'error');
     }
@@ -285,11 +321,6 @@ export function HomePage() {
   return (
     <section className="home" aria-label="Home" tabIndex={-1}>
       <header className="home-bar">
-        {/* Back is where it is in the editor: the top left. */}
-        <Key small className="home-back" onClick={closeHome}>
-          <Icon name="back" size={18} />
-          Back to editor
-        </Key>
         <h1 className="home-brand">amble</h1>
       </header>
       <div className="home-page">
@@ -305,6 +336,7 @@ export function HomePage() {
               value={idea}
               rows={2}
               maxLength={600}
+              placeholder="Describe your game…"
               onChange={(e) => setIdea(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
@@ -314,6 +346,7 @@ export function HomePage() {
               }}
             />
             <div className="home-knobs">
+              <div className="home-knob-set">
               <div className="home-knob">
                 <span className="home-knob-label">World</span>
                 <div className="mode-choice" role="radiogroup" aria-label="2D or 3D">
@@ -335,6 +368,7 @@ export function HomePage() {
                 <span className="home-knob-label">Art style</span>
                 <StyleKnob look="page" value={style} onChange={setStyle} />
               </div>
+              </div>
               <Key kind="accent" className="home-make-button" disabled={!words || busy} onClick={makeGame}>
                 Make my game
               </Key>
@@ -343,44 +377,59 @@ export function HomePage() {
           {makes && account === false && <p className="home-note">Needs an OpenAI API key (Settings).</p>}
         </div>
 
-        {games && games.length > 0 && (
-          <>
-            <h2 className="home-heading" id="my-games">
-              My games
-            </h2>
-            <p className="home-hub-lead">Everything you make is saved here by itself, as you go.</p>
-            <div className="home-demos">
-              {(allGames ? games : games.slice(0, MY_GAMES_SHOWN)).map((game) => (
-                <div key={game.id} className="home-demo hub-card my-game">
-                  <button className="hub-open" onClick={() => void openMine(game)} disabled={busy} aria-label={`My game: ${game.title}`}>
-                    <span className="home-thumb">
-                      {thumbs[game.id] ? <img src={thumbs[game.id]!} alt="" /> : <span className="my-game-tile">{game.title}</span>}
-                      {game.id === openId && <span className="my-game-open">In the editor</span>}
-                    </span>
-                    <span className="home-demo-title">{game.title}</span>
-                    <span className="home-demo-desc">Changed {whenChanged(game.updatedAt)}</span>
-                  </button>
-                  <div className="hub-actions">
-                    <Key small className="hub-action" onClick={() => void copyMine(game)}>
-                      <LineIcon name="copy" /> Make a copy
-                    </Key>
-                    <Key small className="hub-action quiet" onClick={() => void deleteMine(game)}>
-                      Delete
-                    </Key>
-                  </div>
-                </div>
-              ))}
+        {/* Your projects: always here, the one in the editor first. It is the way back to the editor. */}
+        <div className="home-section-head">
+          <h2 className="home-heading" id="my-games">
+            Your projects
+          </h2>
+          <div className="home-section-actions">
+            <Key small onClick={() => void open(() => blankProject(), {})} disabled={busy}>
+              <LineIcon name="plus" /> Empty project
+            </Key>
+            <Key small onClick={() => void openSaved()} disabled={busy}>
+              <LineIcon name="folder" /> Open a saved game
+            </Key>
+          </div>
+        </div>
+        <div className="home-demos">
+          {games && !games.some((g) => g.id === openId) && (
+            <div className="home-demo hub-card in-editor">
+              <button className="hub-open" onClick={closeHome} disabled={busy} aria-label={`In the editor: ${openTitle || 'Untitled game'}`}>
+                <span className="home-thumb">
+                  <span className="my-game-open">In the editor</span>
+                </span>
+                <span className="home-demo-title">{openTitle || 'Untitled game'}</span>
+              </button>
             </div>
-            {games.length > MY_GAMES_SHOWN && (
-              <Key small className="home-more" onClick={() => setAllGames((a) => !a)}>
-                {allGames ? 'Show fewer' : `Show all ${games.length}`}
-              </Key>
-            )}
-          </>
+          )}
+          {(allGames ? mineFirst : mineFirst.slice(0, MY_GAMES_SHOWN)).map((game) => (
+            <div key={game.id} className="home-demo hub-card my-game">
+              <button className="hub-open" onClick={() => void openMine(game)} disabled={busy} aria-label={`${game.id === openId ? 'In the editor' : 'My game'}: ${game.title}`}>
+                <span className="home-thumb">
+                  {thumbs[game.id] ? <img src={thumbs[game.id]!} alt="" /> : <span className="my-game-tile">{game.title}</span>}
+                  {game.id === openId && <span className="my-game-open">In the editor</span>}
+                </span>
+                <span className="home-demo-title">{game.title}</span>
+                <span className="home-demo-desc">Changed {whenChanged(game.updatedAt)}</span>
+              </button>
+              <div className="hub-actions">
+                <Key small className="hub-action" onClick={() => void copyMine(game)}>
+                  <LineIcon name="copy" /> Make a copy
+                </Key>
+                <Key small className="hub-action quiet" onClick={() => void deleteMine(game)}>
+                  Delete
+                </Key>
+              </div>
+            </div>
+          ))}
+        </div>
+        {mineFirst.length > MY_GAMES_SHOWN && (
+          <Key small className="home-more" onClick={() => setAllGames((a) => !a)}>
+            {allGames ? 'Show fewer' : `Show all ${mineFirst.length}`}
+          </Key>
         )}
 
         <h2 className="home-heading">The hub</h2>
-        <p className="home-hub-lead">Open a game to play it, change it, and make it yours. Press <b>Share</b> in the editor to put your own game here.</p>
 
         <h3 className="home-subheading">From Amble</h3>
         <div className="home-demos">
@@ -391,13 +440,8 @@ export function HomePage() {
                   <img src={`demos/${ex.id}.jpg`} alt="" loading="lazy" onError={(e) => (e.currentTarget.style.display = 'none')} />
                 </span>
                 <span className="home-demo-title">{ex.title}</span>
-                <span className="home-demo-desc">{ex.description}</span>
               </button>
-              <div className="hub-actions">
-                <Key small className="hub-action" onClick={() => void copyLink(`demo-${ex.id}`)}>
-                  <LineIcon name="link" /> {copiedId === `demo-${ex.id}` ? 'Copied!' : 'Copy link'}
-                </Key>
-              </div>
+              <div className="hub-actions">{cardActions(`demo-${ex.id}`, ex.title)}</div>
             </div>
           ))}
         </div>
@@ -418,16 +462,10 @@ export function HomePage() {
                     <img src={thumbUrl(entry.id)} alt="" loading="lazy" onError={(e) => (e.currentTarget.style.display = 'none')} />
                   </span>
                   <span className="home-demo-title">{entry.title}</span>
-                  <span className="home-demo-desc">
-                    {entry.author && <span className="hub-author">by {entry.author}</span>}
-                    {entry.author && entry.about ? ' · ' : ''}
-                    {entry.about}
-                  </span>
+                  {entry.author && <span className="home-demo-desc">by {entry.author}</span>}
                 </button>
                 <div className="hub-actions">
-                  <Key small className="hub-action" onClick={() => void copyLink(entry.id)}>
-                    <LineIcon name="link" /> {copiedId === entry.id ? 'Copied!' : 'Copy link'}
-                  </Key>
+                  {cardActions(entry.id, entry.title)}
                   {mine[entry.id] ? (
                     <Key small className="hub-action quiet" onClick={() => void remove(entry)}>
                       Take it out
@@ -442,15 +480,6 @@ export function HomePage() {
             ))}
           </div>
         )}
-
-        <div className="home-foot">
-          <Key onClick={() => void openSaved()} disabled={busy}>
-            <LineIcon name="folder" size={18} /> Open a saved game
-          </Key>
-          <Key onClick={() => void open(() => blankProject(), {})} disabled={busy}>
-            <LineIcon name="plus" size={18} /> Empty project
-          </Key>
-        </div>
       </div>
     </section>
   );

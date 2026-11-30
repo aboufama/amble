@@ -1,4 +1,5 @@
 import { CHANNEL, type FromPlayer, type PlayerError, type RunPackage, type ToPlayer, type WorldMode } from './protocol';
+import { PAGE_LINE_OFFSET, pageDocument } from './pageFrame';
 
 export interface PlayerHandlers {
   onState?(state: 'idle' | 'running' | 'paused' | 'stopped'): void;
@@ -40,6 +41,8 @@ export class PlayerHost {
   iframe: HTMLIFrameElement;
   /** Which player the iframe runs. */
   mode: WorldMode = '2d';
+  /** A page game is its own player: the page the frame holds now (null: one of Amble's players). */
+  private page: string | null = null;
   private ready = false;
   private queue: ToPlayer[] = [];
   private readonly onPointerUp = () => {
@@ -62,26 +65,40 @@ export class PlayerHost {
     container.append(this.iframe);
   }
 
-  private makeFrame(): HTMLIFrameElement {
+  private makeFrame(doc: string = playerSrcdoc(this.mode)): HTMLIFrameElement {
     const iframe = document.createElement('iframe');
     iframe.className = 'player-frame';
     iframe.title = 'Game stage';
     iframe.setAttribute('sandbox', 'allow-scripts allow-pointer-lock');
     iframe.setAttribute('allow', 'autoplay; fullscreen');
-    iframe.srcdoc = playerSrcdoc(this.mode);
+    iframe.srcdoc = doc;
     return iframe;
+  }
+
+  /** Puts another document in the stage's frame; messages wait for its hello. */
+  private swap(doc?: string): void {
+    this.ready = false;
+    this.queue = this.queue.filter((m) => m.type !== 'load');
+    const next = this.makeFrame(doc);
+    this.iframe.replaceWith(next);
+    if (!next.isConnected) this.container.append(next);
+    this.iframe = next;
+  }
+
+  /** A page game: the frame holds the page itself, from its start (`run`: playing, else showing its first frames). */
+  private loadPage(page: string, run: boolean): void {
+    this.page = page;
+    this.mode = '3d';
+    this.handlers.onState?.('idle');
+    this.swap(pageDocument(page, { origin: window.location.origin, base: base(), run }));
   }
 
   /** Rebuilds the iframe with the other player (2D or 3D); messages wait for its hello. */
   private switchMode(mode: WorldMode): void {
-    if (mode === this.mode) return;
+    if (mode === this.mode && this.page === null) return;
     this.mode = mode;
-    this.ready = false;
-    this.queue = this.queue.filter((m) => m.type !== 'load');
-    const next = this.makeFrame();
-    this.iframe.replaceWith(next);
-    if (!next.isConnected) this.container.append(next);
-    this.iframe = next;
+    this.page = null;
+    this.swap();
   }
 
   private handle(msg: FromPlayer): void {
@@ -102,6 +119,8 @@ export class PlayerHost {
       case 'error': {
         const { type: _type, ...error } = msg;
         void _type;
+        // (A page game's lines are counted from its own first line, not from what the frame adds above it.)
+        if (this.page !== null && error.line) error.line = Math.max(1, error.line - PAGE_LINE_OFFSET);
         this.handlers.onError?.(error);
         break;
       }
@@ -159,12 +178,19 @@ export class PlayerHost {
   }
 
   load(pkg: RunPackage, start = false): void {
+    if (pkg.page) {
+      this.loadPage(pkg.page, start);
+      if (start) this.focus();
+      return;
+    }
     this.switchMode(pkg.mode === '3d' ? '3d' : '2d');
     this.send({ type: 'load', pkg, start });
   }
 
   greenFlag(): void {
-    this.send({ type: 'greenFlag' });
+    // A page game starts over from its first frame.
+    if (this.page !== null) this.loadPage(this.page, true);
+    else this.send({ type: 'greenFlag' });
     this.focus();
   }
 

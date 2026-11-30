@@ -3,7 +3,7 @@ import { defineConfig, loadEnv, type Plugin, type Connect } from 'vite';
 import react from '@vitejs/plugin-react';
 import { build } from 'esbuild';
 import path from 'node:path';
-import { readFileSync } from 'node:fs';
+import { cpSync, createReadStream, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { allowedHostsOf, codexBridge, isSameOrigin, type AllowedHosts } from './server/codexBridge.ts';
 import { devOptions, handleAmbleApi, hostedOptions } from './api/amble.ts';
@@ -72,6 +72,54 @@ function playerRuntime(): Plugin {
     },
     async generateBundle() {
       for (const p of players) this.emitFile({ type: 'asset', fileName: p.file, source: await bundle(p.entry, true) });
+    },
+  };
+}
+
+/**
+ * Three.js for page games (3D games are pages the model writes: src/compiler/page.ts). A page runs in
+ * a sandboxed frame with an opaque origin and imports `three` as a module, so Amble serves its own
+ * copy at /lib/three/ for any origin to read: the build files, and the add-ons a game may use.
+ */
+const THREE_ADDONS = ['postprocessing', 'shaders', 'objects', 'geometries', 'math', 'utils', 'effects', 'lines', 'environments', 'misc', 'modifiers', 'curves', 'helpers', 'lights', 'csm'];
+const THREE_BUILD = ['three.module.js', 'three.core.js'];
+function threeForPages(): Plugin {
+  const from = path.join(root, 'node_modules/three');
+  /** The file a /lib/three/ address names, if it is one a page may load. */
+  const fileFor = (url: string): string | null => {
+    const m = /^\/lib\/three\/(build|examples\/jsm)\/([\w./-]+\.js)$/.exec(url);
+    if (!m || m[2].includes('..')) return null;
+    if (m[1] === 'build' ? !THREE_BUILD.includes(m[2]) : !THREE_ADDONS.includes(m[2].split('/')[0])) return null;
+    const file = path.join(from, m[1], m[2]);
+    return existsSync(file) && statSync(file).isFile() ? file : null;
+  };
+  const serve: Connect.NextHandleFunction = (req, res, next) => {
+    const file = fileFor((req.url ?? '').split('?')[0]);
+    if (!file) return next();
+    res.setHeader('content-type', 'text/javascript; charset=utf-8');
+    res.setHeader('access-control-allow-origin', '*');
+    res.setHeader('cache-control', 'public, max-age=3600');
+    createReadStream(file).pipe(res);
+  };
+  let out = '';
+  return {
+    name: 'amble-three-for-pages',
+    configResolved(config) {
+      out = path.resolve(config.root, config.build.outDir);
+    },
+    configureServer(server) {
+      server.middlewares.use(serve);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(serve);
+    },
+    closeBundle() {
+      // (Only for the site's own build: `out` is where it was written.)
+      if (!out || !existsSync(out)) return;
+      const to = path.join(out, 'lib/three');
+      mkdirSync(path.join(to, 'build'), { recursive: true });
+      for (const f of THREE_BUILD) cpSync(path.join(from, 'build', f), path.join(to, 'build', f));
+      for (const d of THREE_ADDONS) cpSync(path.join(from, 'examples/jsm', d), path.join(to, 'examples/jsm', d), { recursive: true });
     },
   };
 }
@@ -159,7 +207,7 @@ export default defineConfig(({ mode }) => {
   return {
     // Relative asset paths, so the build works from any sub-path (e.g. GitHub Pages at /amble/).
     base: './',
-    plugins: [react(), playerRuntime(), openaiProxy(env)],
+    plugins: [react(), playerRuntime(), threeForPages(), openaiProxy(env)],
     // Benchmarks serve over HTTPS (so HTTP/2, like the hosted site, without browsers' six requests at a time
     // per site over HTTP/1.1): AMBLE_DEV_CERT and AMBLE_DEV_KEY name a certificate and its key.
     ...(env.AMBLE_DEV_CERT && env.AMBLE_DEV_KEY ? { server: { https: { cert: readFileSync(env.AMBLE_DEV_CERT), key: readFileSync(env.AMBLE_DEV_KEY) } } } : {}),

@@ -14,6 +14,8 @@ const PATHS = {
   chevron: <path d="M6.5 8.2 10 11.7l3.5-3.5" />,
   code: <path d="M7.4 6.2 3.6 10l3.8 3.8M12.6 6.2l3.8 3.8-3.8 3.8" />,
   link: <path d="M8.6 11.4a3 3 0 0 0 4.2 0l2.6-2.6a3 3 0 0 0-4.2-4.2l-.9.9M11.4 8.6a3 3 0 0 0-4.2 0l-2.6 2.6a3 3 0 0 0 4.2 4.2l.9-.9" />,
+  heart: <path className="heart" d="M10 16.4s-6.3-3.7-6.3-8.2A3.5 3.5 0 0 1 10 6a3.5 3.5 0 0 1 6.3 2.2c0 4.5-6.3 8.2-6.3 8.2z" />,
+  share: <path d="M10 12.5V3.2M6.4 6.6 10 3l3.6 3.6M4.2 10.5v4.6c0 1 .8 1.8 1.8 1.8h8c1 0 1.8-.8 1.8-1.8v-4.6" />,
 } as const;
 
 export type LineIconName = keyof typeof PATHS;

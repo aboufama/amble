@@ -1,5 +1,6 @@
 import { buildRunPackage } from '../player/package';
 import { playerScriptUrl } from '../player/host';
+import { standalonePage } from '../player/pageFrame';
 import { downloadBlob, safeFilename } from './persistence';
 import type { Project } from './types';
 
@@ -18,6 +19,8 @@ async function sha256(text: string): Promise<string> {
 /** Builds a single self-contained HTML file that plays the game (engine and assets inlined). */
 export async function buildGameHtml(project: Project): Promise<string> {
   const pkg = buildRunPackage(project);
+  // A page game is already a page: it leaves with Three.js from a public CDN (the one thing it loads).
+  if (pkg.page) return standalonePage(pkg.page);
   const js = await fetch(playerScriptUrl(pkg.mode)).then((r) => {
     if (!r.ok) throw new Error('Could not load the game engine.');
     return r.text();

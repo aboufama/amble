@@ -69,9 +69,9 @@ export function TopBar() {
 
   return (
     <header className="topbar">
-      <Key small className="topbar-back" aria-label="Back to My games" title="Back to Home: My games, new games and the hub" onClick={() => useStore.getState().openHome(true)}>
+      <Key small className="topbar-back" aria-label="Back to your projects" title="Back to Home: your projects, new games and the hub" onClick={() => useStore.getState().openHome(true)}>
         <Icon name="back" size={18} />
-        My games
+        Your projects
       </Key>
       <label className="topbar-title">
         <input ref={titleRef} value={title} size={Math.max(8, Math.min(28, title.length + 1))} onChange={(e) => update((p) => void (p.title = e.target.value))} aria-label="Project title" placeholder="Untitled game" maxLength={60} />
@@ -110,7 +110,7 @@ export function TopBar() {
               role="menuitem"
               onClick={act(async () => {
                 await copyGame(useStore.getState().project.id, true);
-                notify('This is your copy. The first one is in My games.', 'info');
+                notify('This is your copy. The first one is in Your projects.', 'info');
               })}
             >
               Make a copy

@@ -6,6 +6,7 @@ import { checkPiece } from './pieces';
 import { serializeBlocks } from './serialize';
 import { EDITS_SCHEMA, EDITS_STREAM_SCHEMA, PIECES_SCHEMA, type AssetRequest, type CodeEdit, type PiecesReply } from './schema';
 import { instrumentTargetCode } from './transform';
+import { svgFromDataUrl } from '../project/images';
 import { costumeSets, generateAsset, isPlaceholder, makeSvgSheet, placeholderAsset, referenceOf, type AssetContext, type AssetJob, type Sketch } from './assets';
 import { harness } from './harness';
 import { lintGame } from './lint';
@@ -15,6 +16,7 @@ import { writeGameSplit } from './split';
 import { writeGameFanout } from './fanout';
 import { answersGuide, ASKING_GUIDE } from './ask';
 import { creativeSeed, sparksGuide } from './sparks';
+import { buildPageGame, isPageGame } from './pageBuild';
 import { leanHeaderSchema, parseSections, SECTIONS_GUIDE, sectionsStart, watchSections } from './lean';
 import { LEAN_GUIDE_3D, LEAN_SCHEMA_3D } from './lean';
 import { CAST_SCHEMA, CAST_WRITER_GUIDE, CAST_WRITER_GUIDE_SLIM, castWriterPart, fromLean, headerAssets, LEAN_GUIDE, LEAN_GUIDE_SPRITES_FIRST, leanSchema, watchLean, type LeanHeader, type LeanReply } from './lean';
@@ -56,13 +58,19 @@ export interface PreviewCharacter {
 export interface CompileOptions {
   settings: AiSettings;
   signal?: AbortSignal;
+  /**
+   * The first drawings, begun while the author answered questions (starters.ts): what was drawn, in
+   * words for the writer (`guide`); `take` hands over the drawing for a job that asks for the same
+   * thing; `seed` is what the map already shows of them.
+   */
+  starters?: { guide: string; take(job: AssetJob): Promise<CompiledAsset | null> | null; seed?: Pick<BuildPreview, 'cast' | 'drawings' | 'notes'> };
   onProgress?(p: CompileProgress): void;
   /** A new game's title and how to play, as soon as the model has written them (while the rest is made). */
   onOutline?(o: { title?: string; howToPlay?: string }): void;
   /** Drawings as they are drawn (compileProject passes them on in its progress, as `preview`). */
   onSketch?(sketch: Sketch): void;
   /** A new game's cast, and the map's notes, as they are written (compileProject passes them on in `preview`). */
-  onCast?(c: { cast?: PreviewCharacter; note?: MapNote }): void;
+  onCast?(c: { cast?: PreviewCharacter; note?: MapNote; keep?: string[] }): void;
   /** "Fix": problems from the last run. The pieces of the sprites they mention are written again. */
   fixProblems?: string[];
   /** Start over: write every piece again, and remake compiled characters and art. */
@@ -87,10 +95,14 @@ export interface CompileOptions {
  * Progress with a preview of the game being made: every report carries the title, how to play and
  * the drawings so far, and a new drawing (or a new version of one) reports again, a few times a second.
  */
+const WORLD_NOTE = /^world\s*(?::|$)/i;
+
 function withPreview(options: CompileOptions): CompileOptions {
   const report = options.onProgress;
   if (!report) return options;
-  const preview: BuildPreview = { drawings: [] };
+  // What was drawn while the author answered is on the map already: it stays there.
+  const seed = options.starters?.seed;
+  const preview: BuildPreview = { drawings: [...(seed?.drawings ?? [])], ...(seed?.cast?.length ? { cast: [...seed.cast] } : {}), ...(seed?.notes?.length ? { notes: [...seed.notes] } : {}) };
   let last: CompileProgress = { stage: 'preparing', message: '' };
   let timer: ReturnType<typeof setTimeout> | null = null;
   const send = (p: CompileProgress) => {
@@ -114,8 +126,15 @@ function withPreview(options: CompileOptions): CompileOptions {
       soon();
     },
     onCast: (c) => {
+      // The game is written: what was drawn early for a character it didn't keep leaves the map.
+      if (c.keep && seed) {
+        const names = new Set(c.keep.map((n) => n.toLowerCase()));
+        preview.cast = preview.cast?.filter((x) => names.has(x.name.toLowerCase()));
+        preview.drawings = preview.drawings.filter((d) => d.kind === 'backdrop' || names.has(d.target.toLowerCase()));
+      }
       if (c.cast) preview.cast = [...(preview.cast ?? []).filter((x) => x.name !== c.cast!.name), c.cast];
-      if (c.note) preview.notes = [...(preview.notes ?? []).filter((x) => x.name !== c.note!.name), c.note];
+      // (The world has one note: the game's own replaces the one that stood in for it.)
+      if (c.note) preview.notes = [...(preview.notes ?? []).filter((x) => x.name !== c.note!.name && !(WORLD_NOTE.test(c.note!.name) && WORLD_NOTE.test(x.name))), c.note];
       options.onCast?.(c);
       soon();
     },
@@ -394,7 +413,7 @@ async function writePieces(
   const sections = lean && !mode3d && !castWriter && harness().codeSections && harness().plainOutput && isRoutedModel(settings.model);
   // A new game gets a creative seed (random sparks), so the same idea never comes out the same twice.
   const sparks = freedom && harness().sparks ? `\n\n${sparksGuide(creativeSeed())}` : '';
-  const told = (opts.answers ? `\n\n${answersGuide(opts.answers)}` : opts.picks ? `\n\n${ASKING_GUIDE}` : '') + sparks;
+  const told = (opts.answers ? `\n\n${answersGuide(opts.answers)}` : opts.picks ? `\n\n${ASKING_GUIDE}` : '') + (opts.starters?.guide ? `\n\n${opts.starters.guide}` : '') + sparks;
   const sectionsUser = base + told + `\n\n${SECTIONS_GUIDE}`;
   /** The art asked for so far and the title, for a class read from its section (art its code uses that the cast left out). */
   const askedSoFar: AssetRequest[] = [];
@@ -758,6 +777,21 @@ async function runJobs(jobs: AssetJob[], project: Project, style: string, transp
   const earlier = (job: AssetJob) => (job.kind === 'costume' ? staying.find((a) => a.targetId === job.targetId) : undefined);
   await Promise.all(
     costumeSets(jobs).map(async ({ first, rest }) => {
+      // Drawn already, while the author answered: it is used as it is, and the character's other costumes are drawn from it.
+      const ready = opts.starters?.take(jobs[first]) ?? null;
+      const drawn = ready ? await ready.catch(() => null) : null;
+      if (drawn) {
+        results[first] = drawn;
+        done++;
+        if (drawn.kind === 'image' && drawn.mime === 'image/svg+xml') {
+          const svg = svgFromDataUrl(drawn.dataUrl);
+          if (svg) opts.onSketch?.({ target: jobs[first].targetName, name: jobs[first].name, kind: jobs[first].kind === 'backdrop' ? 'backdrop' : 'costume', svg, done: true });
+        }
+        report();
+        const from = referenceOf(drawn) ?? undefined;
+        await Promise.all(rest.map((index) => make(index, from)));
+        return;
+      }
       const old = earlier(jobs[first]);
       const before = (old && referenceOf(old)) ?? undefined;
       if (settings.artMode === 'image') {
@@ -989,6 +1023,23 @@ export async function compileProject(project: Project, options: CompileOptions):
   const inUse = piecesInUse(plans);
   const brief = briefOf(plans);
   const style = styleOf(plans);
+  // A 3D game is a page the model writes whole (page.ts): its own build.
+  if (isPageGame(project)) {
+    const game = await buildPageGame(project, opts, {
+      previous: previous ?? null,
+      fresh,
+      inUse,
+      brief,
+      style,
+      inputHash: inputHash(project),
+      warnings,
+      issues: plans.flatMap((p) => p.issues.map((i) => ({ targetId: p.targetId, ...i }))),
+      transport: () => requireTransport(opts.settings),
+      modelName: (t, st) => (t.via === 'chatgpt' ? CHATGPT_MODEL_NAME : st.model),
+    });
+    opts.onProgress?.({ stage: 'done', message: 'Done' });
+    return game;
+  }
   const newBrief = !fresh && briefChanged(previous, plans);
 
   const redo = opts.fixProblems?.length ? targetsInProblems(plans, opts.fixProblems) : null;
@@ -1039,6 +1090,7 @@ export async function compileProject(project: Project, options: CompileOptions):
     const result = await writePieces(project, plans, tasks, revisable, cache, transport, settings, opts, warnings, newBrief ? previous!.brief : undefined, onAssets, opts.onOutline);
     reply = result.reply;
     revised = result.revised;
+    if (opts.starters) opts.onCast?.({ keep: (reply.sprites ?? []).map((x) => String(x.name ?? '')) });
     for (const [k, c] of result.code) code.set(k, c);
     for (const w of reply.warnings ?? []) warnings.push(String(w));
   }

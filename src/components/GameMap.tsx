@@ -7,6 +7,7 @@ import { sketchUrl } from '../compiler/sketch';
 import type { BuildPreview } from '../compiler/compile';
 import { STAGE_HEIGHT, STAGE_WIDTH } from '../player/protocol';
 import { gameLineBeingBuilt } from './StagePanel';
+import { LAUNCH_HANG_MS } from './EngineAnimation';
 import { Key } from './Keys';
 import { hashSeed, sketchArrow, sketchRing } from './sketch';
 import { goToVersion } from '../games';
@@ -32,14 +33,17 @@ const reduceMotion = () => typeof window !== 'undefined' && (window.matchMedia?.
  * The characters to show: the game's, with what the build under way has said so far laid over them.
  * A whole new game shows only its new cast (and its world), as they are written and drawn.
  */
-export function shownCharacters(game: MapCharacter[], preview: BuildPreview | undefined, newGame: boolean): Shown[] {
+export function shownCharacters(game: MapCharacter[], preview: BuildPreview | undefined, newGame: boolean, machine = false): Shown[] {
   const drawings = new Map<string, BuildPreview['drawings'][number]>();
+  /** Each character's first finished drawing. */
+  const drawn = new Map<string, BuildPreview['drawings'][number]>();
   let backdrop: BuildPreview['drawings'][number] | undefined;
   for (const d of preview?.drawings ?? []) {
     if (d.kind === 'backdrop') {
       backdrop ??= d;
       continue;
     }
+    if (d.done && !drawn.has(d.target)) drawn.set(d.target, d);
     const had = drawings.get(d.target);
     // Its first drawing once all are done; the one being drawn while they aren't.
     if (!had || (had.done && !d.done)) drawings.set(d.target, d);
@@ -59,13 +63,16 @@ export function shownCharacters(game: MapCharacter[], preview: BuildPreview | un
   const incoming = [...(preview?.cast ?? []).map((c) => c.name), ...drawings.keys()];
   for (const name of incoming) {
     if (names.has(name)) continue;
+    // While the game engine works, a new character lands on the map when the engine has made it: finished, out of its chimney.
+    if (machine && !drawn.has(name)) continue;
     names.add(name);
     const c = preview?.cast?.find((x) => x.name === name);
     base.push({ id: `new:${name}`, name, description: c?.description ?? '', role: '', does: [], meets: [], picture: '', x: c?.x ?? 0, y: c?.y ?? 0, own: false, drawing: true, changing: true });
   }
   return base.map((c) => {
     if (c.world) return c;
-    const d = drawings.get(c.name);
+    // While the game engine works, only finished drawings show (it hands them over whole).
+    const d = machine ? drawn.get(c.name) : drawings.get(c.name);
     const n = notes.get(c.name);
     const picture = d && (!c.picture || c.drawing) ? sketchUrl(d.svg) : c.picture;
     const drawing = d ? !d.done : c.drawing && !c.picture;
@@ -87,10 +94,10 @@ function useSize(ref: React.RefObject<HTMLElement | null>): { width: number; hei
   return size;
 }
 
-/** Where a character comes from, on screen: the top of the game engine while it works, else where it stands on the stage. */
-function stagePoint(c: { x: number; y: number }): { x: number; y: number } | null {
-  const engine = document.querySelector('.engine-art')?.getBoundingClientRect();
-  if (engine && engine.width) return { x: engine.left + engine.width * 0.95, y: engine.top + engine.height * 0.6 };
+/** Where a character comes from, on screen: out of the game engine's chimney while it works (`engine`), else where it stands on the stage. */
+function stagePoint(c: { x: number; y: number }): { x: number; y: number; engine?: boolean } | null {
+  const mouth = document.querySelector('.engine-mouth')?.getBoundingClientRect();
+  if (mouth && (mouth.left || mouth.top)) return { x: mouth.left, y: mouth.top, engine: true };
   const frame = document.querySelector('.stage-frame');
   const r = frame?.getBoundingClientRect();
   if (!r || !r.width) return null;
@@ -132,11 +139,14 @@ export function GameMap() {
   const older = versions.length > 1 && versionAt && versionAt !== versions[0].id ? versions.find((v) => v.id === versionAt) : undefined;
   const matRef = useRef<HTMLDivElement>(null);
   const size = useSize(matRef);
+  // While the author answers questions, their card sits low over the map: the first characters are laid out above it.
+  const asking = useStore((s) => Boolean(s.ask?.first && !s.ask.done));
+  const roomH = asking ? Math.max(220, size.height - 270) : size.height;
   const running = compile.status === 'running';
   const preview = running ? compile.progress?.preview : undefined;
   const newGame = running && Boolean(gameLineBeingBuilt(project, compile.building));
   const game = useGameMap();
-  const shown = useMemo(() => shownCharacters(game, preview, newGame), [game, preview, newGame]);
+  const shown = useMemo(() => shownCharacters(game, preview, newGame, running && !asking), [game, preview, newGame, running, asking]);
 
   // Cards are as tall as the tallest one (measured), so the board's rows line up.
   const [cardH, setCardH] = useState(CARD_H);
@@ -152,16 +162,16 @@ export function GameMap() {
     const fresh = edges !== board.current.edges && notesDone;
     const out = gridLayout(
       shown.map((c) => ({ name: c.name, meets: c.meets.map((m) => m.who), world: c.world })),
-      { width: size.width, height: size.height, cardW: CARD_W, cardH, gapX: GAP_X, gapY: GAP_Y },
+      { width: size.width, height: roomH, cardW: CARD_W, cardH, gapX: GAP_X, gapY: GAP_Y },
       fresh ? undefined : board.current.cells,
     );
     board.current.cells = out.cells;
     if (fresh) board.current.edges = edges;
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shape, size.width, size.height, cardH, projectLoads, newGame, notesDone]);
+  }, [shape, size.width, roomH, cardH, projectLoads, newGame, notesDone]);
   const placed = layout.placed;
-  const area = layout.height;
+  const area = Math.max(layout.height, size.height);
   const at = new Map(placed.map((p) => [p.name, p]));
 
 
@@ -204,13 +214,14 @@ export function GameMap() {
       const r = el.getBoundingClientRect();
       const dx = from.x - (r.left + r.width / 2);
       const dy = from.y - (r.top + r.height / 2);
+      // Out of the engine: it leaves from the top of its jump, one after another (as the engine lets them out).
       el.animate(
         [
-          { transform: `translate(${dx}px, ${dy}px) scale(0.4)`, opacity: 0 },
-          { transform: `translate(${dx}px, ${dy}px) scale(0.5)`, opacity: 1, offset: 0.15 },
+          { transform: `translate(${dx}px, ${dy}px) scale(${from.engine ? 0.58 : 0.4})`, opacity: 0 },
+          { transform: `translate(${dx}px, ${dy}px) scale(${from.engine ? 0.58 : 0.42})`, opacity: 1, offset: from.engine ? 0.03 : 0.12 },
           { transform: 'none', opacity: 1 },
         ],
-        { duration: 560, delay: i * 50, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'backwards' },
+        { duration: from.engine ? 620 : 560, delay: from.engine ? LAUNCH_HANG_MS + i * 640 : i * 50, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'backwards' },
       );
     });
   });
@@ -310,7 +321,6 @@ export function GameMap() {
           {shown.length === 0 && !running && (
             <div className="map-empty">
               <div className="map-empty-title">Your characters land here</div>
-              <p>Say what you want to make, and each character shows up here with what it does.</p>
             </div>
           )}
           <svg className="map-lines" width={size.width} height={area} aria-hidden="true" key={aim ?? ''}>

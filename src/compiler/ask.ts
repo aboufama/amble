@@ -6,6 +6,9 @@
  * longer than that anyway, so the build is no longer for it).
  */
 import { chatJson, type AiSettings, type Transport } from './openai';
+import { watchReply } from './stream';
+import { cleanStarter, MAX_STARTERS, type Starter } from './starters';
+import type { WorldMode } from '../project/types';
 
 export interface Question {
   ask: string;
@@ -83,40 +86,149 @@ export function cleanQuestions(raw: unknown, max = 2, minChoices = 2): Question[
   return out;
 }
 
-/** Before a new game is written: open questions the author answers in their own words. */
+/** Before a new game is written: open questions the author answers in their own words, and the first things to draw meanwhile. */
 export const WRITE_SYSTEM = `You help a child make a video game from their idea. Before the game is written, you ask them a few questions so the game is theirs: their own characters, world and ideas, not ones someone made up.
 
-Ask open questions about what their idea leaves open and what would make the game more fun and more theirs, each about something different:
-- who the hero is and what makes them special (a name, a power, a look),
-- the world it happens in, and what it looks like,
-- the danger or the rival, and what happens when it catches you,
-- what you collect, build or win, and a surprise or a funny twist.
-Only what the idea doesn't already say. Never about controls or buttons.
+# Questions
+Ask about what THIS idea leaves open and what would make the game more fun and more theirs. No two games get the same questions: read the idea, find what is most worth asking about it, and ask that. The message lists a few angles to draw on this time; use the ones that fit this idea, in any order, or better ones of your own.
+- How many: QUESTION_COUNT
+- Each about something different, and each worded its own way: don't start them all with the same words, and don't reuse a stock question ("What makes X special?", "What happens when...?") unless it is truly the best one for this idea.
+- Name the things from their idea ("What is your dragon's secret power?"), never "your hero" or "your game".
+- At most 10 words each, in words a 7-year-old can read. Open questions only, with no suggested answers and no examples: the child writes their own, and every idea in the game is theirs.
+- Never about controls or buttons, and never something the idea already says.
 
-- QUESTION_COUNT
-- Each question at most 9 words, in words a 7-year-old can read, naming the thing from their idea ("What is your dragon's secret power?").
-- Open questions only, with no suggested answers: the child writes their own, and every idea in the game is theirs.
+STARTERS
 
-Reply with JSON: { "questions": [{ "ask", "choices" }] }, with "choices" always [].`;
+Reply with JSON: { "questions": [{ "ask", "choices" }], "starters": [...] }, the questions first, with "choices" always [].`;
 
-/** The written-answers request's instructions, for `max` questions. */
-export function writeSystem(max: number): string {
-  return WRITE_SYSTEM.replace('- QUESTION_COUNT', `- ${Math.max(1, max)} questions; fewer only when the idea already says that much.`);
+const STARTERS_ON = `# Starters
+While they answer, the first drawings are started, so their game is ready sooner. In "starters", name 1 to 3 things that will be in the game whatever they answer, because the idea itself says so: its main character, the thing it collects or dodges, the place it happens.
+- Only what the idea already settles. Never something one of your questions asks about (if you ask what the dragon looks like, the dragon is not a starter). None is fine: [].
+- "kind": "character" (anything that moves, or is picked up) or "scenery" (SCENERY).
+- "name": one or two words, as it would be named in the game ("Hen", "Golden Egg").
+- "looks": one sentence saying its shapes, colours and face, plainly, adding nothing the idea doesn't say or imply.
+- "size": SIZE
+- "moves": MOVES`;
+
+const STARTERS_OFF = `"starters" is always [].`;
+
+/** Things a question can be about. A few are drawn at random for each game, so the questions differ from game to game. */
+export const ANGLES = [
+  'a name for someone in it',
+  'a secret power, and what it costs',
+  'a weakness or a fear',
+  'what someone wears or carries',
+  'where it happens, and what the place is made of',
+  'the weather, the time of day or the mood',
+  'who or what gets in the way, and why',
+  'what the rival wants',
+  'what happens when you get caught or hit',
+  'what you collect, and what it does',
+  'a sound or a thing someone says',
+  'how you win, and what happens then',
+  'a helper or a pet, and what it does',
+  'a surprise that happens now and then',
+  'what gets harder as the game goes on',
+  'something hidden for the curious',
+  'a rule that is backwards or silly',
+  'a vehicle, tool or gadget',
+  'what the creatures of this world eat or do',
+  'the one thing you must never touch',
+  'what a second level would add',
+  'a boss, and its trick',
+  'what makes people laugh in it',
+  'what changes when you are doing well',
+] as const;
+
+/** `n` different angles, drawn with `rand`. */
+export function drawAngles(rand: () => number = Math.random, n = 5): string[] {
+  const pool = [...ANGLES] as string[];
+  const out: string[] = [];
+  while (out.length < n && pool.length) out.push(pool.splice(Math.floor(rand() * pool.length) % pool.length, 1)[0]);
+  return out;
 }
 
-/** The questions to ask before a new game is written (none when it can't ask: the build goes on without them). */
-export async function questionsForIdea(idea: string, t: Transport, settings: AiSettings, signal?: AbortSignal, max = 3): Promise<Question[]> {
-  const reply = await chatJson<{ questions?: Question[] }>(t, {
+/** The written-answers request's instructions: up to `max` questions, and (with `starters`) the first drawings for a 2D or 3D game. */
+export function writeSystem(max: number, mode: WorldMode = '2d', starters = false): string {
+  const most = Math.max(1, max);
+  const count = most === 1 ? 'one.' : `between 1 and ${most}, as many as this idea needs. A few bare words leave a lot open: ask more. An idea that already says a lot needs one or two. Never pad: every question has to change the game.`;
+  const block = !starters
+    ? STARTERS_OFF
+    : STARTERS_ON.replace('SCENERY', mode === '3d' ? 'something the world is dressed with: a tree, a rock, a house' : 'the backdrop: the whole place, as the picture behind the game')
+        .replace('SIZE', mode === '3d' ? 'meters tall (a character 0.4 to 3; scenery 0.3 to 12).' : 'a character: pixels tall on a 480 x 360 stage (24 to 140); scenery: 0.')
+        .replace('MOVES', mode === '3d' ? 'a character: the moves its game needs besides idle and walk, from run, jump, attack, hurt, flap, spin, wave (often none); scenery: [].' : 'always [].');
+  return WRITE_SYSTEM.replace('QUESTION_COUNT', count).replace('STARTERS', block);
+}
+
+const WRITE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['questions', 'starters'],
+  properties: {
+    questions: ASK_SCHEMA.properties.questions,
+    starters: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['kind', 'name', 'looks', 'size', 'moves'],
+        properties: { kind: { type: 'string', enum: ['character', 'scenery'] }, name: { type: 'string' }, looks: { type: 'string' }, size: { type: 'number' }, moves: { type: 'array', items: { type: 'string' } } },
+      },
+    },
+  },
+} as const;
+
+export interface AskFirstOptions {
+  max?: number;
+  mode?: WorldMode;
+  /** Name the first things to draw too (starters.ts). */
+  starters?: boolean;
+  rand?: () => number;
+  /** The questions, as soon as they are written (the starters follow). */
+  onQuestions?(questions: Question[]): void;
+  /** Each starter as soon as it is written. */
+  onStarter?(starter: Starter): void;
+}
+
+/**
+ * The questions to ask before a new game is written (none when it can't ask: the build goes on
+ * without them), and the first things to draw while they are answered.
+ */
+export async function questionsForIdea(idea: string, t: Transport, settings: AiSettings, signal?: AbortSignal, opts: AskFirstOptions = {}): Promise<{ questions: Question[]; starters: Starter[] }> {
+  const max = opts.max ?? 3;
+  const mode = opts.mode ?? '2d';
+  let told: Question[] | null = null;
+  const starters: Starter[] = [];
+  const starter = (raw: unknown) => {
+    const s = opts.starters ? cleanStarter(raw, mode) : null;
+    if (!s || starters.length >= MAX_STARTERS || starters.some((x) => x.name.toLowerCase() === s.name.toLowerCase())) return;
+    starters.push(s);
+    opts.onStarter?.(s);
+  };
+  const questions = (raw: unknown) => {
+    if (told) return told;
+    told = cleanQuestions(raw, max, 0);
+    opts.onQuestions?.(told);
+    return told;
+  };
+  const reply = await chatJson<{ questions?: Question[]; starters?: unknown[] }>(t, {
     model: settings.model,
-    system: writeSystem(max),
-    user: `Their idea: "${idea.trim().slice(0, 600)}"`,
-    schema: ASK_SCHEMA as unknown as Record<string, unknown>,
+    system: writeSystem(max, mode, Boolean(opts.starters)),
+    user: `Their idea: "${idea.trim().slice(0, 600)}"\nAngles to draw on this time: ${drawAngles(opts.rand).join('; ')}.`,
+    schema: WRITE_SCHEMA as unknown as Record<string, unknown>,
     schemaName: 'amble_ask',
     reasoningEffort: 'low',
     kind: 'code',
     signal,
+    // The questions show as soon as they are written, and each starter starts as soon as it is.
+    onText: watchReply({
+      onField: (key, value) => void (key === 'questions' && questions(value)),
+      onItem: (key, item) => void (key === 'starters' && told && starter(item)),
+    }),
   });
-  return cleanQuestions(reply.questions, max, 0);
+  const asked = questions(reply.questions);
+  for (const s of Array.isArray(reply.starters) ? reply.starters : []) starter(s);
+  return { questions: asked, starters };
 }
 
 /** For the code writer, when the author has answered questions about their game before it was written. */

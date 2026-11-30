@@ -226,8 +226,9 @@ interface Options {
    * in the instructions). text: no response format at all (the schema in the instructions), so every
    * provider of the model may serve it: Amazon Bedrock serves GPT-6.2 Sol at the same price as OpenAI
    * and Azure, and faster than OpenAI's own endpoint, but can't hold a reply to a schema.
+   * plain: the reply is not JSON at all (a whole page, edits to one): no schema anywhere.
    */
-  format: 'json_schema' | 'json_object' | 'text';
+  format: 'json_schema' | 'json_object' | 'text' | 'plain';
   effort: boolean;
   /** Ask for the harness's service tier (priority processing), straight to OpenAI. */
   tier: boolean;
@@ -252,6 +253,8 @@ const OUTPUT_CAPS: Record<string, number> = {
   svg_art: 8_000,
   svg_sheet: 12_000,
   sound_recipe: 3_000,
+  amble_page: 40_000,
+  amble_page_edit: 24_000,
 };
 
 export function outputCap(req: Pick<ChatJsonRequest, 'schemaName' | 'reasoningEffort'>): number | undefined {
@@ -363,6 +366,67 @@ export async function chatJson<T>(t: Transport, req: ChatJsonRequest): Promise<T
   throw new AiError('The compile request failed.');
 }
 
+/** A request whose reply is plain text (a game's whole page, or edits to one), not JSON. `name` says what it is, for the trace and its output cap. */
+export interface ChatTextRequest {
+  model: string;
+  system: string;
+  user: string;
+  name: string;
+  reasoningEffort?: ReasoningEffort;
+  signal?: AbortSignal;
+  onProgress?(progress: { phase: 'waiting' | 'writing'; chars: number }): void;
+  onText?(text: string): void;
+  kind?: SpendKind;
+  provider?: Record<string, string[]> | null;
+}
+
+/** Sends a chat request and returns the reply as it is. Waits its turn when the service is busy, and retries a dropped connection, as chatJson does. */
+export async function chatText(t: Transport, req: ChatTextRequest): Promise<string> {
+  const asked: ChatJsonRequest = { ...req, schema: {}, schemaName: req.name };
+  // The ChatGPT sign-in only answers with JSON: the text comes wrapped in one field.
+  if (t.via === 'chatgpt') {
+    const wrapped = parseJsonReply<{ text?: string }>(await codexOnce({ ...asked, system: `${req.system}\n\nReply with JSON: { "text": the whole reply, exactly as described above }.`, schema: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string' } } } }));
+    return String(wrapped.text ?? '');
+  }
+  const opts: Options = { stream: true, usage: true, format: 'plain', effort: Boolean(req.reasoningEffort && req.reasoningEffort !== 'default'), tier: true };
+  let waits = 0;
+  let drops = 0;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      return await chatOnce(t, asked, opts);
+    } catch (err) {
+      if (isBusy(err) && waits < RATE_LIMIT_WAITS.length && !req.signal?.aborted) {
+        traceEvent('retry', { schema: req.name, why: 'busy: waiting', error: (err as Error).message });
+        setWaiting(1);
+        try {
+          await sleep(RATE_LIMIT_WAITS[waits++] * (0.75 + Math.random() * 0.5), req.signal);
+        } finally {
+          setWaiting(-1);
+        }
+        attempt--;
+        continue;
+      }
+      if (isDropped(err) && drops < 2 && !req.signal?.aborted) {
+        traceEvent('retry', { schema: req.name, why: 'connection dropped', error: (err as Error).message });
+        drops++;
+        await sleep(800 * drops, req.signal);
+        attempt--;
+        continue;
+      }
+      if (isBusy(err)) throw new AiError('So many people are making games right now that yours couldn\'t start. Wait a minute, then press the flag again.', (err as AiError).status, 'amble_busy');
+      if (!(err instanceof AiError) || err.status !== 400) throw err;
+      traceEvent('retry', { schema: req.name, why: 'rejected parameter: trying without it', error: err.message });
+      const m = err.message.toLowerCase();
+      if (opts.tier && m.includes('service_tier')) opts.tier = false;
+      else if (opts.stream && opts.usage && (m.includes('stream_options') || m.includes('include_usage'))) opts.usage = false;
+      else if (opts.stream && m.includes('stream')) opts.stream = false;
+      else if (opts.effort && m.includes('reasoning')) opts.effort = false;
+      else throw err;
+    }
+  }
+  throw new AiError('The request failed.');
+}
+
 async function chatOnce(t: Transport, req: ChatJsonRequest, opts: Options): Promise<string> {
   const body: Record<string, unknown> = {
     model: req.model,
@@ -370,7 +434,7 @@ async function chatOnce(t: Transport, req: ChatJsonRequest, opts: Options): Prom
       {
         role: 'system',
         content:
-          opts.format === 'json_schema'
+          opts.format === 'json_schema' || opts.format === 'plain'
             ? req.system
             : opts.format === 'text' && req.parse
               ? `${req.system}\n\nStart the reply with a JSON object that follows this JSON schema, its fields in this order (no code fence), then go on as the message says:\n${JSON.stringify(req.schema)}`
@@ -391,7 +455,7 @@ async function chatOnce(t: Transport, req: ChatJsonRequest, opts: Options): Prom
     if (opts.effort) body.reasoning = { effort: req.reasoningEffort };
     const { providerSort: sort, providerOrder, codeProvider } = harness();
     const maker = req.model.split('/')[0];
-    const order = (opts.format === 'text' ? harness().plainProvider?.[maker] : undefined) ?? req.provider?.[maker] ?? ((req.kind ?? 'code') === 'code' ? codeProvider?.[maker] : undefined) ?? providerOrder?.[maker];
+    const order = (opts.format === 'text' || opts.format === 'plain' ? harness().plainProvider?.[maker] : undefined) ?? req.provider?.[maker] ?? ((req.kind ?? 'code') === 'code' ? codeProvider?.[maker] : undefined) ?? providerOrder?.[maker];
     body.provider = { require_parameters: true, ...(sort ? { sort } : {}), ...(order?.length ? { only: order, order, allow_fallbacks: false } : {}) };
   } else {
     if (opts.effort && isReasoningModel(req.model)) body.reasoning_effort = req.reasoningEffort;

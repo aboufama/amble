@@ -1,5 +1,15 @@
 # Amble 3D: the contract
 
+> **Since 2026-11-30, a new 3D game is a page.** The model writes the whole game as one self-contained
+> HTML document with Three.js (`src/compiler/page.ts`, built by `src/compiler/pageBuild.ts`), and the
+> player runs that page in its locked frame (`src/player/pageFrame.ts`): a test showed this looks and
+> plays far better than games written against the engine below, for less. A change is a few edits to
+> the page. The page starts with what the editor shows of it: its `<title>`, a JSON manifest
+> (`#amble-game`: how to play, the world, each character) and a portrait per character
+> (`#amble-icons`). Three.js is served to pages from `/lib/three/`. What follows describes the
+> engine and model recipes that 3D games made before then still run on (`compiled.code` without
+> `compiled.page`); the next build of such a game makes it a page.
+
 The model, the engine, and the editor all follow this document. Types are in `src/model3d/types.ts`.
 
 ## The choice

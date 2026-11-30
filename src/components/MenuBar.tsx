@@ -59,9 +59,9 @@ export function MenuBar() {
     <header className="menubar">
       <div className="menubar-main">
         {/* Back to Home: My games, a new game, the hub. (The logo goes there too.) */}
-        <button className="menubar-back" aria-label="Back to My games" title="Back to Home: My games, new games and the hub" onClick={() => useStore.getState().openHome(true)}>
+        <button className="menubar-back" aria-label="Back to your projects" title="Back to Home: your projects, new games and the hub" onClick={() => useStore.getState().openHome(true)}>
           <BackIcon size={20} />
-          <span className="menubar-back-label">My games</span>
+          <span className="menubar-back-label">Your projects</span>
         </button>
         {/* The logo is the way home: make a new game, open a saved one, play a demo. */}
         <button className="menubar-brand" aria-label="Amble: home" title="Home" onClick={() => useStore.getState().openHome(true)}>
@@ -88,14 +88,14 @@ export function MenuBar() {
                     New game
                   </button>
                   <button role="menuitem" onClick={act(() => showMyGames())}>
-                    My games
+                    Your projects
                   </button>
                   <button
                     role="menuitem"
-                    title="A copy of this game in My games, to change without touching this one"
+                    title="A copy of this game in Your projects, to change without touching this one"
                     onClick={act(async () => {
                       await copyGame(useStore.getState().project.id, true);
-                      notify('This is your copy. The first one is in My games.', 'info');
+                      notify('This is your copy. The first one is in Your projects.', 'info');
                     })}
                   >
                     Make a copy

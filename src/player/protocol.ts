@@ -74,6 +74,8 @@ export interface RunPackage {
   mode: WorldMode;
   title: string;
   targets: RunTarget[];
+  /** A page game (src/compiler/page.ts): the whole game as one HTML document. It runs as it is, with no targets. */
+  page?: string;
 }
 
 export const STAGE_WIDTH = 480;

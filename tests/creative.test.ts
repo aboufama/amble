@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { creativeSeed, sparksGuide } from '../src/compiler/sparks';
 import { maskFromAlpha } from '../src/engine/visuals';
 import { sketchArrow, sketchRing } from '../src/components/sketch';
-import { toBinary } from '../src/components/mail';
 
 describe('creative seeds', () => {
   it('draws three different kinds of spark, differently each time', () => {
@@ -52,11 +51,5 @@ describe('hand-drawn arrows', () => {
     expect(a.d2).not.toBe(a.d);
     expect(a.spots.length).toBeGreaterThan(4);
     expect(sketchRing({ x: 50, y: 50 }, 40, 30, 7)).toMatch(/^M/);
-  });
-});
-
-describe('a change, mailed', () => {
-  it('turns the words into bytes in binary', () => {
-    expect(toBinary('hi')).toBe('01101000 01101001');
   });
 });

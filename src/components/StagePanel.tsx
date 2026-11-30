@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PlayerHost } from '../player/host';
-import { addWish, hasGameLine, moveSpriteFromStage, previewProject, registerPlayer, startGame, stopGame } from '../actions';
+import { addWish, changeWorld, hasGameLine, moveSpriteFromStage, previewProject, registerPlayer, startGame, stopGame } from '../actions';
+import { confirmUser } from '../prompt';
 import { compileNeedsRequest, type BuildPreview, type CompileProgress } from '../compiler/compile';
 import { sketchUrl } from '../compiler/sketch';
 import { projectFreedom } from '../compiler/codegen';
@@ -11,12 +12,12 @@ import { ExpandIcon, FlagIcon, LargeStageIcon, ShrinkIcon, SmallStageIcon, StopI
 import { useProblemCount } from './ProblemsDialog';
 import { Icon, Key } from './Keys';
 import { useGameMap } from './useGameMap';
-import { mailLetter } from './mail';
 import { EngineAnimation } from './EngineAnimation';
+import { is3d } from '../project/gameMap';
 import { answer, skipQuestions } from '../asking';
 import { onBusy } from '../compiler/openai';
 import { openGame } from '../games';
-import { guessMode, ideaProject } from '../project/idea';
+import { guessMode, ideaProject, worldAsked } from '../project/idea';
 
 function isEditable(el: EventTarget | null): boolean {
   const node = el as HTMLElement | null;
@@ -187,8 +188,21 @@ export function WishBox({ busy, make = false }: { busy: boolean; make?: boolean 
       inputRef.current?.focus();
       return;
     }
-    // Mailed to the game: the words turn into binary, fold into a letter and fly into the stage.
-    mailLetter(words, inputRef.current, document.querySelector('.view-map .stage-shell'));
+    // A change that asks for the other kind of world makes the game again: the author says yes first.
+    const game = useStore.getState().project;
+    const to = make ? null : worldAsked(words, is3d(game) ? '3d' : '2d');
+    if (to) {
+      void confirmUser({
+        title: to === '3d' ? 'Make it a 3D game?' : 'Make it a 2D game?',
+        message: `Your game is made again as a ${to === '3d' ? '3D world' : '2D game'}, with everything you asked for. The ${to === '3d' ? '2D' : '3D'} one stays in Versions.`,
+        confirmLabel: to === '3d' ? 'Make it 3D' : 'Make it 2D',
+      }).then((yes) => {
+        if (!yes) return inputRef.current?.focus();
+        changeWorld(words, to);
+        setWish('');
+      });
+      return;
+    }
     // Nothing made yet: the words are the idea for a whole new game.
     if (make) void openGame(ideaProject(words.trim(), 'go wild', '', pickedMode ?? guessMode(words)), { keep: true, play: true });
     else addWish(words);
@@ -527,8 +541,7 @@ export function StagePanel() {
         {/* The game engine at work while a change is built (in the map). */}
         {view === 'map' && compiling && !askOpen && (
           <div className="engine-overlay">
-            <EngineAnimation pops={enginePops(progress?.preview)} progress={progress ? progressShare(progress) : 0} />
-            <span className="engine-caption">{wish?.aim ? `Building ${wish.aim}…` : makingGame ? 'Building your game…' : 'Building your change…'}</span>
+            <EngineAnimation pops={enginePops(progress?.preview)} progress={progress ? progressShare(progress) : 0} depth={is3d(project)} label={wish?.aim ? `Building ${wish.aim}` : makingGame ? 'Building your game' : 'Building your change'} />
           </div>
         )}
         {/* A change to the whole game: its words wait over the stage until it lands. */}

@@ -1,4 +1,5 @@
-import { compileNeedsRequest, compileProject, inputHash, NO_ACCOUNT, piecesToWrite, WORLD_AIM } from './compiler/compile';
+import { compileNeedsRequest, compileProject, inputHash, NO_ACCOUNT, piecesToWrite, WORLD_AIM, type CompileOptions } from './compiler/compile';
+import { startersGuide } from './compiler/starters';
 import { projectFreedom } from './compiler/codegen';
 import { isDisabled, oneLine, topBlocks } from './compiler/serialize';
 import { AiError } from './compiler/openai';
@@ -19,7 +20,7 @@ import { pickFile } from './project/importers';
 import { readProjectFile } from './project/persistence';
 import { applyRename, deleteVariableDeclaration, renameScope, renameVariableDeclaration, type RenameChange } from './blocks/menus';
 import type { Dial, MenuKind } from './blocks/spec';
-import type { CompiledAsset, CompiledGame, CostumeAsset, Project, SoundAsset, SpriteTarget } from './project/types';
+import type { CompiledAsset, CompiledGame, CostumeAsset, Project, SoundAsset, SpriteTarget, WorldMode } from './project/types';
 
 // -----------------------------------------------------------------------------
 // The stage player
@@ -222,15 +223,44 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
       });
   /** After this build: the flag was pressed for blocks that changed while it ran, so build those and play. */
   let playAgain = false;
+  /** Something to note in the trace once the game is built. */
+  let afterBuild: (() => void) | null = null;
   // A whole new game from an idea: the author is asked a few open questions first, and the game is
   // written with their answers (or, without askFirst, asked about its look while it is written).
   const idea = !instant && !opts.quiet && harness().ask ? newGameIdea(project, building, Boolean(opts.fresh)) : null;
-  const first = Boolean(idea && harness().askFirst);
-  let answers: string | undefined;
+  // Made again (a new kind of world, "Build everything again"): the answers given the first time still stand.
+  const kept = idea && project.asked?.idea === idea ? project.asked.answers : undefined;
+  const first = Boolean(idea && harness().askFirst && kept === undefined);
+  let answers: string | undefined = kept || undefined;
+  /** What was drawn while the author answered (starters.ts), for the build that follows. */
+  let starters: CompileOptions['starters'];
   if (first) {
-    store.setCompile({ progress: { stage: 'preparing', message: 'Waiting for your answers' } });
+    const mode = project.mode === '3d' ? '3d' : '2d';
+    const waiting = { stage: 'preparing' as const, message: 'Waiting for your answers' };
+    store.setCompile({ progress: waiting });
+    // The first drawings show on the map as they are drawn, behind the questions.
+    let seed: NonNullable<CompileOptions['starters']>['seed'];
     try {
-      answers = (await askFirst(idea!, store.settings, controller.signal)) || undefined;
+      const asked = await askFirst(idea!, store.settings, controller.signal, {
+        mode,
+        style: projectStyle(project),
+        onSketches: (names, sketches) => {
+          const place = names.find((s) => s.kind === 'scenery');
+          seed = {
+            cast: names.filter((s) => s.kind === 'character').map((s) => ({ name: s.name, description: s.looks, x: 0, y: 0 })),
+            drawings: sketches,
+            ...(place ? { notes: [{ name: 'World', role: 'the world', does: [], meets: [] }] } : {}),
+          };
+          if (useStore.getState().compile.status === 'running' && useStore.getState().projectLoads === loads) useStore.getState().setCompile({ progress: { ...waiting, preview: { ...seed, drawings: [...sketches] } } });
+        },
+      });
+      answers = asked.answers || undefined;
+      if (asked.starters) {
+        const drawn = asked.starters;
+        starters = { guide: startersGuide(drawn.list, mode), take: (job) => drawn.take(job), seed };
+        traceEvent('starters', drawn.list);
+        afterBuild = () => traceEvent('starters used', drawn.used());
+      }
     } catch {
       // Stopped while asking: nothing was built.
       endTrace('cancelled', 'Stopped while answering the questions');
@@ -245,7 +275,9 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
       return;
     }
     traceEvent('answers', answers ?? '(none)');
-    useStore.getState().setCompile({ progress: { stage: 'thinking', message: 'Thinking up your game' } });
+    // Kept with the game: making it again doesn't ask again.
+    useStore.getState().update((p) => void (p.asked = { idea: idea!, answers: answers ?? '' }));
+    useStore.getState().setCompile({ progress: { stage: 'thinking', message: 'Thinking up your game', ...(starters?.seed ? { preview: { ...starters.seed, drawings: [...(starters.seed.drawings ?? [])] } } : {}) } });
   }
   const picks = idea && !first ? askPlayer(idea, store.settings, controller.signal) : undefined;
   const made = instant ? null : buildWords(building, idea);
@@ -262,6 +294,7 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
       }
     });
     useStore.getState().setCompile({ status: 'done', progress: null, building: [], forPlay: false });
+    afterBuild?.();
     traceEvent('built', { title: compiled.title, sprites: compiled.sprites.map((x) => x.name), assets: compiled.assets.length, warnings: compiled.warnings ?? [], revised: compiled.revised ?? [], wrote });
     if (made && wrote) for (const fn of builtListeners) fn({ words: made.words, aim: made.aim, before: made.before ?? project, beforePicture: made.picture, ...(traceId ? { trace: traceId } : {}) });
     const revised = compiled.revised ?? [];
@@ -288,6 +321,7 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
         fresh: opts.fresh,
         picks,
         answers,
+        starters,
         aim: made?.aimAt,
         onProgress: instant
           ? undefined
@@ -607,6 +641,31 @@ export function addWish(words: string, aim: string | null = useStore.getState().
   if (live?.targetId() === stageId) live.append(rule);
   else store.update((p) => void (p.stage.blocks = withBlockBelow(p.stage.blocks, rule)));
   startGame();
+}
+
+/**
+ * A change that asks for the other kind of world ("make it 3D"): the game is made again as that,
+ * with the change among its rules. The version before stays in its versions.
+ */
+export function changeWorld(words: string, mode: WorldMode): void {
+  const said = words.trim().replace(/\s+/g, ' ');
+  if (!said || controller) return;
+  flushBlocks();
+  const store = useStore.getState();
+  const picture = store.versions.length ? undefined : (player?.snapshot() ?? undefined);
+  lastWish = { rule: said, words: said, before: store.project, picture };
+  store.setAim(null);
+  store.setWish({ words: said, aim: null });
+  const rule = block('ga_rule', { RULE: said });
+  if (live?.targetId() === store.project.stage.id) live.append(rule);
+  else store.update((p) => void (p.stage.blocks = withBlockBelow(p.stage.blocks, rule)));
+  flushBlocks();
+  store.update((p) => {
+    p.mode = mode;
+    if (mode === '3d') p.engine3d = 1;
+    else delete p.engine3d;
+  });
+  void compile(undefined, { fresh: true });
 }
 
 /**

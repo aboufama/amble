@@ -43,6 +43,8 @@ interface IndexEntry extends HubEntry {
 
 interface HubIndex {
   projects: IndexEntry[];
+  /** Likes per game: a hub game's id, or "demo-<id>" for one of Amble's own. */
+  likes?: Record<string, number>;
 }
 
 /** Where the hub keeps its files. */
@@ -64,6 +66,8 @@ export interface HubOptions {
   maxThumbBytes: number;
   /** Shares and reports per visitor (by IP) per hour, hosted mode; 0 turns it off. */
   shareLimit: number;
+  /** Likes and un-likes per visitor per hour, hosted mode; 0 or missing turns it off. */
+  likeLimit?: number;
   /** AMBLE_HUB_ADMIN_KEY: removes any game (to take down one that shouldn't be there). */
   adminKey: string;
   now?: () => number;
@@ -163,6 +167,7 @@ export function hubOptions(env: Record<string, string | undefined>, hosted: bool
     maxProjectBytes: 4_000_000,
     maxThumbBytes: 200_000,
     shareLimit: hosted ? 12 : 0,
+    likeLimit: hosted ? 90 : 0,
     adminKey: (env.AMBLE_HUB_ADMIN_KEY ?? '').trim(),
   };
 }
@@ -192,13 +197,14 @@ function isOwnPage(request: Request): boolean {
 const visitorOf = (request: Request) => (request.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || request.headers.get('x-real-ip') || 'unknown';
 const hits = new Map<string, number[]>();
 
-function limited(request: Request, opts: HubOptions): boolean {
-  if (opts.shareLimit <= 0) return false;
-  const who = visitorOf(request);
+function limited(request: Request, opts: HubOptions, kind: 'share' | 'like' = 'share'): boolean {
+  const max = kind === 'like' ? (opts.likeLimit ?? 0) : opts.shareLimit;
+  if (max <= 0) return false;
+  const who = `${kind === 'like' ? 'like:' : ''}${visitorOf(request)}`;
   const now = (opts.now ?? Date.now)();
   const recent = (hits.get(who) ?? []).filter((t) => now - t < 3_600_000);
   if (hits.size > 5000) hits.clear();
-  const over = recent.length >= opts.shareLimit;
+  const over = recent.length >= max;
   if (!over) recent.push(now);
   hits.set(who, recent);
   return over;
@@ -316,6 +322,7 @@ async function remove(request: Request, id: string, opts: HubOptions, store: Hub
   if (!admin && (!key || hash(key) !== entry.keyHash)) return fail(403, 'Only the browser that shared this game can remove it.');
   await updateIndex(store, (ix) => {
     ix.projects = ix.projects.filter((p) => p.id !== id);
+    if (ix.likes) delete ix.likes[id];
   });
   await store.remove([projectFile(id), thumbFile(id)]);
   return json(200, { removed: true });
@@ -333,6 +340,27 @@ async function report(request: Request, id: string, opts: HubOptions, store: Hub
   return json(200, { hidden });
 }
 
+/** What can be liked: a hub game (its id) or one of Amble's own demos ("demo-<id>"). */
+const LIKEABLE = /^(?:[A-Za-z0-9]{6,16}|demo-[a-z0-9-]{1,40})$/;
+/** At most this many demos keep a count (their ids aren't in the index to check against). */
+const MAX_DEMO_LIKES = 64;
+
+/** One more like for a game, or one fewer. Answers with its count now. */
+async function like(target: string, by: 1 | -1, store: HubStore): Promise<Response> {
+  const count = await updateIndex(store, (ix) => {
+    const likes = (ix.likes ??= {});
+    const demo = target.startsWith('demo-');
+    if (!demo && !ix.projects.some((p) => p.id === target && !p.hidden)) return null;
+    if (demo && !(target in likes) && Object.keys(likes).filter((k) => k.startsWith('demo-')).length >= MAX_DEMO_LIKES) return null;
+    const next = Math.max(0, (likes[target] ?? 0) + by);
+    if (next) likes[target] = next;
+    else delete likes[target];
+    return next;
+  });
+  if (count === null) return fail(404, 'That game is no longer in the hub.');
+  return json(200, { likes: count });
+}
+
 /** The part of the address after /api/hub ("", "<id>", "<id>/thumb", "<id>/report"), or null if it isn't the hub's. */
 export function hubPath(request: Request): string | null {
   const url = new URL(request.url);
@@ -348,7 +376,9 @@ export async function handleHubApi(request: Request, opts: HubOptions): Promise<
   const store = opts.store;
   if (!store) return fail(503, "This site doesn't have a hub yet.");
   const [id, part, ...rest] = route ? route.split('/') : [];
-  if (rest.length || (id !== undefined && !/^[A-Za-z0-9]{6,16}$/.test(id))) return fail(404, 'Not found.');
+  // "like/<game>": a like (POST) or taking it back (DELETE).
+  const liking = id === 'like' && part !== undefined && !rest.length && LIKEABLE.test(part);
+  if (!liking && (rest.length || (id !== undefined && !/^[A-Za-z0-9]{6,16}$/.test(id)))) return fail(404, 'Not found.');
   const method = request.method;
   const writes = method !== 'GET' && method !== 'HEAD';
   // Writes come from the site's own page: a header another site can't send without asking first, and (hosted) the page's own origin.
@@ -356,11 +386,19 @@ export async function handleHubApi(request: Request, opts: HubOptions): Promise<
   const admin = Boolean(opts.adminKey) && request.headers.get('x-amble-admin') === opts.adminKey;
   if (writes && (request.headers.get('x-amble-hub') !== '1' || (opts.hosted && !isOwnPage(request) && !admin))) return fail(403, 'Not allowed.');
   try {
+    if (liking) {
+      if (method !== 'POST' && method !== 'DELETE') return fail(405, 'Use POST or DELETE.');
+      if (limited(request, opts, 'like')) return fail(429, 'Lots of likes from here in the last hour. Try again later.');
+      return await like(part!, method === 'POST' ? 1 : -1, store);
+    }
     if (!id) {
       if (method === 'GET') {
         const { index } = await readIndex(store);
         const projects = index.projects.filter((p) => !p.hidden).slice(0, MAX_LISTED).map(listed);
-        return json(200, { projects }, { 'cache-control': 'public, max-age=0, s-maxage=10, stale-while-revalidate=30' });
+        // Likes for the games listed, and for Amble's own demos.
+        const shown = new Set(projects.map((p) => p.id));
+        const likes = Object.fromEntries(Object.entries(index.likes ?? {}).filter(([k, n]) => n > 0 && (k.startsWith('demo-') || shown.has(k))));
+        return json(200, { projects, likes }, { 'cache-control': 'public, max-age=0, s-maxage=10, stale-while-revalidate=30' });
       }
       if (method === 'POST') {
         if (limited(request, opts)) return fail(429, 'Lots of games shared from here in the last hour. Try again later.');

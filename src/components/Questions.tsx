@@ -47,7 +47,7 @@ export function Questions() {
   };
 
   return (
-    <section className="questions" role="dialog" aria-modal="false" aria-labelledby="questions-title">
+    <section className="questions" role="dialog" aria-modal="false" aria-label="Questions about your game">
       <form
         className="questions-card"
         onSubmit={(e) => {
@@ -55,16 +55,10 @@ export function Questions() {
           next();
         }}
       >
-        <header className="questions-head">
-          <h2 id="questions-title" className="questions-title">
-            Before I build it
-          </h2>
-          {ask.idea && <p className="questions-idea">“{ask.idea}”</p>}
-        </header>
         {!questions || !q ? (
           <div className="questions-loading" role="status">
             <span className="questions-spinner" aria-hidden="true" />
-            Thinking of a few questions about your idea…
+            Thinking of questions…
           </div>
         ) : (
           <div className="question" key={at}>

@@ -97,29 +97,32 @@ test('a first visit starts on Home, a page of its own, once', async ({ page }) =
   await expect(page.locator('.blocklyMainBackground')).toBeHidden();
   await expect(page.locator('.app')).toHaveAttribute('inert');
   await expect(async () => expect(await codeBlocks(page)).not.toHaveLength(0)).toPass();
-  // Its own top bar: the logo and the way back.
+  // Its own top bar: the logo. The way back is the game in the editor, first in Your projects.
   await expect(home.getByRole('heading', { level: 1 })).toHaveText('amble');
-  await expect(home.getByRole('button', { name: 'Back to editor' })).toBeVisible();
+  await expect(home.getByRole('heading', { name: 'Your projects' })).toBeVisible();
+  await expect(home.getByRole('button', { name: /^In the editor: / })).toBeVisible();
 
   // What to make: an empty box. No idea is put in it and none is on offer.
   const idea = home.getByLabel('What do you want to make?');
   await expect(idea).toBeFocused();
   await expect(idea).toHaveValue('');
-  await expect(idea).not.toHaveAttribute('placeholder');
+  await expect(idea).toHaveAttribute('placeholder', 'Describe your game…');
   await expect(home.getByRole('button', { name: /idea/i })).toHaveCount(0);
   // Nothing to make yet.
   await expect(home.getByRole('button', { name: 'Make my game' })).toBeDisabled();
   await idea.fill('a game of my own');
   await expect(home.getByRole('button', { name: 'Make my game' })).toBeEnabled();
-  // Every demo is there, the ones made from one sentence first: a picture, a title and one line each.
+  // Every demo is there, the ones made from one sentence first: a picture and a title each (no line under it), with Like and Share.
   await expect(home.getByRole('button', { name: /^Demo: / })).toHaveCount(13);
-  await expect(home.getByRole('button', { name: 'Demo: Meteor Disco Rex' })).toContainText('a T-rex on roller skates dodges meteors at a disco');
+  await expect(home.getByRole('button', { name: 'Demo: Meteor Disco Rex' })).toHaveText('Meteor Disco Rex');
+  await expect(home.getByRole('button', { name: 'Like Meteor Disco Rex' })).toBeVisible();
+  await expect(home.getByRole('button', { name: 'Share Meteor Disco Rex' })).toBeVisible();
   await expect.poll(() => home.getByRole('button', { name: 'Demo: Meteor Disco Rex' }).locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
   await expect(home.getByRole('button', { name: 'Open a saved game' })).toBeVisible();
   await expect(home.getByRole('button', { name: 'Empty project' })).toBeVisible();
 
   // It doesn't come back by itself; File > New game opens it again.
-  await home.getByRole('button', { name: 'Back to editor' }).click();
+  await home.getByRole('button', { name: /^In the editor: / }).click();
   await expect(home).toHaveCount(0);
   await expect(page.locator('.blocklyMainBackground')).toBeVisible();
   await page.reload();
@@ -148,21 +151,21 @@ test('Home fits a desktop, a laptop and a phone: the page scrolls down, never si
         sideways: el.scrollWidth - el.clientWidth,
         scrolls: el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY === 'auto',
         // The bar, the box, every card and every control are inside the screen.
-        cut: [...el.querySelectorAll('.home-bar > *, .home-make, .home-make textarea, .dial, .style-knob, .home-make-button, .home-demo, .home-foot > *')].filter((c) => {
+        cut: [...el.querySelectorAll('.home-bar > *, .home-make, .home-make textarea, .dial, .style-knob, .home-make-button, .home-demo, .home-section-actions > *')].filter((c) => {
           const r = c.getBoundingClientRect();
           return r.width === 0 || r.left < 0 || r.right > window.innerWidth + 0.5;
         }).length,
       }));
     await expect.poll(fit, { message: `${width}x${height}` }).toEqual({ window: width, sideways: 0, scrolls: true, cut: 0 });
     // The demos are a grid of cards (two across on a phone, more on a wider screen), each with a large picture.
-    const cards = await home.locator('.home-demo').evaluateAll((els) => els.map((c) => ({ top: Math.round(c.getBoundingClientRect().top), picture: c.querySelector('.home-thumb')!.getBoundingClientRect().width })));
+    const cards = await home.locator('.home-demo:not(.my-game):not(.in-editor)').evaluateAll((els) => els.map((c) => ({ top: Math.round(c.getBoundingClientRect().top), picture: c.querySelector('.home-thumb')!.getBoundingClientRect().width })));
     const across = cards.filter((c) => c.top === cards[0].top).length;
     expect(across).toBe(width < 600 ? 2 : 4);
     expect(Math.min(...cards.map((c) => c.picture))).toBeGreaterThanOrEqual(width < 600 ? 160 : 240);
     // The end of the page is reached by scrolling down; the top bar stays.
     await home.getByRole('button', { name: 'Empty project' }).scrollIntoViewIfNeeded();
     await expect(home.getByRole('button', { name: 'Empty project' })).toBeInViewport({ ratio: 1 });
-    await expect(home.getByRole('button', { name: 'Back to editor' })).toBeInViewport({ ratio: 1 });
+    await expect(home.getByRole('heading', { level: 1 })).toBeInViewport({ ratio: 1 });
     await home.evaluate((el) => el.scrollTo(0, 0));
   }
 });
@@ -502,7 +505,7 @@ test('before a game is made from an idea, the author answers open questions in w
   await home.getByRole('button', { name: 'Make my game' }).click();
 
   // Before anything is written: one open question at a time, with no suggestions (the ideas are the author's).
-  const dialog = page.getByRole('dialog', { name: 'Before I build it' });
+  const dialog = page.getByRole('dialog', { name: 'Questions about your game' });
   await expect(dialog).toContainText('What is your T-rex called?');
   expect(asked).toHaveLength(1);
   expect(asked[0].user).toContain('a T-rex on roller skates dodges meteors at a disco');
@@ -757,7 +760,7 @@ test('the logo opens Home, and the editor is as it was on the way back', async (
     expect(await editorState(page)).toMatchObject({ workspace, at });
     expect(await codeBlocks(page)).toEqual(blocks);
   };
-  await home.getByRole('button', { name: 'Back to editor' }).click();
+  await home.getByRole('button', { name: /^In the editor: / }).click();
   await backInEditor();
   await page.getByRole('button', { name: 'Amble: home' }).click();
   await expect(home).toBeVisible();
@@ -774,7 +777,7 @@ test('the logo opens Home, and the editor is as it was on the way back', async (
   await page.reload();
   await expect(home).toBeVisible();
   await expect(page.locator('.menubar')).toBeHidden();
-  await home.getByRole('button', { name: 'Back to editor' }).click();
+  await home.getByRole('button', { name: /^In the editor: / }).click();
   await expect(home).toHaveCount(0);
   await expect(page).not.toHaveURL(/#home$/);
   await expect(page.getByLabel('Project title')).toHaveValue('Kept as it was');
@@ -788,7 +791,7 @@ test('Home opens a demo, a saved game or an empty project next to the game in th
   const myGames = home.locator('.my-game .home-demo-title');
   // A demo opens at once, in the editor, asking nothing.
   await expect(home).toBeVisible();
-  await expect(home.getByRole('heading', { name: 'My games' })).toHaveCount(0);
+  await expect(myGames).toHaveCount(0);
   await home.getByRole('button', { name: 'Demo: Star Catcher' }).click();
   await expect(home).toHaveCount(0);
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -800,8 +803,8 @@ test('Home opens a demo, a saved game or an empty project next to the game in th
   // Only looked at, a demo isn't one of My games. Changed, it is.
   await logo.click();
   await expect(home).toBeVisible();
-  await expect(home.getByRole('heading', { name: 'My games' })).toHaveCount(0);
-  await home.getByRole('button', { name: 'Back to editor' }).click();
+  await expect(myGames).toHaveCount(0);
+  await home.getByRole('button', { name: /^In the editor: / }).click();
   await title.fill('Star Catcher, mine');
   await logo.click();
   await expect(myGames).toHaveText(['Star Catcher, mine']);
@@ -847,13 +850,13 @@ test('Home opens a demo, a saved game or an empty project next to the game in th
   // A copy, and deleting it (that one asks: it can't be undone).
   await logo.click();
   await home.locator('.my-game', { hasText: 'Second game' }).getByRole('button', { name: 'Make a copy' }).click();
-  // Newest change first: opening a game and leaving it changes nothing.
-  await expect(myGames).toHaveText(['Second game copy', 'My saved game', 'Second game', 'Star Catcher, mine']);
+  // The game in the editor first (it is the way back to it), then the newest change first: opening a game and leaving it changes nothing.
+  await expect(myGames).toHaveText(['Star Catcher, mine', 'Second game copy', 'My saved game', 'Second game']);
   await home.locator('.my-game', { hasText: 'Second game copy' }).getByRole('button', { name: 'Delete' }).click();
   const sure = page.getByRole('dialog', { name: 'Delete a game' });
   await expect(sure.getByRole('button', { name: 'Delete' })).toHaveClass(/danger/);
   await sure.getByRole('button', { name: 'Delete' }).click();
-  await expect(myGames).toHaveText(['My saved game', 'Second game', 'Star Catcher, mine']);
+  await expect(myGames).toHaveText(['Star Catcher, mine', 'My saved game', 'Second game']);
 
   // A file that isn't a game says so, and Home stays.
   const [notGame] = await Promise.all([page.waitForEvent('filechooser'), home.getByRole('button', { name: 'Open a saved game' }).click()]);
@@ -894,7 +897,7 @@ test('a game being made carries on under Home, and waits there for the flag', as
   expect(calls.map((c) => c.name)).toEqual(['amble_pieces', 'svg_art']);
 
   // Back in the editor the game is there, and the flag plays it.
-  await home.getByRole('button', { name: 'Back to editor' }).click();
+  await home.getByRole('button', { name: /^In the editor: / }).click();
   await expect(home).toHaveCount(0);
   await expect(page.locator('.sprite-tile.compiled', { hasText: 'Rex' })).toBeVisible();
   await expect(page.getByLabel('Project title')).toHaveValue('Meteor Disco Rex');

@@ -5,9 +5,13 @@
  * game isn't later for it.
  */
 import { useStore } from './store';
-import { askAboutIdea, picksText, questionsForIdea, type Pick } from './compiler/ask';
-import { resolveTransport, type AiSettings } from './compiler/openai';
+import { askAboutIdea, picksText, questionsForIdea, type Pick, type Question } from './compiler/ask';
+import { effectiveSettings, resolveTransport, type AiSettings } from './compiler/openai';
 import { harness } from './compiler/harness';
+import { drawStarters, type Starter, type Starters } from './compiler/starters';
+import type { Sketch } from './compiler/assets';
+import { artBrief } from './project/styles';
+import type { WorldMode } from './project/types';
 
 /** How long the art waits for the picks, from the moment the build starts. */
 export const PICKS_WAIT_MS = 10000;
@@ -62,22 +66,32 @@ export function askPlayer(idea: string, settings: AiSettings, signal: AbortSigna
 
 let submit: ((answers: string[]) => void) | null = null;
 
+/** What the author wrote, and what was drawn while they did. */
+export interface Asked {
+  /** Their answers, in words ("" when there were no questions, or no way to ask). */
+  answers: string;
+  /** The first drawings, begun while they answered (null: none). */
+  starters: Starters | null;
+}
+
 /**
  * Before a new game is written: asks a few open questions about the idea and waits for the author's
- * written answers ("" when there are no questions, or no way to ask). Aborting rejects it.
+ * written answers. Meanwhile the first drawings start (starters.ts): `onSketches` hears them as they
+ * are drawn, with the names of what is being drawn. Aborting rejects it.
  */
-export function askFirst(idea: string, settings: AiSettings, signal: AbortSignal): Promise<string> {
+export function askFirst(idea: string, settings: AiSettings, signal: AbortSignal, about: { mode: WorldMode; style: string; onSketches?(names: Starter[], sketches: Sketch[]): void } = { mode: '2d', style: '' }): Promise<Asked> {
   const store = useStore.getState();
   store.setAsk({ questions: null, answers: [], done: false, first: true, idea });
-  return new Promise<string>((resolve, reject) => {
+  return new Promise<Asked>((resolve, reject) => {
     let settled = false;
+    let starters: (Starters & { add(s: Starter): void }) | null = null;
     const end = (text: string) => {
       if (settled) return;
       settled = true;
       submit = null;
       const ask = useStore.getState().ask;
       if (ask) useStore.getState().setAsk({ ...ask, done: true });
-      resolve(text);
+      resolve({ answers: text, starters: starters?.list.length ? starters : null });
     };
     signal.addEventListener('abort', () => {
       settled = true;
@@ -85,25 +99,53 @@ export function askFirst(idea: string, settings: AiSettings, signal: AbortSignal
       useStore.getState().setAsk(null);
       reject(new DOMException('Stopped', 'AbortError'));
     });
+    /** The questions are written: the author can start answering (the starters are still being named). */
+    let shown = false;
+    const show = (questions: Question[]) => {
+      if (settled || shown || !questions.length) return;
+      shown = true;
+      useStore.getState().setAsk({ questions, answers: questions.map(() => ''), done: false, first: true, idea });
+      submit = (answers) => {
+        const picks: Pick[] = questions.map((q, i) => ({ ask: q.ask, answer: answers[i] ?? '' }));
+        (globalThis as { __amblePicks?: Pick[] }).__amblePicks = picks;
+        end(picksText(picks));
+      };
+      autoWrite(questions);
+    };
     void (async () => {
       try {
         const t = await resolveTransport(settings);
-        const questions = t ? await questionsForIdea(idea, t, settings, signal, harness().askQuestions) : [];
+        if (!t) {
+          useStore.getState().setAsk(null);
+          return end('');
+        }
+        const real = effectiveSettings(settings, t);
+        // (A 3D game is one page, written whole: there is nothing to draw ahead of it.)
+        const early = harness().starters && about.mode !== '3d';
+        if (early) {
+          starters = drawStarters(about.mode, { transport: t, settings: real, gameTitle: '', style: artBrief(about.style), signal, mode: about.mode }, (sketches) => !settled && about.onSketches?.(starters!.list, sketches));
+        }
+        const { questions } = await questionsForIdea(idea, t, real, signal, {
+          max: harness().askQuestions,
+          mode: about.mode,
+          starters: early,
+          onQuestions: show,
+          // Named after the answers are in: too late to tell the game about it.
+          onStarter: (s) => {
+            if (settled) return;
+            starters?.add(s);
+            about.onSketches?.(starters!.list, starters!.sketches());
+          },
+        });
         if (settled) return;
         if (!questions.length) {
           useStore.getState().setAsk(null);
           return end('');
         }
-        useStore.getState().setAsk({ questions, answers: questions.map(() => ''), done: false, first: true, idea });
-        submit = (answers) => {
-          const picks: Pick[] = questions.map((q, i) => ({ ask: q.ask, answer: answers[i] ?? '' }));
-          (globalThis as { __amblePicks?: Pick[] }).__amblePicks = picks;
-          end(picksText(picks));
-        };
-        autoWrite(questions);
+        show(questions);
       } catch {
-        // No questions: the game is made from the idea alone.
-        if (!settled) {
+        // No questions: the game is made from the idea alone (unless they are already on screen).
+        if (!settled && !useStore.getState().ask?.questions?.length) {
           useStore.getState().setAsk(null);
           end('');
         }

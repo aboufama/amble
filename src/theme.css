@@ -1,7 +1,7 @@
 /*
  * Amble design tokens: a quiet, professional tool around a loud game, on clean warm paper.
  *
- * Warm paper neutrals (tan and brown), paper-white surfaces with 1px hairlines, small radii, Inter at 13px, one blue for
+ * Warm paper neutrals (a light touch of tan), paper-white surfaces with 1px hairlines, small radii, Inter at 13px, one blue for
  * selection and focus, and near-black for the primary action. No fake depth: elevation is a hairline
  * and a soft shadow. Motion is short and never overshoots. The game's drawings bring the colour.
  *
@@ -13,12 +13,12 @@
   color-scheme: light;
 
   /* ---------- Surfaces ---------- */
-  --surface-app: #f5f0e6;
-  --surface-mat: #ede5d6; /* the map's canvas */
-  --surface-mat-dot: #d6cab4;
-  --surface-raised: #fcfaf5;
-  --surface-sunken: #f0e9dc;
-  --surface-hover: #f1eadd;
+  --surface-app: #f7f4ee;
+  --surface-mat: #f1ece3; /* the map's canvas */
+  --surface-mat-dot: #ddd5c6;
+  --surface-raised: #fdfcf9;
+  --surface-sunken: #f2eee5;
+  --surface-hover: #f3efe7;
   --surface-device: #221d18; /* the stage's frame */
   --surface-device-2: #2e2822;
   --surface-scrim: rgb(34 29 24 / 0.38);
@@ -28,7 +28,7 @@
   --ink-2: #5a5047;
   --ink-3: #73685c;
   --ink-disabled: #aa9f90;
-  --ink-inverse: #fcfaf5;
+  --ink-inverse: #fdfcf9;
   --ink-on-device: #f6f0e6;
   --ink-on-device-2: #b5aa9b;
 
@@ -36,9 +36,9 @@
   --accent: #2a241e;
   --accent-hover: #443a31;
   --accent-edge: transparent;
-  --accent-soft: #f0e9dc;
-  --accent-soft-edge: #e2d8c6;
-  --ink-on-accent: #fcfaf5;
+  --accent-soft: #f2eee5;
+  --accent-soft-edge: #e7e0d3;
+  --ink-on-accent: #fdfcf9;
 
   /* ---------- Hairlines (no thick edges: elevation is a line and a shadow) ---------- */
   --edge: transparent;

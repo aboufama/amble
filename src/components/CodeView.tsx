@@ -66,7 +66,8 @@ export function CodeView() {
 
   if (!c) return null;
   const targetId = c.world ? project.stage.id : c.id;
-  const source = prettyJs(project.compiled?.code.find((x) => x.targetId === targetId)?.source ?? '');
+  // A page game is one page: that is the code of everything in it.
+  const source = project.compiled?.page ?? prettyJs(project.compiled?.code.find((x) => x.targetId === targetId)?.source ?? '');
   // The changes made to it: the stage's rules that name it ("Fox: …"), or, for the world, the idea and the rest.
   const lines = topBlocks(project.stage.blocks)
     .filter((b) => !isDisabled(b) && (b.type === 'ga_rule' || (c.world && b.type === 'br_game')))

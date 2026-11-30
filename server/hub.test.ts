@@ -99,6 +99,24 @@ describe('the hub', () => {
     expect((await handleHubApi(own('', { method: 'POST', body: form({ project: game() }) }), { ...options({ maxProjectBytes: 10 }).opts })).status).toBe(413);
   });
 
+  it('counts likes for a shared game and for a demo, and takes one back', async () => {
+    const { opts } = options({ likeLimit: 3 });
+    const res = await handleHubApi(own('', { method: 'POST', body: form({ project: game(), title: 'Slime Towers', author: '', about: '' }) }), opts);
+    const { id } = await res.json();
+    const like = (target: string, method = 'POST', ip = '1.2.3.4') => handleHubApi(own(`/like/${target}`, { method, headers: { 'x-forwarded-for': ip } }), opts);
+    expect(await (await like(id)).json()).toEqual({ likes: 1 });
+    expect(await (await like(id, 'POST', '5.6.7.8')).json()).toEqual({ likes: 2 });
+    expect(await (await like('demo-disco-rex')).json()).toEqual({ likes: 1 });
+    expect(await (await like(id, 'DELETE')).json()).toEqual({ likes: 1 });
+    const list = await (await handleHubApi(new Request(`${SITE}/api/hub`), opts)).json();
+    expect(list.likes).toEqual({ [id]: 1, 'demo-disco-rex': 1 });
+    // Never below none; not for a game that isn't there; not from another site; not without end.
+    expect(await (await like('demo-sky-whale', 'DELETE', '9.9.9.9')).json()).toEqual({ likes: 0 });
+    expect((await like('nosuchgame', 'POST', '9.9.9.9')).status).toBe(404);
+    expect((await handleHubApi(new Request(`${SITE}/api/hub/like/${id}`, { method: 'POST', headers: { origin: 'https://evil.example', 'x-amble-hub': '1' } }), opts)).status).toBe(403);
+    expect((await like(id)).status).toBe(429);
+  });
+
   it('says when the site has no hub', async () => {
     const res = await handleHubApi(new Request(`${SITE}/api/hub`), { ...options().opts, store: null });
     expect(res.status).toBe(503);

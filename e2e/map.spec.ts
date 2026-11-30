@@ -46,7 +46,7 @@ async function mockModel(page: Page, calls: Call[]) {
 
 async function openDemo(page: Page, title: string) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'My games' }).click();
+  await page.getByRole('button', { name: 'Your projects' }).click();
   await page.getByRole('button', { name: `Demo: ${title}` }).click();
 }
 

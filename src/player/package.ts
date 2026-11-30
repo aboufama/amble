@@ -38,6 +38,8 @@ export function buildRunPackage(project: Project): RunPackage {
   // Only games made for the Three.js engine run in 3D (old Babylon-era 3D projects open as 2D).
   const mode: WorldMode = project.mode === '3d' && project.engine3d === 1 ? '3d' : '2d';
   const compiled = project.compiled;
+  // A page game is its page: nothing else goes to the player.
+  if (compiled?.page) return { mode: '3d', title: project.title, targets: [], page: compiled.page };
   const assetsFor = (targetId: string) => (compiled?.assets ?? []).filter((a) => a.targetId === targetId);
   const codeFor = (targetId: string) => compiled?.code.find((c) => c.targetId === targetId) ?? null;
 
@@ -101,11 +103,20 @@ export function buildRunPackage(project: Project): RunPackage {
   return { mode, title: project.title, targets };
 }
 
+/** A quick hash of a text (FNV-1a), to tell two pages apart. */
+function hashOf(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(36);
+}
+
 /**
  * A cheap fingerprint of everything that affects the run package (not blocks or descriptions),
  * so the stage preview only reloads when what you'd see actually changed.
  */
 export function packageKey(project: Project): string {
+  const page = project.compiled?.page;
+  if (page) return `page:${page.length}:${hashOf(page)}`;
   const asset = (a: { id: string; name: string; kind: string } & Record<string, unknown>) =>
     [a.id, a.name, a.kind, typeof a.dataUrl === 'string' ? `${(a.dataUrl as string).length}${(a.dataUrl as string).slice(-24)}` : 0, a.centerX ?? '', a.centerY ?? '', typeof a.model === 'string' ? `${(a.model as string).length}${(a.model as string).slice(-24)}` : ''].join(':');
   const target = (t: Project['stage'] | Project['sprites'][number]) =>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { guessMode, ideaProject } from '../src/project/idea';
+import { guessMode, ideaProject, worldAsked } from '../src/project/idea';
 import { fromLean, LEAN_SCHEMA_3D } from '../src/compiler/lean';
 import { piecesSystemPrompt } from '../src/compiler/prompt';
 import { migrateProject } from '../src/project/migrate';
@@ -17,6 +17,17 @@ describe('2D or 3D', () => {
     expect(game.mode).toBe('3d');
     expect(game.engine3d).toBe(1);
     expect(ideaProject('a hen').mode).toBe('2d');
+  });
+
+  it('hears a change that asks for the other kind of world, and nothing less plain than that', () => {
+    expect(worldAsked('make it 3D', '2d')).toBe('3d');
+    expect(worldAsked('turn this into a three-dimensional game', '2d')).toBe('3d');
+    expect(worldAsked('make it first person', '2d')).toBe('3d');
+    expect(worldAsked('make the fox faster', '2d')).toBeNull();
+    expect(worldAsked('give the hen 3 lives and 3d6 damage', '2d')).toBeNull();
+    expect(worldAsked('make it 3D', '3d')).toBeNull();
+    expect(worldAsked('make it a 2D side-scroller', '3d')).toBe('2d');
+    expect(worldAsked('2D or 3D, you pick', '2d')).toBeNull();
   });
 
   it('keeps a 3D game 3D when it opens (old Babylon-era 3D still opens as 2D)', () => {

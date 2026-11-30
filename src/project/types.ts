@@ -179,6 +179,8 @@ export interface CompiledGame {
   remake?: CompiledRemake[];
   /** The game's map, a note per character (missing in older games: the map reads the code instead). */
   map?: MapNote[];
+  /** A page game (3D): the whole game as one HTML document the model wrote (src/compiler/page.ts). Its characters' portraits are `assets`; it has no `code`. */
+  page?: string;
   /** Three ideas for what to change next, a few words each. */
   next?: string[];
 }
@@ -204,6 +206,8 @@ export interface Project {
   mode: WorldMode;
   /** Set on 3D games made with the Three.js engine (old Babylon-era 3D projects don't have it). */
   engine3d?: 1;
+  /** The author's written answers to the questions asked before the game was made (and the idea they were about): making it again uses them, without asking again. */
+  asked?: { idea: string; answers: string };
   stage: StageTarget;
   sprites: SpriteTarget[];
   /**

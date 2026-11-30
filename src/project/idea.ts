@@ -23,6 +23,19 @@ export function guessMode(words: string): WorldMode {
   return '2d';
 }
 
+/**
+ * Does a change ask for the other kind of world? Only when it says so in so many words ("make it 3D",
+ * "turn this into a 2D game", "first person"): the game is then made again, so the author is asked first.
+ */
+export function worldAsked(words: string, mode: WorldMode): WorldMode | null {
+  const w = words.toLowerCase();
+  const three = /(^|[^a-z0-9])(3[- ]?d|three[- ]?d(imensional)?|first[- ]?person|third[- ]?person)([^a-z0-9]|$)/.test(w);
+  const two = /(^|[^a-z0-9])(2[- ]?d|two[- ]?d(imensional)?|side[- ]?scroll(er|ing)?)([^a-z0-9]|$)/.test(w);
+  if (mode !== '3d' && three && !two) return '3d';
+  if (mode === '3d' && two && !three) return '2d';
+  return null;
+}
+
 export function ideaProject(idea: string, dial: Dial | Freedom = 'go wild', style = '', mode: WorldMode = '2d'): Project {
   const p = newProject();
   if (mode === '3d') {

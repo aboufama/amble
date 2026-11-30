@@ -25,10 +25,12 @@ export interface Harness {
   streamEdits: boolean;
   /** OpenRouter: the providers for quick changes (null: providerOrder, the normal lane). */
   editProvider: Record<string, string[]> | null;
-  /** How many questions. Asked first (askFirst): up to 3, answered in writing; while building: 1 or 2 picks the art waits for. */
+  /** How many questions at most. Asked first (askFirst): the model asks as many as the idea needs, up to this, answered in writing; while building: 1 or 2 picks the art waits for. */
   askQuestions: number;
   /** Ask the questions before the game is written, and build the answers in (code and art), instead of asking while it builds. */
   askFirst: boolean;
+  /** While the author answers (askFirst), the first drawings start: what the idea itself settles (starters.ts). */
+  starters: boolean;
   /** A creative seed for each new game: three random sparks that steer what the idea leaves open. */
   sparks: boolean;
   /** Reasoning for each backdrop (null: artEffort). A backdrop at low reasoning thought 4-7 seconds before its first stroke. */
@@ -171,8 +173,9 @@ export const DEFAULT_HARNESS: Harness = {
   artEffort: 'low',
   backdropEffort: null,
   ask: true,
-  askQuestions: 3,
+  askQuestions: 4,
   askFirst: true,
+  starters: true,
   sparks: true,
   streamEdits: true,
   editProvider: null,

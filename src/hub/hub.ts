@@ -16,7 +16,7 @@ export interface HubEntry {
 }
 
 /** The hub's games, or why there are none to show ("off": this site has no hub). */
-export type HubList = { ok: true; projects: HubEntry[] } | { ok: false; reason: 'off' | 'offline' };
+export type HubList = { ok: true; projects: HubEntry[]; likes: Record<string, number> } | { ok: false; reason: 'off' | 'offline' };
 
 /** When this browser last changed the hub. The list is cached for a few seconds: right after a change, it asks past that. */
 let changedAt = 0;
@@ -26,8 +26,8 @@ export async function listHub(): Promise<HubList> {
     const fresh = Date.now() - changedAt < 60_000 ? `?after=${changedAt}` : '';
     const res = await fetch(`/api/hub${fresh}`, { cache: 'no-store' });
     if (!res.ok || !(res.headers.get('content-type') ?? '').includes('json')) return { ok: false, reason: res.status === 503 || res.status === 404 ? 'off' : 'offline' };
-    const body = (await res.json()) as { projects?: HubEntry[] };
-    return { ok: true, projects: Array.isArray(body.projects) ? body.projects : [] };
+    const body = (await res.json()) as { projects?: HubEntry[]; likes?: Record<string, number> };
+    return { ok: true, projects: Array.isArray(body.projects) ? body.projects : [], likes: body.likes && typeof body.likes === 'object' ? body.likes : {} };
   } catch {
     return { ok: false, reason: 'offline' };
   }
@@ -144,6 +144,57 @@ export async function removeFromHub(id: string): Promise<void> {
 export async function reportHub(id: string): Promise<void> {
   const res = await fetch(`/api/hub/${encodeURIComponent(id)}/report`, { method: 'POST', headers: { 'x-amble-hub': '1' } });
   if (!res.ok) throw await errorOf(res, "The report didn't go through.");
+}
+
+const LIKED = 'amble:liked';
+
+/** The games this browser liked (hub ids, and "demo-<id>" for Amble's own). */
+export function myLikes(): Record<string, true> {
+  try {
+    const all = JSON.parse(localStorage.getItem(LIKED) ?? '{}') as Record<string, true>;
+    return all && typeof all === 'object' ? all : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Likes a game, or takes the like back. This browser remembers it either way; the hub counts it
+ * when there is one (returns the game's count now, or null when the hub couldn't be told).
+ */
+export async function likeGame(id: string, on: boolean): Promise<number | null> {
+  const mine = myLikes();
+  if (on) mine[id] = true;
+  else delete mine[id];
+  try {
+    localStorage.setItem(LIKED, JSON.stringify(mine));
+  } catch {
+    /* private mode: the like lasts until the page closes */
+  }
+  try {
+    const res = await fetch(`/api/hub/like/${encodeURIComponent(id)}`, { method: on ? 'POST' : 'DELETE', headers: { 'x-amble-hub': '1' } });
+    if (!res.ok) return null;
+    changedAt = Date.now();
+    const body = (await res.json()) as { likes?: number };
+    return typeof body.likes === 'number' ? body.likes : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Shares a game's link the way the device does (its share sheet), or copies it. Says which happened. */
+export async function shareLink(id: string, title: string): Promise<'shared' | 'copied' | 'failed' | 'cancelled'> {
+  const url = playLink(id);
+  // The share sheet is for phones and tablets: on a computer, a copied link is what people expect.
+  if (typeof navigator.share === 'function' && window.matchMedia('(pointer: coarse)').matches) {
+    try {
+      await navigator.share({ title, url });
+      return 'shared';
+    } catch (err) {
+      if ((err as Error).name === 'AbortError') return 'cancelled';
+    }
+  }
+  return (await copyText(url)) ? 'copied' : 'failed';
 }
 
 export const thumbUrl = (id: string) => `/api/hub/${encodeURIComponent(id)}/thumb`;

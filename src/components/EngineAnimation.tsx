@@ -1,25 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { Solid } from './engineSolid';
 
 /**
- * What people picture when they hear "game engine": a little machine drawn in pen on paper. It
- * reacts to what happens in the build instead of looping: mail dropped in its hopper makes it gulp,
- * its gears and piston speed up, its lights chase and it lets off steam; its dial follows the build's
- * progress; and every drawing that is finished drops out of its slot onto the conveyor, rides it to
- * the end, and hops off. Its lights and steam take the colours of the drawings it makes.
+ * The game engine at work, kept to what says "a machine is making this": a body on two feet, two
+ * gears that mesh, and a chimney with a lid. One clock drives all of it. The gears turn together (tooth into gap, at the
+ * speeds their tooth counts give), faster as the build gets further and for a moment when something
+ * is made. A finished drawing leaves once: the body dips, the hatch opens, and the sprite comes out
+ * of the top, one at a time. From there the map takes it (GameMap flies its card in from
+ * `.engine-mouth`). For a 3D game the same machine is a cel-shaded solid (engineSolid.ts).
  */
-
-/** A gear's outline: `teeth` square-ish teeth around a circle of radius r. */
-function gear(cx: number, cy: number, r: number, teeth: number): string {
-  const pts: string[] = [];
-  const outer = r + 3.2;
-  const step = (Math.PI * 2) / teeth;
-  const at = (a: number, rr: number) => `${(cx + Math.cos(a) * rr).toFixed(2)},${(cy + Math.sin(a) * rr).toFixed(2)}`;
-  for (let i = 0; i < teeth; i++) {
-    const a0 = i * step;
-    pts.push(at(a0, r), at(a0 + step * 0.18, outer), at(a0 + step * 0.48, outer), at(a0 + step * 0.66, r));
-  }
-  return `M${pts.join(' L')} Z`;
-}
 
 /** A drawing the engine has finished: it comes out of the machine. */
 export interface EnginePop {
@@ -49,129 +38,218 @@ export function svgColors(svg: string, max = 3): string[] {
 
 const reduceMotion = () => typeof window !== 'undefined' && (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'reduce');
 
-export function EngineAnimation({ label, pops = [], progress = 0 }: { label?: string; pops?: EnginePop[]; progress?: number }) {
-  const gearBig = useRef<SVGGElement>(null);
-  const gearSmall = useRef<SVGGElement>(null);
-  const piston = useRef<SVGGElement>(null);
-  const hopper = useRef<SVGGElement>(null);
-  const belt = useRef<SVGPathElement>(null);
-  const puffs = useRef<SVGGElement>(null);
-  const loops = useRef<Animation[]>([]);
-  const [chase, setChase] = useState(0);
-  // Drawings out of the machine so far (each comes out once).
-  const [out, setOut] = useState<EnginePop[]>([]);
-  const seen = useRef(new Set<string>());
-  const colors = useMemo(() => {
-    const all = pops.flatMap((p) => (p.svg ? svgColors(p.svg, 2) : []));
-    return all.length ? [...new Set(all)].slice(-3) : ['var(--ink-3)', 'var(--ink-3)', 'var(--ink-3)'];
-  }, [pops]);
+// ---------- The drawing: 200 x 170, every measure on a whole or half unit ----------
 
-  // The machine's moving parts run steadily and slowly; events speed them up for a moment.
+export const ENGINE_W = 200;
+export const ENGINE_H = 170;
+const TAU = Math.PI * 2;
+/** The gears: the same tooth size on both (their `module`), or they couldn't mesh. */
+export const BIG = { n: 12, r: 22 };
+export const MODULE = (2 * BIG.r) / BIG.n;
+export const SMALL = { n: 8, r: (MODULE * 8) / 2 };
+/** The direction from the big gear's centre to the small one's (up and to the right). */
+export const MESH = (-22 * Math.PI) / 180;
+const G1 = { x: 86, y: 105 };
+const G2 = { x: G1.x + (BIG.r + SMALL.r) * Math.cos(MESH), y: G1.y + (BIG.r + SMALL.r) * Math.sin(MESH) };
+/** Where sprites leave: the middle of the chimney's rim. */
+const MOUTH = { x: 132, y: 42 };
+
+const f = (n: number) => n.toFixed(2);
+
+/**
+ * A gear's outline about (0, 0), a tooth centred on angle 0: flat-topped teeth with straight flanks
+ * on a round root, and a round hub hole (wound the other way, so it is cut out).
+ */
+export function gearPath(r: number, n: number, hub = r * 0.34): string {
+  const pitch = TAU / n;
+  const tip = r + MODULE * 0.8;
+  const root = r - MODULE;
+  const at = (a: number, rr: number) => `${f(Math.cos(a) * rr)} ${f(Math.sin(a) * rr)}`;
+  let d = '';
+  for (let i = 0; i < n; i++) {
+    const a = i * pitch;
+    d += `${i ? 'L' : 'M'}${at(a - pitch * 0.27, root)}L${at(a - pitch * 0.13, tip)}A${f(tip)} ${f(tip)} 0 0 1 ${at(a + pitch * 0.13, tip)}L${at(a + pitch * 0.27, root)}A${f(root)} ${f(root)} 0 0 1 ${at(a + pitch * 0.73, root)}`;
+  }
+  return `${d}Z M${f(hub)} 0A${f(hub)} ${f(hub)} 0 1 0 ${f(-hub)} 0A${f(hub)} ${f(hub)} 0 1 0 ${f(hub)} 0Z`;
+}
+
+/** The small gear's angle for the big one's: the other way, faster, a tooth always in a gap. */
+export const meshed = (a: number) => MESH + Math.PI - Math.PI / SMALL.n - (BIG.n / SMALL.n) * (a - MESH);
+
+// ---------- The clock ----------
+
+const clamp01 = (t: number) => Math.max(0, Math.min(1, t));
+const outCubic = (t: number) => 1 - (1 - clamp01(t)) ** 3;
+const inOutCubic = (t: number) => ((t = clamp01(t)) < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+
+/** How far the body is pressed down, `ms` after a sprite starts to leave: a dip, a spring back past rest, and still. */
+export function dip(ms: number): number {
+  if (ms < 0 || ms > 520) return 0;
+  if (ms < 120) return outCubic(ms / 120);
+  if (ms < 320) return 1 - 1.35 * inOutCubic((ms - 120) / 200);
+  return -0.35 * (1 - inOutCubic((ms - 320) / 200));
+}
+
+/** How far the hatch is open (0 to 1): it opens as the body springs back, waits for the sprite, and shuts. */
+export function hatch(ms: number): number {
+  if (ms < 70 || ms > 900) return 0;
+  if (ms < 250) return outCubic((ms - 70) / 180);
+  if (ms < 640) return 1;
+  return 1 - inOutCubic((ms - 640) / 260);
+}
+
+/** A sprite starts up the hatch this long after the body starts to dip. */
+const SPRITE_DELAY_MS = 110;
+const SPRITE_MS = 1000;
+/** The gap between two sprites. */
+const BETWEEN_MS = 700;
+/** When, after a finished drawing arrives, its sprite is at the top of its jump: the map takes it from there. */
+export const LAUNCH_HANG_MS = SPRITE_DELAY_MS + 360;
+
+interface Flying {
+  id: number;
+  url: string;
+}
+
+export function EngineAnimation({ label, pops = [], progress = 0, depth = false }: { label?: string; pops?: EnginePop[]; progress?: number; depth?: boolean }) {
+  const moving = useRef<SVGGElement>(null);
+  const gearBig = useRef<SVGPathElement>(null);
+  const gearSmall = useRef<SVGPathElement>(null);
+  const lid = useRef<SVGRectElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const solid = useRef<Solid | null>(null);
+  const [mouth, setMouth] = useState(MOUTH);
+
+  /** The build so far (0 to 1); a push each time something is made; when the last sprite started to leave. */
+  const target = useRef(progress);
+  target.current = clamp01(progress);
+  const kick = useRef(0);
+  const popAt = useRef(-1e9);
+  const [flying, setFlying] = useState<Flying[]>([]);
+
+  // The solid (a 3D game): Three.js comes only when it is needed.
   useEffect(() => {
-    if (reduceMotion()) return;
-    const spin = (el: Element | null, ms: number, dir = 1) =>
-      el?.animate([{ transform: 'rotate(0deg)' }, { transform: `rotate(${360 * dir}deg)` }], { duration: ms, iterations: Infinity });
-    const pump = (el: Element | null) =>
-      el?.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(13px)' }], { duration: 900, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' });
-    loops.current = [spin(gearBig.current, 5200), spin(gearSmall.current, 3400, -1), pump(piston.current)].filter(Boolean) as Animation[];
-    return () => loops.current.forEach((a) => a.cancel());
+    if (!depth || !canvas.current) return;
+    let gone = false;
+    const el = canvas.current;
+    void import('./engineSolid').then(({ mountSolid }) => {
+      if (gone) return;
+      const css = getComputedStyle(el);
+      solid.current = mountSolid(el, { body: css.getPropertyValue('--surface-raised').trim() || '#fdfcf9', ink: css.getPropertyValue('--ink-1').trim() || '#2a241e' });
+      setMouth(solid.current.mouth);
+    });
+    return () => {
+      gone = true;
+      solid.current?.dispose();
+      solid.current = null;
+    };
+  }, [depth]);
+
+  // The clock: the shaft's angle, and what a sprite leaving does to the body and the hatch.
+  useEffect(() => {
+    const still = reduceMotion();
+    let frame = 0;
+    let last = performance.now();
+    let angle = 0;
+    let speed = 0.2;
+    const draw = (now: number) => {
+      const since = now - popAt.current;
+      const press = still ? 0 : dip(since);
+      const open = still ? 0 : hatch(since);
+      if (solid.current) return solid.current.draw(angle, press, open);
+      gearBig.current?.setAttribute('transform', `translate(${G1.x} ${G1.y}) rotate(${f((angle * 360) / TAU)})`);
+      gearSmall.current?.setAttribute('transform', `translate(${f(G2.x)} ${f(G2.y)}) rotate(${f((meshed(angle) * 360) / TAU)})`);
+      // The body is pressed from its base (y = 154), and keeps its volume.
+      moving.current?.setAttribute('transform', `translate(100 154) scale(${f(1 + 0.035 * press)} ${f(1 - 0.06 * press)}) translate(-100 -154)`);
+      lid.current?.setAttribute('transform', `rotate(${f(-68 * open)} 116.5 38.5)`);
+    };
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      // The further the build, the faster it turns; something made pushes it for a moment.
+      kick.current *= Math.exp(-dt / 0.6);
+      const want = 0.16 + 0.2 * target.current + kick.current;
+      speed += (want - speed) * (1 - Math.exp(-dt / 0.35));
+      angle += TAU * speed * dt;
+      draw(now);
+      frame = requestAnimationFrame(tick);
+    };
+    if (still) {
+      draw(performance.now());
+      const timer = window.setTimeout(() => draw(performance.now()), 600);
+      return () => window.clearTimeout(timer);
+    }
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
   }, []);
 
-  /** Something happened: the machine works harder for a moment (smoothly), chases its lights and lets off steam. */
-  const busy = useRef<number | null>(null);
-  const kick = (ms = 1600) => {
-    if (reduceMotion()) return;
-    for (const a of loops.current) a.updatePlaybackRate(3.2);
-    setChase((c) => c + 1);
-    puffs.current?.querySelectorAll('circle').forEach((c, i) =>
-      c.animate(
-        [
-          { opacity: 0, transform: 'translate(0, 0) scale(0.5)' },
-          { opacity: 0.95, transform: 'translate(2px, -6px) scale(1)', offset: 0.2 },
-          { opacity: 0, transform: `translate(${8 + i * 4}px, -30px) scale(1.8)` },
-        ],
-        { duration: 1300, delay: i * 140, easing: 'cubic-bezier(0.2, 0.6, 0.3, 1)' },
-      ),
-    );
-    if (busy.current) window.clearTimeout(busy.current);
-    busy.current = window.setTimeout(() => loops.current.forEach((a) => a.updatePlaybackRate(1)), ms);
-  };
-
-  // Mail dropped in: it gulps.
+  // Finished drawings leave one at a time. What was drawn before the machine came on isn't its work.
+  const seen = useRef<Set<string> | null>(null);
+  const queue = useRef<EnginePop[]>([]);
+  const busy = useRef(false);
+  const ids = useRef(0);
+  const alive = useRef(true);
   useEffect(() => {
-    const got = () => {
-      hopper.current?.animate([{ transform: 'scale(1, 1)' }, { transform: 'scale(1.08, 0.86)', offset: 0.3 }, { transform: 'scale(0.97, 1.05)', offset: 0.65 }, { transform: 'scale(1, 1)' }], { duration: 420, easing: 'ease-out' });
-      kick(2200);
+    alive.current = true;
+    return () => {
+      alive.current = false;
     };
-    window.addEventListener('amble:mail', got);
-    return () => window.removeEventListener('amble:mail', got);
-  });
-
-  // A drawing is finished: it comes out of the slot onto the conveyor.
+  }, []);
+  const launch = () => {
+    const next = queue.current.shift();
+    if (!next || !alive.current) {
+      busy.current = false;
+      return;
+    }
+    busy.current = true;
+    kick.current = 0.45;
+    popAt.current = performance.now();
+    const id = ++ids.current;
+    setFlying((all) => [...all, { id, url: next.url }]);
+    window.setTimeout(() => alive.current && setFlying((all) => all.filter((x) => x.id !== id)), SPRITE_DELAY_MS + SPRITE_MS + 60);
+    window.setTimeout(launch, BETWEEN_MS);
+  };
   useEffect(() => {
-    const fresh = pops.filter((p) => !seen.current.has(p.key));
+    if (!seen.current) {
+      seen.current = new Set(pops.map((p) => p.key));
+      return;
+    }
+    const fresh = pops.filter((p) => !seen.current!.has(p.key));
     if (!fresh.length) return;
     for (const p of fresh) seen.current.add(p.key);
-    setOut((o) => [...o, ...fresh].slice(-6));
-    kick();
-    belt.current?.animate([{ strokeDashoffset: 0 }, { strokeDashoffset: -24 }], { duration: 700, iterations: 2 });
+    queue.current.push(...fresh);
+    if (!busy.current) launch();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pops]);
 
-  const needle = -60 + 120 * Math.max(0, Math.min(1, progress));
-
   return (
-    <div className="engine" role="img" aria-label={label ?? 'The game engine is building your change'}>
-      <svg className="engine-art" viewBox="0 0 220 150" width="220" height="150" aria-hidden="true">
-        {/* Steam from the chimney (only when it works hard) */}
-        <g ref={puffs} className="engine-steam">
-          {colors.map((c, i) => (
-            <circle key={i} className="puff" cx="160" cy="20" r={5 - i * 0.6} style={{ fill: `color-mix(in srgb, ${c} 22%, var(--surface-raised))` }} />
-          ))}
-        </g>
-        <path className="engine-ink engine-paper" d="M153.5 48.5 L154 25.5 Q154 23.6 156 23.6 L164.4 23.4 Q166.3 23.5 166.4 25.4 L166.6 48.6" />
-        {/* The hopper, where letters go in */}
-        <g ref={hopper} className="engine-hopper">
-          <path className="engine-ink engine-paper" d="M82 49.6 L74.5 27.4 Q74 25.8 75.7 25.7 L144.2 25.5 Q145.9 25.6 145.4 27.2 L137.6 49.4" />
-          <path className="engine-ink thin" d="M84 33 L136 32.6" />
-        </g>
-        {/* The body */}
-        <path className="engine-ink engine-paper" d="M44.4 49.8 L175.4 49.2 Q181.6 49.3 181.5 55.6 L181.8 113.6 Q181.7 119.6 175.6 119.7 L44.6 120.2 Q38.4 120.1 38.6 113.8 L38.3 56 Q38.4 49.9 44.4 49.8 Z" />
-        {/* Lights, in the colours of what it's making */}
-        {colors.map((c, i) => (
-          <circle key={`${chase}-${i}`} className={`engine-light ${chase ? 'chase' : ''}`} cx={52 + i * 11} cy="61" r="3.6" style={{ ['--lit' as string]: c, animationDelay: `${i * 110}ms` }} />
-        ))}
-        {/* Gears */}
-        <g ref={gearBig} className="engine-gear">
-          <path className="engine-ink engine-paper" d={gear(98, 89, 16, 10)} />
-          <circle className="engine-ink" cx="98" cy="89" r="4.5" />
-        </g>
-        <g ref={gearSmall} className="engine-gear">
-          <path className="engine-ink engine-paper" d={gear(124.6, 99, 10.2, 8)} />
-          <circle className="engine-ink" cx="124.6" cy="99" r="3" />
-        </g>
-        {/* A piston */}
-        <path className="engine-ink thin" d="M153 72 L169 72 L169 108 L153 108 Z" />
-        <g ref={piston}>
-          <path className="engine-ink engine-paper" d="M155.5 76 L166.5 76 L166.5 86 L155.5 86 Z" />
-          <path className="engine-ink thin" d="M161 86 L161 104" />
-        </g>
-        {/* The dial follows the build */}
-        <circle className="engine-ink engine-paper" cx="58" cy="94" r="11" />
-        <path className="engine-needle" d="M58 94 L58 86" style={{ transform: `rotate(${needle}deg)` }} />
-        {/* The slot drawings come out of, and the conveyor */}
-        <path className="engine-ink" d="M96 120 L96 125 L124 125 L124 120" />
-        <path ref={belt} className="engine-ink engine-belt-line" d="M14 133.5 L206 133" />
-        <path className="engine-ink thin" d="M14 140.5 L206 140" />
-        <circle className="engine-ink thin" cx="22" cy="137" r="3.4" />
-        <circle className="engine-ink thin" cx="198" cy="136.8" r="3.4" />
-      </svg>
-      {/* What it has made: out of the slot, along the belt, and off the end */}
-      <div className="engine-out" aria-hidden="true">
-        {out.map((p) => (
-          <img key={p.key} className="engine-made" src={p.url} alt="" draggable={false} />
+    <div className={`engine ${depth ? 'engine--solid' : ''}`} role="img" aria-label={label ?? 'The game engine is building your change'}>
+      {depth ? (
+        <canvas ref={canvas} className="engine-art" width={ENGINE_W * 2} height={ENGINE_H * 2} aria-hidden="true" />
+      ) : (
+        <svg className="engine-art" viewBox={`0 0 ${ENGINE_W} ${ENGINE_H}`} width={ENGINE_W} height={ENGINE_H} aria-hidden="true">
+          <g ref={moving}>
+            {/* Two feet, and the chimney sprites leave by, with its lid (hinged at the left) */}
+            <rect className="engine-line engine-fill" x="48" y="140" width="22" height="14" rx="3" />
+            <rect className="engine-line engine-fill" x="130" y="140" width="22" height="14" rx="3" />
+            <path className="engine-line engine-fill" d="M118 60 V42 H146 V60" />
+            <rect ref={lid} className="engine-line engine-fill" x="113" y="35" width="38" height="7" rx="3.5" />
+            {/* The body */}
+            <rect className="engine-line engine-fill" x="30" y="58" width="140" height="88" rx="16" />
+            {/* The works: two gears, meshed */}
+            <path ref={gearBig} className="engine-gear" d={gearPath(BIG.r, BIG.n)} transform={`translate(${G1.x} ${G1.y})`} />
+            <path ref={gearSmall} className="engine-gear" d={gearPath(SMALL.r, SMALL.n)} transform={`translate(${f(G2.x)} ${f(G2.y)}) rotate(${f((meshed(0) * 360) / TAU)})`} />
+          </g>
+        </svg>
+      )}
+      {/* A finished sprite, out of the hatch (clipped at its rim, so it comes from inside) */}
+      <div className="engine-chute" style={{ left: mouth.x - 34, top: mouth.y - 110 }} aria-hidden="true">
+        {flying.map((s) => (
+          <img key={s.id} className="engine-sprite" src={s.url} alt="" draggable={false} style={{ animationDelay: `${SPRITE_DELAY_MS}ms` }} />
         ))}
       </div>
+      {/* The top of a sprite's jump: the map takes it from here. */}
+      <span className="engine-mouth" style={{ left: mouth.x, top: mouth.y - 70 }} aria-hidden="true" />
     </div>
   );
 }
