@@ -31,6 +31,8 @@ export interface Harness {
   askFirst: boolean;
   /** While the author answers (askFirst), the first drawings start: what the idea itself settles (starters.ts). */
   starters: boolean;
+  /** A 2D character's other costumes are made by turning the parts of its first drawing (rig2d.ts), when that can make them, and not by drawing it again. */
+  poseCostumes: boolean;
   /** While the author answers, a 3D game is already being written from the idea alone; their answers are then added to it as a change (pageBuild.ts). */
   writeAhead: boolean;
   /** A creative seed for each new game: three random sparks that steer what the idea leaves open. */
@@ -179,6 +181,7 @@ export const DEFAULT_HARNESS: Harness = {
   askFirst: true,
   starters: true,
   writeAhead: true,
+  poseCostumes: true,
   sparks: true,
   streamEdits: true,
   editProvider: null,

@@ -252,6 +252,7 @@ const OUTPUT_CAPS: Record<string, number> = {
   amble_ask: 1_000,
   svg_art: 8_000,
   svg_sheet: 12_000,
+  svg_pose: 600,
   sound_recipe: 3_000,
   amble_page: 40_000,
   amble_page_edit: 24_000,

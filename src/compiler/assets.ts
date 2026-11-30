@@ -1,3 +1,4 @@
+import { partsOf, POSE_SCHEMA, POSE_SYSTEM, poseSvg, poseUser, type Turn } from './rig2d';
 import { chatJson, generateImage, type AiSettings, type Transport } from './openai';
 import { makeModelAsset } from './modelArt';
 import type { WorldMode } from '../project/types';
@@ -121,8 +122,39 @@ function imageSize(job: AssetJob): { width: number; height: number } {
   return { width: Math.round(clamp(job.width || 96, 16, 400)), height: Math.round(clamp(job.height || 96, 16, 400)) };
 }
 
+/**
+ * A costume made by turning the parts of the sprite's first one (rig2d.ts): null when it can't be
+ * (that drawing has no parts, the new costume needs drawing, or the reply is no use), and it is drawn.
+ */
+async function poseFrom(job: AssetJob, ctx: AssetContext, size: { width: number; height: number }): Promise<string | null> {
+  const from = job.reference;
+  if (job.kind !== 'costume' || !from?.svg || !harness().poseCostumes || ctx.style.pixel) return null;
+  if (from.width !== size.width || from.height !== size.height || partsOf(from.svg).length < 2) return null;
+  try {
+    const reply = await chatJson<{ redraw?: boolean; turns?: Turn[] }>(ctx.transport, {
+      model: ctx.settings.assetModel || ctx.settings.model,
+      system: POSE_SYSTEM,
+      user: poseUser({ spriteName: job.targetName, from: { name: from.name, description: from.description, svg: from.svg }, name: job.name, description: job.description }),
+      schema: POSE_SCHEMA as unknown as Record<string, unknown>,
+      schemaName: 'svg_pose',
+      reasoningEffort: harness().artEffort,
+      provider: ctx.late ? harness().codeProvider : null,
+      kind: 'art',
+      signal: ctx.signal,
+    });
+    if (reply.redraw || !Array.isArray(reply.turns)) return null;
+    const posed = poseSvg(from.svg, reply.turns);
+    return posed === from.svg ? null : sanitizeSvg(posed, size.width, size.height);
+  } catch (err) {
+    if (ctx.signal?.aborted) throw err;
+    return null;
+  }
+}
+
 async function makeSvgImage(job: AssetJob, ctx: AssetContext): Promise<CompiledAsset> {
   const size = imageSize(job);
+  const posed = await poseFrom(job, ctx, size);
+  if (posed) return sketched(svgAsset(job, size, posed), job, ctx);
   const { system, user } = svgPrompt({
     kind: job.kind === 'backdrop' ? 'backdrop' : 'costume',
     mode: '2d',

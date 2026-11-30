@@ -1,0 +1,7 @@
+{
+  "r0": { "3d": "Round 0: today's prompt", "2d": "Round 0: today's artist" },
+  "r1": { "3d": "Round 1: a skeleton of named joints, real animation, a triangle budget", "2d": "Round 1: movable parts with pivots, shade and highlight, more shapes" },
+  "r2": { "3d": "Round 2: sculpted forms (extrude, lathe, tube), real proportions, no faces on machines", "2d": "Round 2: light from top left, a line of action, only what really moves is a part" },
+  "r3": { "3d": "Round 3: one-shot moves (attack, hurt, fire), lighter metal, an accent colour", "2d": "Round 3: cleaner paths, nothing outside the outline" },
+  "r3c": { "3d": "Compact: round 3's rules in half the tokens", "2d": "" }
+}

@@ -808,7 +808,8 @@ async function runJobs(jobs: AssetJob[], project: Project, style: string, transp
         await Promise.all([first, ...rest].map((index) => make(index, before)));
         return;
       }
-      if (costumeMode === 'sheet' && rest.length) {
+      // (With poses, a sprite's first costume is drawn on its own and the others are made from it by turning its parts: below.)
+      if (costumeMode === 'sheet' && rest.length && !(harness().poseCostumes && !ctx.style.pixel)) {
         // All of the sprite's costumes in one request; any it left out are drawn on their own.
         const all = [first, ...rest];
         const sheet = await makeSheet(all);

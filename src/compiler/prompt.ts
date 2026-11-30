@@ -485,6 +485,28 @@ Costume "${ref.name}":
 ${ref.svg}`;
 }
 
+/**
+ * How a costume is drawn (not a backdrop, and not pixel art): in parts that can move, and with a
+ * studio artist's care. Found over rounds of the asset gauntlet (bench/assets): each rule here is
+ * one that visibly improved the same four subjects.
+ */
+const COSTUME_CRAFT = `
+
+# Parts: it is drawn so it can move
+- Every part that can move is a <g> of its own with an id and data-pivot="x y": the point it turns about, where it is attached (the shoulder, the hip, the neck, the base of the tail, the hub of a wheel), in the picture's own units. Turning the group about that point swings the part the way the real thing moves.
+- Ids, where they exist: body, head, jaw, ear, arm-front, arm-back, leg-front, leg-back, tail, wing-front, wing-back, wheel-front, wheel-back, and anything held by its own name (sword, shield, board).
+- Groups nest the way the parts are attached, and the order inside a group is the order they are painted: inside <g id="body">, first what is behind the body (arm-back, leg-back, tail, wing-back), then the body's own shapes, then what is in front (head, leg-front, arm-front). What a hand holds is inside that arm's group. No transform on these groups.
+- Parts overlap where they join: a limb starts well inside the body, with a rounded end, so no gap opens when it turns 30 degrees either way.
+- Only what really moves on such a thing is a part: a creature's limbs, head, jaw, tail and wings; a machine's wheels, flaps, turret, hatch or propeller, and what it carries (a missile, a bomb). A plane's wings and a car's body are not parts. A thing that doesn't move at all (a coin, a rock) has no parts.
+
+# Craft
+- Draw it the way a game studio's artist would. A strong silhouette that says what it is at a glance, with a line of action: a living thing leans, crouches or strides, its weight on its feet; a machine is shown doing what it does (a jet in flight, wheels up).
+- Shapes are smooth paths with curves, never a pile of circles and rectangles. Proportions are believable and a little pushed. Living things have expressive eyes with a glint and a mouth; machines have no face: glass, intakes, lights and markings.
+- Light comes from the top left: every large shape has a shade shape on its lower right and a highlight on its upper left, in the style's colours; what is behind is a darker value than what is in front (the back arm, the back leg, the far wing).
+- Small details say what it is and stop it looking plain: straps, rivets, fur tufts, claws, panel lines, a stripe, a decal.
+- Every shape sits inside the outline of the part it belongs to: nothing pokes out, no stray lines, and the stroke is the same weight everywhere.
+- 35 to 70 shapes for a character or a vehicle (a simple thing, like a coin, needs far fewer). The picture fills its canvas.`;
+
 export function svgPrompt(opts: {
   kind: 'costume' | 'backdrop';
   mode: WorldMode;
@@ -514,7 +536,7 @@ Every picture of the game is drawn in its own request, by an artist who cannot s
 - You may draw with these, unless the art style rules some of them out: path, rect, circle, ellipse, polygon, polyline, line and g; linearGradient, radialGradient, pattern, clipPath, mask and use (pointing at an id in the same picture); and, only where the style calls for them, filters made of feGaussianBlur, feDropShadow, feOffset, feMerge, feFlood, feComposite, feColorMatrix, feTurbulence and feDisplacementMap. Give colours and strokes as attributes (fill="#ffcc00" stroke-width="3"), not with <style> or class.
 - No <image>, <foreignObject>, <script>, animation, links, event handlers, external references, CSS files or fonts: they are removed. No text unless asked.
 - Keep it under 12 KB.
-- ${FOR_CHILDREN}`;
+- ${FOR_CHILDREN}${opts.kind === 'costume' && !style.pixel ? COSTUME_CRAFT : ''}`;
   const lines = [`Game: ${opts.gameTitle}`, `Sprite: ${opts.spriteName}`, `Draw a ${opts.kind} of ${opts.width} x ${opts.height} px${style.words ? `, in the game's art style (${style.name})` : ''}: ${opts.description}`];
   if (style.pixel) {
     const grid = pixelGrid(opts.width, opts.height, opts.kind === 'backdrop');
