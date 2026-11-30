@@ -5,10 +5,14 @@
  * or a shared game opened only to play doesn't.
  */
 import { useStore } from './store';
-import { flushBlocks, getPlayer, startGame } from './actions';
+import { cancelCompile, flushBlocks, getPlayer, onBuilt, startGame, type Built } from './actions';
 import { uid } from './project/ids';
 import { blankProject } from './project/examples';
-import { deleteGame, gameLike, hasGame, keepGamesSafe, listGames, loadGame, saveGame, saveThumb, setOpenGameId } from './project/myGames';
+import { deleteGame, gameLike, hasGame, keepGamesSafe, listGames, loadGame, saveGame, saveThumb, setOpenGameId, thumbsOf } from './project/myGames';
+import { BLANK, liveliness } from './project/liveliness';
+import { deleteTraces, gameTraces, linkTraceVersion, tracePlay } from './project/traces';
+import { downloadBlob, safeFilename } from './project/persistence';
+import { addVersion, deleteVersions, listVersions, loadVersion, setVersionAt, setVersionThumb, versionAtOf } from './project/versions';
 import type { Project } from './project/types';
 
 /** Has something written to the open game since it was last saved? */
@@ -57,16 +61,167 @@ export function saveNow(): Promise<void> {
   return saving;
 }
 
-/** Saves the open game a moment after each change, and when the page goes away. */
+/** Shows the game's versions (marking `at` as the one it is at, else the one it was left at). */
+async function showVersions(gameId: string, at?: string | null): Promise<void> {
+  const list = await listVersions(gameId);
+  const where = at === undefined ? await versionAtOf(gameId) : at;
+  if (useStore.getState().project.id !== gameId) return;
+  useStore.getState().setVersions(list, list.some((v) => v.id === where) ? where : (list[0]?.id ?? null));
+}
+
+/** A picture of the stage, small enough for a list of versions. */
+async function smallPicture(url: string, width = 192): Promise<string> {
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = Math.round((img.naturalHeight / img.naturalWidth) * width) || Math.round(width * 0.75);
+  canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', 0.72);
+}
+
+/**
+ * Keeps a build as a new version, with a picture of its stage once it has played a moment. A game's
+ * first change also keeps the game as it was before it ("Where it started"), so it can go back there.
+ */
+async function keepVersion(b: Built): Promise<void> {
+  const game = useStore.getState().project;
+  await saveNow();
+  if (!(await listVersions(game.id)).length && b.before.compiled?.code.length && b.before.id === game.id) {
+    const picture = await b.beforePicture?.catch(() => null);
+    await addVersion(b.before, 'Where it started', { now: Date.now() - 1, ...(picture ? { thumb: await smallPicture(picture).catch(() => undefined) } : {}) });
+  }
+  const v = await addVersion(game, b.words, { aim: b.aim, ...(b.trace ? { trace: b.trace } : {}) });
+  if (b.trace) await linkTraceVersion(b.trace, v.id);
+  await setVersionAt(game.id, null);
+  await showVersions(game.id, v.id);
+  // The new version's pictures start over: a picture of it soon, then better ones as it plays.
+  best = { gameId: game.id, score: -1, versionId: v.id };
+  bestReady = Promise.resolve();
+  window.setTimeout(() => void pictureNow(game.id, true), 1600);
+}
+
+// -----------------------------------------------------------------------------
+// Pictures: the game as it plays
+// -----------------------------------------------------------------------------
+
+/**
+ * Seconds into a play when the stage is pictured. A game's picture (its card in My games, its newest
+ * version's) is the moment with the most in it: before it starts the stage is often blank (many games
+ * draw their world as they start), and its first seconds can be a start screen.
+ */
+const MOMENTS = [2.5, 6, 12, 25];
+
+/** The open game's best picture so far: how much it shows, and the version it pictures (the newest one, made here). */
+let best: { gameId: string; score: number; versionId: string | null } = { gameId: '', score: -1, versionId: null };
+/** Ready once the open game's saved picture has been scored (a new picture has to beat it). */
+let bestReady: Promise<void> = Promise.resolve();
+let playTimers: number[] = [];
+
+const stopPlayPictures = () => {
+  playTimers.forEach((t) => window.clearTimeout(t));
+  playTimers = [];
+};
+
+/** How much a picture shows (see liveliness.ts), from a small copy of it. */
+async function pictureScore(url: string): Promise<number> {
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 48;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  ctx.drawImage(img, 0, 0, 64, 48);
+  return liveliness(ctx.getImageData(0, 0, 64, 48).data, 64, 48);
+}
+
+/** A game was opened: its saved picture is the one to beat. */
+function pictureGame(gameId: string): void {
+  stopPlayPictures();
+  best = { gameId, score: -1, versionId: null };
+  bestReady = (async () => {
+    const saved = (await thumbsOf([gameId]))[gameId];
+    const score = saved ? await pictureScore(saved).catch(() => -1) : -1;
+    if (best.gameId === gameId && best.versionId === null) best.score = Math.max(best.score, score);
+  })();
+}
+
+/** Keeps a picture of the open game's stage if it shows more than its best so far: for its card, and its newest version. */
+async function offerPicture(gameId: string, url: string): Promise<void> {
+  await bestReady;
+  if (best.gameId !== gameId || useStore.getState().project.id !== gameId) return;
+  const score = await pictureScore(url).catch(() => 0);
+  if (score <= best.score) return;
+  best.score = score;
+  const { versionId } = best;
+  if (versionId) {
+    await setVersionThumb(gameId, versionId, await smallPicture(url));
+    await showVersions(gameId);
+  }
+  // A blank stage never pictures a card: its name shows instead.
+  if (score >= BLANK && (await hasGame(gameId))) await saveThumb(gameId, url);
+}
+
+/** Pictures the stage now (while the game plays, unless `any`) and offers it. */
+async function pictureNow(gameId: string, any = false): Promise<void> {
+  const state = useStore.getState().run.state;
+  if (!any && state !== 'running' && state !== 'paused') return;
+  if (useStore.getState().project.id !== gameId) return;
+  const url = await getPlayer()?.snapshot();
+  if (url) await offerPicture(gameId, url).catch(() => undefined);
+}
+
+/** The game goes back to one of its versions, and plays. The other versions stay; the next change is a new one on top. */
+export async function goToVersion(versionId: string): Promise<void> {
+  const s = useStore.getState();
+  if (s.versionAt === versionId) return;
+  cancelCompile();
+  const game = await loadVersion(versionId);
+  if (!game) {
+    s.notify("That version couldn't be opened.", 'error');
+    return;
+  }
+  await saveNow();
+  const id = useStore.getState().project.id;
+  useStore.getState().setProject({ ...game, id });
+  const now = useStore.getState().project;
+  remember(now);
+  await saveGame(now);
+  await setVersionAt(id, versionId);
+  await showVersions(id, versionId);
+  window.setTimeout(startGame, 50);
+}
+
+/** Saves the open game a moment after each change, and when the page goes away. Keeps each build as a version. */
 export function startAutosave(): () => void {
   keepGamesSafe();
   remember(useStore.getState().project);
+  void showVersions(useStore.getState().project.id);
+  pictureGame(useStore.getState().project.id);
+  const stopVersions = onBuilt((b) => void keepVersion(b).catch((err) => console.warn('Keeping the version failed', err)));
   const unsubscribe = useStore.subscribe((state, prev) => {
+    // What happens in play goes in the trace of the game's newest build: its errors, its starts and stops.
+    if (state.run.errors !== prev.run.errors && state.run.errors.length > prev.run.errors.length) {
+      for (const e of state.run.errors.slice(prev.run.errors.length)) void tracePlay(state.project.id, 'error', e);
+    }
+    if (state.run.state !== prev.run.state && state.projectLoads === prev.projectLoads) void tracePlay(state.project.id, state.run.state);
+    // The game started: it is pictured a few times as it plays (not again on coming back from a pause).
+    if (state.run.state !== prev.run.state) {
+      if (state.run.state === 'running' && prev.run.state !== 'paused') {
+        stopPlayPictures();
+        const id = state.project.id;
+        playTimers = MOMENTS.map((s) => window.setTimeout(() => void pictureNow(id), s * 1000));
+      } else if (state.run.state !== 'running' && state.run.state !== 'paused') stopPlayPictures();
+    }
     // A game was opened: nothing changed in it yet.
     if (state.projectLoads !== prev.projectLoads) {
       dirty = false;
       clearTimer();
       remember(state.project);
+      if (state.project.id !== prev.project.id) void showVersions(state.project.id);
+      pictureGame(state.project.id);
       return;
     }
     if (state.project === prev.project) return;
@@ -80,16 +235,24 @@ export function startAutosave(): () => void {
   document.addEventListener('visibilitychange', hidden);
   return () => {
     unsubscribe();
+    stopVersions();
+    stopPlayPictures();
     window.removeEventListener('beforeunload', away);
     document.removeEventListener('visibilitychange', hidden);
   };
 }
 
-/** Pictures the stage for the open game's card in My games, if it is one of them. Resolves when stored. */
+/**
+ * Pictures the stage for the open game's card in My games, if it is one of them, and if it shows more
+ * than its picture so far. A stopped stage (often blank) pictures it only when it has no picture yet.
+ * Resolves when stored.
+ */
 export async function pictureOpenGame(): Promise<void> {
   const id = useStore.getState().project.id;
-  const url = await getPlayer()?.snapshot();
-  if (url && (await hasGame(id))) await saveThumb(id, url);
+  const state = useStore.getState().run.state;
+  await bestReady;
+  if (state !== 'running' && state !== 'paused' && best.gameId === id && best.score >= 0) return;
+  await pictureNow(id, true);
 }
 
 export interface OpenOptions {
@@ -154,9 +317,30 @@ export async function removeGame(id: string): Promise<void> {
   }
   await saving;
   await deleteGame(id);
+  void deleteVersions(id).catch(() => undefined);
+  void deleteTraces(id).catch(() => undefined);
   if (!open) return;
   const next = (await listGames())[0];
   const game = next ? await loadGame(next.id) : null;
   useStore.getState().setProject(game ?? blankProject());
   setOpenGameId(useStore.getState().project.id);
 }
+
+/**
+ * Downloads the open game's build history, for debugging: every build traced (each request's prompts
+ * and whole reply, timings, tokens, cost, errors, events, and the errors in play after it), oldest
+ * first, with its versions. Nothing in it is a key.
+ */
+export async function downloadBuildHistory(): Promise<void> {
+  const game = useStore.getState().project;
+  const [versions, traces] = await Promise.all([listVersions(game.id), gameTraces(game.id)]);
+  const history = {
+    amble: 'build-history',
+    exported: new Date().toISOString(),
+    game: { id: game.id, title: game.title, mode: game.mode ?? '2d' },
+    versions: versions.map(({ id, at, words, aim, trace }) => ({ id, at: new Date(at).toISOString(), words, ...(aim ? { aim } : {}), ...(trace ? { trace } : {}) })),
+    traces,
+  };
+  downloadBlob(new Blob([JSON.stringify(history, null, 1)], { type: 'application/json' }), `${safeFilename(game.title)}-build-history.json`);
+}
+

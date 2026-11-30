@@ -6,7 +6,7 @@ import { MenuBar } from './components/MenuBar';
 import { BlocksEditor } from './components/BlocksEditor';
 import { CostumesPane } from './components/CostumesPane';
 import { SoundsPane } from './components/SoundsPane';
-import { StagePanel } from './components/StagePanel';
+import { MapChangeBar, StagePanel } from './components/StagePanel';
 import { ProblemsDialog } from './components/ProblemsDialog';
 import { SpritePane } from './components/SpritePane';
 import { PromptDialog, SettingsDialog, Toast } from './components/Dialogs';
@@ -15,6 +15,11 @@ import { usePlayLinks } from './hub/links';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HomePage, atHome, homeSeen, useHomeAddress } from './components/HomePage';
 import { BlocksTabIcon, BrushTabIcon, SpeakerTabIcon } from './components/icons';
+import { GameMap } from './components/GameMap';
+import { SidePanel } from './components/SidePanel';
+import { TopBar } from './components/TopBar';
+import { CodeView } from './components/CodeView';
+import { Questions } from './components/Questions';
 
 function useAutosave() {
   const [loaded, setLoaded] = useState(false);
@@ -42,6 +47,8 @@ export function App() {
   const home = useStore((s) => s.home);
   const stageSize = useStore((s) => s.stageSize);
   const isStage = useStore((s) => findTarget(s.project, s.selectedId)?.kind === 'stage');
+  const view = useStore((s) => s.view);
+  const setView = useStore((s) => s.setView);
 
   const tabs: Array<{ id: Tab; label: string; icon: ReactElement }> = [
     { id: 'code', label: 'Code', icon: <BlocksTabIcon size={22} /> },
@@ -55,10 +62,37 @@ export function App() {
     <>
       {/* The editor. Under Home it stays as it is (its blocks, the open project), out of sight and out of reach. */}
       <div className="app" inert={home}>
-        <MenuBar />
-        <main className={`gui-body stage-${stageSize}`}>
-          <section className="editor-wrapper">
+        {view === 'map' ? <TopBar /> : <MenuBar />}
+        <main className={`gui-body stage-${stageSize} view-${view}`}>
+          {view === 'map' && (
+            <section className="map-area">
+              <div className="map-area-main">
+                <ErrorBoundary label="map">
+                  <GameMap />
+                </ErrorBoundary>
+                <ErrorBoundary label="look inside">
+                  <CodeView />
+                </ErrorBoundary>
+                <ErrorBoundary label="questions">
+                  <Questions />
+                </ErrorBoundary>
+              </div>
+              <ErrorBoundary label="change bar">
+                <MapChangeBar />
+              </ErrorBoundary>
+            </section>
+          )}
+          {/* Inside the game: its blocks, costumes and sounds (kept mounted, so the blocks are there when they're needed). */}
+          <section className="editor-wrapper" hidden={view !== 'inside'}>
+            {view === 'inside' && (
+              <ErrorBoundary label="questions">
+                <Questions />
+              </ErrorBoundary>
+            )}
             <div className="gui-tabs" role="tablist">
+              <button className="inside-back" onClick={() => setView('map')} title="Back to the map of your characters">
+                ← Map
+              </button>
               {tabs.map((t) => (
                 <button key={t.id} role="tab" aria-selected={tab === t.id} className={`gui-tab ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)}>
                   {t.icon}
@@ -68,14 +102,14 @@ export function App() {
             </div>
             <div className="tab-body">
               <ErrorBoundary label="block editor">
-                <BlocksEditor visible={tab === 'code'} />
+                <BlocksEditor visible={view === 'inside' && tab === 'code'} />
               </ErrorBoundary>
-              {tab === 'costumes' && (
+              {view === 'inside' && tab === 'costumes' && (
                 <ErrorBoundary label="costume editor">
                   <CostumesPane />
                 </ErrorBoundary>
               )}
-              {tab === 'sounds' && (
+              {view === 'inside' && tab === 'sounds' && (
                 <ErrorBoundary label="sound editor">
                   <SoundsPane />
                 </ErrorBoundary>
@@ -86,9 +120,15 @@ export function App() {
             <ErrorBoundary label="stage">
               <StagePanel />
             </ErrorBoundary>
-            <ErrorBoundary label="sprite list">
-              <SpritePane />
-            </ErrorBoundary>
+            {view === 'map' ? (
+              <ErrorBoundary label="side panel">
+                <SidePanel />
+              </ErrorBoundary>
+            ) : (
+              <ErrorBoundary label="sprite list">
+                <SpritePane />
+              </ErrorBoundary>
+            )}
           </section>
         </main>
         <ProblemsDialog />

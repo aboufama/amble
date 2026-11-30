@@ -1,4 +1,6 @@
 import { chatJson, generateImage, type AiSettings, type Transport } from './openai';
+import { makeModelAsset } from './modelArt';
+import type { WorldMode } from '../project/types';
 import { imagePrompt, soundPrompt, svgPrompt, type ArtReference } from './prompt';
 import { SOUND_SCHEMA, SVG_SCHEMA, SVG_SHEET_SCHEMA, type SvgReply, type SvgSheetReply } from './schema';
 import { harness } from './harness';
@@ -34,10 +36,12 @@ export interface AssetContext {
   picks?: string;
   /** Asked for once the code is written, so the game waits for it alone: it takes the code's fast lane (harness codeProvider). */
   late?: boolean;
+  /** A 3D game's pictures are models (src/compiler/modelArt.ts). */
+  mode?: WorldMode;
 }
 
 /** The player's picks, for a drawing's request. */
-const picksLine = (ctx: AssetContext) => (ctx.picks ? `\nThe player picked how their game looks: ${ctx.picks} Where a pick is about this picture, draw it their way, over the description.` : '');
+const picksLine = (ctx: AssetContext) => (ctx.picks ? `\nThe author's own ideas for their game: ${ctx.picks} Where one is about this picture, draw it their way, over the description.` : '');
 
 export interface Sketch {
   target: string;
@@ -300,6 +304,8 @@ async function makeSound(job: AssetJob, ctx: AssetContext): Promise<CompiledAsse
 
 /** Generates one compiled asset. */
 export async function generateAsset(job: AssetJob, ctx: AssetContext): Promise<CompiledAsset> {
+  // A 3D game's characters and props are models.
+  if (ctx.mode === '3d' && job.kind !== 'sound') return makeModelAsset(job, ctx);
   switch (job.kind) {
     case 'sound':
       return makeSound(job, ctx);

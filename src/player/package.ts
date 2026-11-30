@@ -1,7 +1,15 @@
 import type { CompiledAsset, CostumeAsset, Project, SoundAsset, SpriteTarget } from '../project/types';
-import type { RunCostume, RunPackage, RunSound, RunTarget } from './protocol';
+import type { RunCostume, RunPackage, RunSound, RunTarget, WorldMode } from './protocol';
 
-function toRunCostume(c: CostumeAsset | CompiledAsset): RunCostume | null {
+/** Meters a model costume is tall when it doesn't say: its sketch's pixels read as centimeters, within reason. */
+const modelMeters = (px: number) => Math.max(0.2, Math.min(12, (Number(px) || 100) / 100));
+
+function toRunCostume(c: CostumeAsset | CompiledAsset, mode: WorldMode): RunCostume | null {
+  // A 3D game wears its models (the picture is the model's flat sketch, for the editor).
+  if (mode === '3d' && c.kind === 'image' && typeof c.model === 'string' && c.model.trim()) {
+    const m = Number(c.meters) > 0 ? Number(c.meters) : 0;
+    return { name: c.name, kind: 'model', model: c.model, width: m || modelMeters(c.width), height: m || modelMeters(c.height) };
+  }
   if (c.kind === 'image') {
     return {
       name: c.name,
@@ -27,13 +35,15 @@ function toRunSound(s: SoundAsset | CompiledAsset): RunSound | null {
  * plus compiled code, compiled sprites and compiled assets from the last build.
  */
 export function buildRunPackage(project: Project): RunPackage {
+  // Only games made for the Three.js engine run in 3D (old Babylon-era 3D projects open as 2D).
+  const mode: WorldMode = project.mode === '3d' && project.engine3d === 1 ? '3d' : '2d';
   const compiled = project.compiled;
   const assetsFor = (targetId: string) => (compiled?.assets ?? []).filter((a) => a.targetId === targetId);
   const codeFor = (targetId: string) => compiled?.code.find((c) => c.targetId === targetId) ?? null;
 
   const costumesOf = (own: CostumeAsset[], id: string) =>
     [...own, ...assetsFor(id).filter((a) => a.kind !== 'sound')]
-      .map(toRunCostume)
+      .map((c) => toRunCostume(c, mode))
       .filter((c): c is RunCostume => c !== null);
   const soundsOf = (own: SoundAsset[], id: string) =>
     [...own, ...assetsFor(id).filter((a) => a.kind === 'sound')].map(toRunSound).filter((s): s is RunSound => s !== null);
@@ -57,8 +67,9 @@ export function buildRunPackage(project: Project): RunPackage {
     layerOrder: 0,
   };
 
-  const sprite = (s: SpriteTarget | (Omit<SpriteTarget, 'costumes' | 'sounds' | 'blocks' | 'currentCostume' | 'kind' | 'z'> & { costumes: CostumeAsset[]; sounds: SoundAsset[]; currentCostume: number }), layer: number): RunTarget => {
+  const sprite = (s: SpriteTarget | (Omit<SpriteTarget, 'costumes' | 'sounds' | 'blocks' | 'currentCostume' | 'kind' | 'z'> & { costumes: CostumeAsset[]; sounds: SoundAsset[]; currentCostume: number; z?: number; height?: number }), layer: number): RunTarget => {
     const code = codeFor(s.id);
+    const height = (s as { height?: number }).height;
     return {
       kind: 'sprite',
       name: s.name,
@@ -69,7 +80,9 @@ export function buildRunPackage(project: Project): RunPackage {
       costumeNumber: s.currentCostume + 1,
       x: s.x,
       y: s.y,
-      z: 0,
+      // 3D: where it starts along z, and how tall it is (meters).
+      z: mode === '3d' ? Number((s as { z?: number }).z) || 0 : 0,
+      ...(mode === '3d' && Number(height) > 0 ? { height: Number(height) } : {}),
       size: s.size,
       direction: s.direction,
       visible: s.visible,
@@ -85,7 +98,7 @@ export function buildRunPackage(project: Project): RunPackage {
     .filter((s) => !userNames.has(s.name))
     .forEach((s, i) => targets.push(sprite({ ...s, costumes: [], sounds: [], currentCostume: 0 }, project.sprites.length + i + 1)));
 
-  return { mode: '2d', title: project.title, targets };
+  return { mode, title: project.title, targets };
 }
 
 /**
@@ -94,7 +107,7 @@ export function buildRunPackage(project: Project): RunPackage {
  */
 export function packageKey(project: Project): string {
   const asset = (a: { id: string; name: string; kind: string } & Record<string, unknown>) =>
-    [a.id, a.name, a.kind, typeof a.dataUrl === 'string' ? `${(a.dataUrl as string).length}${(a.dataUrl as string).slice(-24)}` : 0, a.centerX ?? '', a.centerY ?? ''].join(':');
+    [a.id, a.name, a.kind, typeof a.dataUrl === 'string' ? `${(a.dataUrl as string).length}${(a.dataUrl as string).slice(-24)}` : 0, a.centerX ?? '', a.centerY ?? '', typeof a.model === 'string' ? `${(a.model as string).length}${(a.model as string).slice(-24)}` : ''].join(':');
   const target = (t: Project['stage'] | Project['sprites'][number]) =>
     [
       t.id,
@@ -107,6 +120,7 @@ export function packageKey(project: Project): string {
   const c = project.compiled;
   return [
     project.title,
+    project.mode === '3d' && project.engine3d === 1 ? '3d' : '2d',
     target(project.stage),
     ...project.sprites.map(target),
     c ? [c.createdAt, c.code.map((x) => x.targetId + x.runSource.length).join(','), c.sprites.map((x) => x.id).join(','), c.assets.map((x) => asset(x as never)).join('|')].join('#') : 'none',

@@ -9,8 +9,14 @@ import type { Project } from '../project/types';
 import { useStore } from '../store';
 import { ExpandIcon, FlagIcon, LargeStageIcon, ShrinkIcon, SmallStageIcon, StopIcon, WarningIcon } from './icons';
 import { useProblemCount } from './ProblemsDialog';
+import { Icon, Key } from './Keys';
+import { useGameMap } from './useGameMap';
+import { mailLetter } from './mail';
+import { EngineAnimation } from './EngineAnimation';
 import { answer, skipQuestions } from '../asking';
 import { onBusy } from '../compiler/openai';
+import { openGame } from '../games';
+import { guessMode, ideaProject } from '../project/idea';
 
 function isEditable(el: EventTarget | null): boolean {
   const node = el as HTMLElement | null;
@@ -20,7 +26,7 @@ function isEditable(el: EventTarget | null): boolean {
 }
 
 /** The game: line, when the build under way is writing the whole game from it. */
-function gameLineBeingBuilt(project: Project, building: Array<{ targetId: string; words: string }>): string | null {
+export function gameLineBeingBuilt(project: Project, building: Array<{ targetId: string; words: string }>): string | null {
   if (projectFreedom(project) === 'just what I say') return null;
   const line = topBlocks(project.stage.blocks).find((b) => b.type === 'br_game' && !isDisabled(b));
   const words = oneLine(line?.fields?.WHAT);
@@ -28,7 +34,7 @@ function gameLineBeingBuilt(project: Project, building: Array<{ targetId: string
 }
 
 /** Shown over the stage while a whole game is made from an idea: what is happening, and for how long. */
-function MakingGame({ progress }: { progress: CompileProgress }) {
+function MakingGame({ progress, lean = false }: { progress: CompileProgress; lean?: boolean }) {
   const [seconds, setSeconds] = useState(0);
   // Turned away as busy (lots of games being made at once): the build waits its turn, and says so.
   const [busy, setBusy] = useState(false);
@@ -55,9 +61,9 @@ function MakingGame({ progress }: { progress: CompileProgress }) {
           {preview!.howToPlay && <div className="making-how">{preview!.howToPlay}</div>}
         </div>
       )}
-      <AskCard />
-      {preview && <MakingCast preview={preview} />}
-      <div className="making-status">
+      {!lean && <AskCard />}
+      {!lean && preview && <MakingCast preview={preview} />}
+      <div className="making-status" hidden={lean}>
         <div className="making-dots" aria-hidden="true">
           <span />
           <span />
@@ -75,7 +81,7 @@ function MakingGame({ progress }: { progress: CompileProgress }) {
  * While the game is written: a few quick questions about how it looks, one at a time. The art follows
  * the picks; "You choose" leaves one to Amble, and the questions go once the art can't wait any longer.
  */
-function AskCard() {
+export function AskCard() {
   const ask = useStore((s) => s.ask);
   const [thanks, setThanks] = useState(false);
   const picked = Boolean(ask?.answers.some(Boolean));
@@ -85,6 +91,7 @@ function AskCard() {
     const t = window.setTimeout(() => setThanks(false), 2600);
     return () => window.clearTimeout(t);
   }, [ask?.done, picked]);
+  if (ask?.first) return null;
   if (thanks) return <div className="ask-card ask-thanks">Drawing it your way…</div>;
   if (!ask || ask.done || !ask.questions) return null;
   const at = ask.answers.length;
@@ -151,28 +158,132 @@ function MakingCast({ preview }: { preview: BuildPreview }) {
   );
 }
 
-/** "Change something": a wish in plain words, added to the game as a rule and built in. */
-function WishBox({ busy }: { busy: boolean }) {
+/**
+ * "Change something": a wish in plain words, added to the game as a rule and built in. With a
+ * character picked on the map, the change goes to it. Ideas for the next change sit above it.
+ */
+export function WishBox({ busy, make = false }: { busy: boolean; make?: boolean }) {
   const [wish, setWish] = useState('');
-  const send = () => {
-    if (!wish.trim() || busy) return;
-    addWish(wish);
+  const aim = useStore((s) => s.aim);
+  const setAim = useStore((s) => s.setAim);
+  const map = useGameMap();
+  const aimPicture = useMemo(() => (aim ? map.find((c) => c.name === aim)?.picture : undefined), [aim, map]);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const world = useMemo(() => Boolean(aim && map.some((c) => c.world && c.name === aim)), [aim, map]);
+  const building = useStore((s) => s.wish);
+  const answering = useStore((s) => Boolean(s.ask?.first && !s.ask.done));
+  const [nudge, setNudge] = useState(false);
+  const [pickedMode, setPickedMode] = useState<'2d' | '3d' | null>(null);
+  useEffect(() => {
+    if (!nudge) return;
+    const t = window.setTimeout(() => setNudge(false), 2400);
+    return () => window.clearTimeout(t);
+  }, [nudge]);
+  const send = (words = wish) => {
+    if (busy) return;
+    if (!words.trim()) {
+      setNudge(false);
+      requestAnimationFrame(() => setNudge(true));
+      inputRef.current?.focus();
+      return;
+    }
+    // Mailed to the game: the words turn into binary, fold into a letter and fly into the stage.
+    mailLetter(words, inputRef.current, document.querySelector('.view-map .stage-shell'));
+    // Nothing made yet: the words are the idea for a whole new game.
+    if (make) void openGame(ideaProject(words.trim(), 'go wild', '', pickedMode ?? guessMode(words)), { keep: true, play: true });
+    else addWish(words);
     setWish('');
   };
+  // Picking a character puts the cursor here, ready for its change.
+  useEffect(() => {
+    if (aim) inputRef.current?.focus({ preventScroll: true });
+  }, [aim]);
   return (
-    <form
-      className="wish-box"
-      onSubmit={(e) => {
-        e.preventDefault();
-        send();
-      }}
-    >
-      <input value={wish} onChange={(e) => setWish(e.target.value)} placeholder="Change something…" aria-label="Change something in the game" maxLength={300} disabled={busy} />
-      <button className="btn primary small" type="submit" disabled={busy || !wish.trim()}>
-        Change
-      </button>
-    </form>
+    <div className="change-bar">
+      <form
+        className={`wish-box composer ${aim ? 'aimed' : ''} ${nudge ? 'shake' : ''} ${busy ? 'busy' : ''}`}
+        onSubmit={(e) => {
+          e.preventDefault();
+          send();
+        }}
+      >
+        {make && !busy && (
+          <div className="mode-choice" role="radiogroup" aria-label="2D or 3D">
+            {(['2d', '3d'] as const).map((m) => (
+              <button key={m} type="button" role="radio" aria-checked={(pickedMode ?? guessMode(wish)) === m} className={`mode-choice-option ${(pickedMode ?? guessMode(wish)) === m ? 'on' : ''}`} onClick={() => setPickedMode(m)}>
+                {m === '2d' ? '2D' : '3D'}
+              </button>
+            ))}
+          </div>
+        )}
+        {aim && (
+          <button type="button" className="change-aim composer-token" title="Change the whole game instead" aria-label={`Changing ${aim}: let go`} onClick={() => setAim(null)}>
+            {aimPicture && <img src={aimPicture} alt="" draggable={false} />}
+            <span>{aim}</span>
+            <Icon name="x" size={14} />
+          </button>
+        )}
+        <input
+          ref={inputRef}
+          value={busy ? '' : wish}
+          onChange={(e) => {
+            setWish(e.target.value);
+            setNudge(false);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Backspace' && !wish && aim) setAim(null);
+          }}
+          placeholder={answering ? 'Answer the questions above first' : busy ? (building?.aim ? `Changing ${building.aim}…` : 'Changing your game…') : nudge ? 'Type a change first' : make ? 'What do you want to make?' : aim ? (world ? 'Change the world…' : `Change ${aim}…`) : 'Change something…'}
+          aria-label={make ? 'What do you want to make?' : aim ? `Change ${aim}` : 'Change something in the game'}
+          className="composer-input"
+          maxLength={300}
+          disabled={busy}
+        />
+        <button className="composer-send" type="submit" disabled={busy}>
+          {make && !busy ? 'Make it' : 'Change'}
+        </button>
+      </form>
+    </div>
   );
+}
+
+/** The drawings made so far (each character's first, as soon as it's drawn), to pop out of the engine. */
+function enginePops(preview: BuildPreview | undefined): Array<{ key: string; url: string; svg: string }> {
+  const seen = new Set<string>();
+  const out: Array<{ key: string; url: string; svg: string }> = [];
+  for (const d of preview?.drawings ?? []) {
+    if (d.kind !== 'costume' || !d.done || seen.has(d.target)) continue;
+    seen.add(d.target);
+    out.push({ key: d.target, url: sketchUrl(d.svg), svg: d.svg });
+  }
+  return out;
+}
+
+/** What the build is doing, in a few words. */
+function statusLine(p: CompileProgress, blocks: number, aim: string | null, newGame: boolean): string {
+  if (p.stage === 'preparing' && p.message === 'Waiting for your answers') return 'Waiting for your answers…';
+  if (!newGame && p.stage !== 'assets') return p.stage === 'checking' || p.stage === 'repairing' ? 'Checking it works…' : aim ? `Changing ${aim}…` : blocks > 1 ? `Making ${blocks} changes…` : 'Changing your game…';
+  if (p.stage === 'assets') return p.assetsTotal ? `Drawing… ${p.assetsDone ?? 0} of ${p.assetsTotal}` : 'Drawing…';
+  if (p.stage === 'checking' || p.stage === 'repairing') return 'Checking it works…';
+  if (p.stage === 'writing') return 'Writing the rules…';
+  return 'Planning your game…';
+}
+
+/** About how far along a build is, 0 to 1 (writing to about 70%, then the art). */
+function progressShare(p: CompileProgress): number {
+  if (p.stage === 'assets') return 0.7 + 0.3 * ((p.assetsDone ?? 0) / Math.max(1, p.assetsTotal ?? 1));
+  if (p.stage === 'checking' || p.stage === 'repairing') return 0.95;
+  if (p.stage === 'writing') return Math.min(0.7, 0.08 + ((p.chars ?? 0) / 14000) * 0.62);
+  return 0.05;
+}
+
+/** The change bar under the map: changes for the whole game or the picked character, or, before anything is made, the idea for one. */
+export function MapChangeBar() {
+  const project = useStore((s) => s.project);
+  const busy = useStore((s) => s.compile.status === 'running');
+  const fromIdea = useMemo(() => hasGameLine(project), [project]);
+  const make = !fromIdea && !project.compiled?.code.length;
+  return <WishBox busy={busy} make={make} />;
 }
 
 /** The game stage: a sandboxed player iframe with green flag / stop / compile controls. */
@@ -275,11 +386,77 @@ export function StagePanel() {
   const makingGame = compiling ? gameLineBeingBuilt(project, compileState.building) : null;
   const howToPlay = project.compiled?.howToPlay?.trim();
   // A game made from an idea can be changed the way it was made: by saying so.
-  const canWish = useMemo(() => hasGameLine(project), [project]) && Boolean(project.compiled?.pieces?.some((p) => p.kind === 'game'));
+  // (In the map, any game that has been built can be changed by saying so; inside, a game made from an idea.)
+  const view = useStore((s) => s.view);
+  const wish = useStore((s) => s.wish);
+  const askOpen = useStore((s) => Boolean(s.ask?.first && !s.ask.done));
+  const fromIdea = useMemo(() => hasGameLine(project), [project]);
+  const built = Boolean(project.compiled?.code.length);
+  const canWish = view === 'map' || (fromIdea && Boolean(project.compiled?.pieces?.some((p) => p.kind === 'game')));
+  // In the map, a game with nothing made yet starts from an idea.
+  const make = view === 'map' && !fromIdea && !built;
+
+  // In the map, the stage is a game console: Play (or what it's doing), Stop, a status line with a progress bar, full screen.
+  const consoleHead = view === 'map' && (
+    <div className="device-head">
+      <Key
+        className={`play ${dirty && !compiling ? 'has-new' : ''}`}
+        kind={running && !building ? 'device' : 'accent'}
+        aria-busy={building}
+        aria-label={running && !building ? 'Restart' : 'Play'}
+        disabled={compiling}
+        title={building ? 'Building your game. Stop cancels.' : dirty ? 'Play: your change is built first' : running ? 'Start again from the beginning' : 'Play'}
+        onClick={startGame}
+      >
+        <Icon name={running && !building ? 'restart' : 'play'} />
+        {running && !building ? 'Restart' : 'Play'}
+      </Key>
+      <Key kind="device" icon aria-label="Stop" title="Stop" disabled={!running && !compiling} onClick={stopGame}>
+        <Icon name="stop" />
+      </Key>
+      <div className="device-status" aria-live="polite">
+        {compileState.status === 'error' ? (
+          <button className="device-status-text bad" title={compileState.error ?? undefined} onClick={startGame}>
+            <span className="live" />
+            Didn't build. Press Play to try again.
+          </button>
+        ) : (
+          <div className="device-status-text">
+            {(running || compiling) && <span className="live" />}
+            {compiling && progress ? statusLine(progress, buildingCount, wish?.aim ?? null, Boolean(makingGame)) : running ? howToPlay || 'Playing' : project.compiled ? 'Stopped' : ''}
+          </div>
+        )}
+        <div className={`device-progress ${compiling ? 'on' : ''}`}>
+          <i style={{ transform: `scaleX(${compiling && progress ? progressShare(progress) : 0})` }} />
+        </div>
+      </div>
+      {problems.count > 0 && (
+        <Key
+          kind="device"
+          small
+          className={`problems-btn ${problems.errors ? 'has-errors' : ''}`}
+          title="Problems"
+          aria-label={`${problems.count} ${problems.count === 1 ? 'problem' : 'problems'}`}
+          onClick={() => {
+            const s = useStore.getState();
+            s.setOutputTab('problems');
+            s.setProblemsOpen(true);
+          }}
+        >
+          <Icon name="warn" size={16} />
+          {problems.count}
+        </Key>
+      )}
+      <Key kind="device" icon aria-label={fullscreen ? 'Exit full screen' : 'Full screen'} title={fullscreen ? 'Exit full screen (Esc)' : 'Full screen'} onClick={() => setFullscreen(!fullscreen)}>
+        <Icon name="full" />
+      </Key>
+    </div>
+  );
 
   return (
     <div className={`stage-panel ${fullscreen ? 'full-screen' : ''}`}>
-      <div className="stage-header">
+      {consoleHead}
+      <div className="stage-header" hidden={Boolean(consoleHead)}>
         <div className="stage-controls">
           <button
             className={`green-flag ${runState === 'running' ? 'active' : ''} ${building ? 'building' : ''} ${dirty && !compiling ? 'has-new' : ''}`}
@@ -339,22 +516,32 @@ export function StagePanel() {
           )}
         </div>
       </div>
-      <div className="stage-shell" ref={shellRef} style={fullscreen ? fit : undefined}>
+      <div className={`stage-shell ${view === 'map' && compiling && !askOpen ? 'building' : ''}`} ref={shellRef} style={fullscreen ? fit : undefined}>
         <div className="stage-frame" ref={frameRef} />
         {!compiling && !project.compiled && runState !== 'running' && (
           <div className="stage-hint">
-            Click the green flag to play.
+            Press Play.
           </div>
         )}
-        {makingGame && progress && <MakingGame progress={progress} />}
+        {makingGame && progress && <MakingGame progress={progress} lean={view === 'map'} />}
+        {/* The game engine at work while a change is built (in the map). */}
+        {view === 'map' && compiling && !askOpen && (
+          <div className="engine-overlay">
+            <EngineAnimation pops={enginePops(progress?.preview)} progress={progress ? progressShare(progress) : 0} />
+            <span className="engine-caption">{wish?.aim ? `Building ${wish.aim}…` : makingGame ? 'Building your game…' : 'Building your change…'}</span>
+          </div>
+        )}
+        {/* A change to the whole game: its words wait over the stage until it lands. */}
+
       </div>
       {/* How to play a game the compiler made from an idea (it says so itself). */}
-      {howToPlay && !fullscreen && (
+      {howToPlay && !fullscreen && view !== 'map' && (
         <p className="how-to-play" title={howToPlay}>
           {howToPlay}
         </p>
       )}
-      {canWish && !fullscreen && <WishBox busy={compiling} />}
+      {/* In the map, the change bar sits under the map (MapChangeBar); inside, under the stage. */}
+      {canWish && !fullscreen && view !== 'map' && <WishBox busy={compiling} make={make} />}
     </div>
   );
 }

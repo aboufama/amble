@@ -18,7 +18,7 @@ async function sha256(text: string): Promise<string> {
 /** Builds a single self-contained HTML file that plays the game (engine and assets inlined). */
 export async function buildGameHtml(project: Project): Promise<string> {
   const pkg = buildRunPackage(project);
-  const js = await fetch(playerScriptUrl()).then((r) => {
+  const js = await fetch(playerScriptUrl(pkg.mode)).then((r) => {
     if (!r.ok) throw new Error('Could not load the game engine.');
     return r.text();
   });

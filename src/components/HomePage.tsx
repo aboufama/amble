@@ -5,13 +5,15 @@ import type { Dial } from '../blocks/spec';
 import { resolveTransport } from '../compiler/openai';
 import { DEFAULT_DIAL } from '../project/controls';
 import { EXAMPLES, blankProject, loadExample, type Example } from '../project/examples';
-import { ideaProject } from '../project/idea';
+import { guessMode, ideaProject } from '../project/idea';
+import type { WorldMode } from '../project/types';
 import type { Project } from '../project/types';
 import { confirmUser } from '../prompt';
 import { copyGame, openGame, pictureOpenGame, removeGame, saveNow, switchToGame, type OpenOptions } from '../games';
 import { listGames, thumbsOf, whenChanged, type GameInfo } from '../project/myGames';
 import { GameDial } from './GameDial';
-import { AmbleMark, BackIcon, BlocksTabIcon, CopyIcon, FileIcon } from './icons';
+import { Icon, Key } from './Keys';
+import { LineIcon } from './LineIcons';
 import { StyleKnob } from './StyleKnob';
 import { copyText, listHub, myShares, openHubProject, playLink, removeFromHub, reportHub, thumbUrl, type HubEntry, type HubList } from '../hub/hub';
 
@@ -115,6 +117,8 @@ export function HomePage() {
   const [idea, setIdea] = useState('');
   const [dial, setDial] = useState<Dial>(DEFAULT_DIAL);
   const [style, setStyle] = useState('');
+  // 2D or 3D: guessed from the idea until the author picks one.
+  const [pickedMode, setPickedMode] = useState<WorldMode | null>(null);
   const [busy, setBusy] = useState(false);
   // Can words be built here? (A key in Settings, the site's own key, or a ChatGPT sign-in.) Unknown at first.
   const [account, setAccount] = useState<boolean | null>(null);
@@ -211,7 +215,7 @@ export function HomePage() {
       setDialog('settings');
       return;
     }
-    void open(() => ideaProject(words, dial, style), { keep: true, play: makes });
+    void open(() => ideaProject(words, dial, style, pickedMode ?? guessMode(words)), { keep: true, play: makes });
   };
   const openDemo = (ex: Example) => void open(() => loadExample(ex), { play: Boolean(ex.prebuilt) });
   const openHub = (entry: HubEntry) => void open(() => openHubProject(entry.id), { play: true });
@@ -282,46 +286,59 @@ export function HomePage() {
     <section className="home" aria-label="Home" tabIndex={-1}>
       <header className="home-bar">
         {/* Back is where it is in the editor: the top left. */}
-        <button className="menu-btn home-back" onClick={closeHome}>
-          <BackIcon size={18} />
-          <span>Back to editor</span>
-        </button>
-        <h1 className="home-brand">
-          <AmbleMark size={28} />
-          <span className="logo">amble</span>
-        </h1>
+        <Key small className="home-back" onClick={closeHome}>
+          <Icon name="back" size={18} />
+          Back to editor
+        </Key>
+        <h1 className="home-brand">amble</h1>
       </header>
       <div className="home-page">
         <div className="home-make">
           <label className="home-label" htmlFor="home-idea">
             What do you want to make?
           </label>
-          <textarea
-            id="home-idea"
-            ref={input}
-            value={idea}
-            rows={2}
-            maxLength={600}
-            onChange={(e) => setIdea(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                makeGame();
-              }
-            }}
-          />
-          <div className="home-knobs">
-            <div className="home-knob">
-              <span className="home-knob-label">Size</span>
-              <GameDial look="page" value={dial} onChange={setDial} />
+          {/* The idea, and under it in the same box the dial, the art style and the button that makes the game. */}
+          <div className="home-composer">
+            <textarea
+              id="home-idea"
+              ref={input}
+              value={idea}
+              rows={2}
+              maxLength={600}
+              onChange={(e) => setIdea(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  makeGame();
+                }
+              }}
+            />
+            <div className="home-knobs">
+              <div className="home-knob">
+                <span className="home-knob-label">World</span>
+                <div className="mode-choice" role="radiogroup" aria-label="2D or 3D">
+                  {(['2d', '3d'] as const).map((m) => {
+                    const on = (pickedMode ?? guessMode(words)) === m;
+                    return (
+                      <button key={m} type="button" role="radio" aria-checked={on} className={`mode-choice-option ${on ? 'on' : ''}`} onClick={() => setPickedMode(m)} title={m === '2d' ? 'A flat world, seen from the side or from above' : 'A world you move around in, with depth'}>
+                        {m === '2d' ? '2D' : '3D'}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="home-knob">
+                <span className="home-knob-label">Size</span>
+                <GameDial look="page" value={dial} onChange={setDial} />
+              </div>
+              <div className="home-knob">
+                <span className="home-knob-label">Art style</span>
+                <StyleKnob look="page" value={style} onChange={setStyle} />
+              </div>
+              <Key kind="accent" className="home-make-button" disabled={!words || busy} onClick={makeGame}>
+                Make my game
+              </Key>
             </div>
-            <div className="home-knob">
-              <span className="home-knob-label">Art style</span>
-              <StyleKnob look="page" value={style} onChange={setStyle} />
-            </div>
-            <button className="btn primary home-make-button" disabled={!words || busy} onClick={makeGame}>
-              Make my game
-            </button>
           </div>
           {makes && account === false && <p className="home-note">Needs an OpenAI API key (Settings).</p>}
         </div>
@@ -344,20 +361,20 @@ export function HomePage() {
                     <span className="home-demo-desc">Changed {whenChanged(game.updatedAt)}</span>
                   </button>
                   <div className="hub-actions">
-                    <button className="hub-action" onClick={() => void copyMine(game)}>
-                      <CopyIcon size={13} /> Make a copy
-                    </button>
-                    <button className="hub-action quiet" onClick={() => void deleteMine(game)}>
+                    <Key small className="hub-action" onClick={() => void copyMine(game)}>
+                      <LineIcon name="copy" /> Make a copy
+                    </Key>
+                    <Key small className="hub-action quiet" onClick={() => void deleteMine(game)}>
                       Delete
-                    </button>
+                    </Key>
                   </div>
                 </div>
               ))}
             </div>
             {games.length > MY_GAMES_SHOWN && (
-              <button className="home-more" onClick={() => setAllGames((a) => !a)}>
+              <Key small className="home-more" onClick={() => setAllGames((a) => !a)}>
                 {allGames ? 'Show fewer' : `Show all ${games.length}`}
-              </button>
+              </Key>
             )}
           </>
         )}
@@ -377,9 +394,9 @@ export function HomePage() {
                 <span className="home-demo-desc">{ex.description}</span>
               </button>
               <div className="hub-actions">
-                <button className="hub-action" onClick={() => void copyLink(`demo-${ex.id}`)}>
-                  <CopyIcon size={13} /> {copiedId === `demo-${ex.id}` ? 'Copied!' : 'Copy link'}
-                </button>
+                <Key small className="hub-action" onClick={() => void copyLink(`demo-${ex.id}`)}>
+                  <LineIcon name="link" /> {copiedId === `demo-${ex.id}` ? 'Copied!' : 'Copy link'}
+                </Key>
               </div>
             </div>
           ))}
@@ -408,17 +425,17 @@ export function HomePage() {
                   </span>
                 </button>
                 <div className="hub-actions">
-                  <button className="hub-action" onClick={() => void copyLink(entry.id)}>
-                    <CopyIcon size={13} /> {copiedId === entry.id ? 'Copied!' : 'Copy link'}
-                  </button>
+                  <Key small className="hub-action" onClick={() => void copyLink(entry.id)}>
+                    <LineIcon name="link" /> {copiedId === entry.id ? 'Copied!' : 'Copy link'}
+                  </Key>
                   {mine[entry.id] ? (
-                    <button className="hub-action quiet" onClick={() => void remove(entry)}>
+                    <Key small className="hub-action quiet" onClick={() => void remove(entry)}>
                       Take it out
-                    </button>
+                    </Key>
                   ) : (
-                    <button className="hub-action quiet" onClick={() => void report(entry)}>
+                    <Key small className="hub-action quiet" onClick={() => void report(entry)}>
                       Report
-                    </button>
+                    </Key>
                   )}
                 </div>
               </div>
@@ -427,12 +444,12 @@ export function HomePage() {
         )}
 
         <div className="home-foot">
-          <button className="btn" onClick={() => void openSaved()} disabled={busy}>
-            <FileIcon size={18} /> Open a saved game
-          </button>
-          <button className="btn" onClick={() => void open(() => blankProject(), {})} disabled={busy}>
-            <BlocksTabIcon size={18} /> Empty project
-          </button>
+          <Key onClick={() => void openSaved()} disabled={busy}>
+            <LineIcon name="folder" size={18} /> Open a saved game
+          </Key>
+          <Key onClick={() => void open(() => blankProject(), {})} disabled={busy}>
+            <LineIcon name="plus" size={18} /> Empty project
+          </Key>
         </div>
       </div>
     </section>

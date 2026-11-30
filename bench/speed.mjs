@@ -29,7 +29,9 @@ const effort = opt('effort', 'low');
 const rep = opt('rep', '1');
 const play = opt('play', '30');
 const pause = Number(opt('pause', '15'));
-const ideas = opt('ideas', JSON.parse(readFileSync(path.join(here, 'ideas.json'), 'utf8')).map((i) => i.id).join(',')).split(',');
+// --set 3d: the 3D ideas (bench/ideas-3d.json), built as 3D games.
+const ideasFile = path.join(here, opt('set', '') === '3d' ? 'ideas-3d.json' : 'ideas.json');
+const ideas = opt('ideas', JSON.parse(readFileSync(ideasFile, 'utf8')).map((i) => i.id).join(',')).split(',');
 
 const sleep = (s) => new Promise((r) => setTimeout(r, s * 1000));
 const rows = [];
@@ -42,7 +44,7 @@ for (const [n, idea] of ideas.entries()) {
     const out = await new Promise((resolve) => {
       const child = spawn(
         process.execPath,
-        [path.join(here, '..', 'scripts', 'precompile-demos.mjs'), '--url', url, '--model', model, '--effort', effort, '--ideas', path.join(here, 'ideas.json'), '--only', idea, '--play', play, '--jobs', '1', '--force', '--out', dir, '--report', report, '--harness', harness],
+        [path.join(here, '..', 'scripts', 'precompile-demos.mjs'), '--url', url, '--model', model, '--effort', effort, '--ideas', ideasFile, '--only', idea, '--play', play, '--jobs', '1', '--force', '--out', dir, '--report', report, '--harness', harness],
         { stdio: ['ignore', 'pipe', 'pipe'] },
       );
       let text = '';

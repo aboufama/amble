@@ -538,6 +538,7 @@ export class Sprite extends Entity {
     return this._visible;
   }
   set visible(v: boolean) {
+    if (this._visible && !v && !this._destroyed) this._popIfTouched();
     this._visible = Boolean(v);
     this._sync();
     if (!this._visible) this._hideBubble();
@@ -618,14 +619,80 @@ export class Sprite extends Entity {
 
   // ---------- sensing ----------
 
-  /** Bounds of the current look, in stage coordinates (rotation included). */
+  /**
+   * The box around what the look draws (its visible pixels, not the picture's empty margin), in the
+   * look's own frame: x right and y up from the sprite's position, before it turns.
+   */
+  private _drawnBox(): { x0: number; x1: number; y0: number; y1: number } {
+    const look = this._look()!;
+    const s = this._size / 100;
+    const w = look.width * s;
+    const h = look.height * s;
+    const m = look.mask;
+    let x0 = ((m?.left ?? 0) - look.originX) * w;
+    let x1 = (1 - (m?.right ?? 0) - look.originX) * w;
+    if (this._drawnFlipped()) [x0, x1] = [-x1, -x0];
+    return { x0, x1, y0: (look.originY - (1 - (m?.bottom ?? 0))) * h, y1: (look.originY - (m?.top ?? 0)) * h };
+  }
+
+  /** @internal Is something drawn at this stage point (by the look's map of its visible pixels)? */
+  _drawnAt(p: Point): boolean {
+    const look = this._look();
+    if (!look) return false;
+    const m = look.mask;
+    const s = this._size / 100;
+    const w = look.width * s;
+    const h = look.height * s;
+    const a = -this._drawnAngle() * DEG;
+    const dx = p.x - this._x;
+    const dy = p.y - this._y;
+    let lx = dx * Math.cos(a) - dy * Math.sin(a);
+    const ly = dx * Math.sin(a) + dy * Math.cos(a);
+    if (this._drawnFlipped()) lx = -lx;
+    const u = lx / w + look.originX;
+    const v = look.originY - ly / h;
+    if (u < 0 || u >= 1 || v < 0 || v >= 1) return false;
+    if (!m) return true;
+    return m.bits[Math.floor(v * m.h) * m.w + Math.floor(u * m.w)] === 1;
+  }
+
+  /** Do this sprite's drawn pixels meet the other's anywhere in the box where their bounds overlap? */
+  private _pixelsMeet(other: Sprite, box: { left: number; right: number; bottom: number; top: number }): boolean {
+    if (!this._look()?.mask && !other._look()?.mask) return true;
+    const w = box.right - box.left;
+    const h = box.top - box.bottom;
+    const nx = Math.min(14, Math.max(2, Math.ceil(w / 2)));
+    const ny = Math.min(14, Math.max(2, Math.ceil(h / 2)));
+    for (let i = 0; i < nx; i++)
+      for (let j = 0; j < ny; j++) {
+        const p = { x: box.left + ((i + 0.5) * w) / nx, y: box.bottom + ((j + 0.5) * h) / ny };
+        if (this._drawnAt(p) && other._drawnAt(p)) return true;
+      }
+    return false;
+  }
+
+  /** Bounds of what the current look draws, in stage coordinates (rotation included). */
   bounds(shrink = 1): { left: number; right: number; bottom: number; top: number } {
     if (!this._look()) return { left: this._x, right: this._x, bottom: this._y, top: this._y };
-    const r = this._image.getBounds();
-    let left = r.x - 240;
-    let right = r.right - 240;
-    let top = 180 - r.y;
-    let bottom = 180 - r.bottom;
+    const { x0, x1, y0, y1 } = this._drawnBox();
+    const a = this._drawnAngle() * DEG;
+    const cos = Math.cos(a);
+    const sin = Math.sin(a);
+    const xs: number[] = [];
+    const ys: number[] = [];
+    for (const [x, y] of [
+      [x0, y0],
+      [x1, y0],
+      [x0, y1],
+      [x1, y1],
+    ]) {
+      xs.push(this._x + x * cos - y * sin);
+      ys.push(this._y + x * sin + y * cos);
+    }
+    let left = Math.min(...xs);
+    let right = Math.max(...xs);
+    let top = Math.max(...ys);
+    let bottom = Math.min(...ys);
     if (shrink !== 1) {
       const sx = ((right - left) * (1 - shrink)) / 2;
       const sy = ((top - bottom) * (1 - shrink)) / 2;
@@ -646,11 +713,17 @@ export class Sprite extends Entity {
     if (!this._visible || this._destroyed) return target === 'edge' || target === 'mouse' ? false : null;
     if (target === 'edge') return this._touchingEdge();
     if (target === 'mouse') return this.game._mouseOver(this);
+    // Touching means touching: where both have something drawn, not where their pictures' empty margins overlap.
     const candidates = this.game._candidates(target, this);
-    const a = this.bounds(0.9);
+    const a = this.bounds();
     for (const other of candidates) {
-      const b = other.bounds(0.9);
-      if (a.left < b.right && a.right > b.left && a.bottom < b.top && a.top > b.bottom) return other;
+      const b = other.bounds();
+      if (!(a.left < b.right && a.right > b.left && a.bottom < b.top && a.top > b.bottom)) continue;
+      const box = { left: Math.max(a.left, b.left), right: Math.min(a.right, b.right), bottom: Math.max(a.bottom, b.bottom), top: Math.min(a.top, b.top) };
+      if (this._pixelsMeet(other, box)) {
+        this._touchedAt = other._touchedAt = this.game.time;
+        return other;
+      }
     }
     return null;
   }
@@ -793,10 +866,18 @@ export class Sprite extends Entity {
   private _collider(): { width: number; height: number; dx: number; dy: number } {
     const look = this._look();
     if (!look) return { width: 1, height: 1, dx: 0, dy: 0 };
+    // The body is the box around what's drawn, so things stand on, and bump into, the drawing itself.
     const s = this._size / 100;
     const w = look.width * s;
     const h = look.height * s;
-    return { width: w, height: h, dx: (0.5 - look.originX) * w * (this._drawnFlipped() ? -1 : 1), dy: -(0.5 - look.originY) * h };
+    const m = look.mask;
+    const l = m?.left ?? 0;
+    const r = m?.right ?? 0;
+    const t = m?.top ?? 0;
+    const b = m?.bottom ?? 0;
+    const cx = l + (1 - l - r) / 2;
+    const cy = t + (1 - t - b) / 2;
+    return { width: Math.max(1, w * (1 - l - r)), height: Math.max(1, h * (1 - t - b)), dx: (cx - look.originX) * w * (this._drawnFlipped() ? -1 : 1), dy: -(cy - look.originY) * h };
   }
 
   /** The angle the look is drawn at. */
@@ -925,7 +1006,40 @@ export class Sprite extends Entity {
 
   /** Removes this sprite from the game (after onDestroy). */
   destroy(): void {
+    if (!this._destroyed && this._visible) this._popIfTouched();
     this.game._destroy(this);
+  }
+
+  /** The main colours of its drawing ("#rrggbb", most used first): use them for its effects, so they match it. */
+  get palette(): string[] {
+    const m = this._look()?.mask;
+    return (m?.palette ?? [m?.color ?? 0xffffff]).map((c) => `#${c.toString(16).padStart(6, '0')}`);
+  }
+
+  /** Breaks its picture into pieces that fly apart (its own pixels, so it always matches). Doesn't remove it. */
+  shatter(): void {
+    if (this._look() && this._visible) this.game.effects.shatter(this._image, Math.max(this._look()!.width, this._look()!.height) * (this._size / 100) < 60 ? 3 : 4);
+  }
+
+  /** @internal When it last touched something (or was touched), in game seconds. */
+  _touchedAt = -1;
+  /** Leave without the default pop when this goes away as it touches something (the game draws its own). */
+  quietExit = false;
+
+  /**
+   * Things that go away as they touch something (a coin collected, an enemy hit) never just vanish:
+   * unless the game made its own burst there, the picture pops and a puff in its colours flies out.
+   */
+  private _popIfTouched(): void {
+    if (this.quietExit || this._touchedAt < 0 || this.game.time - this._touchedAt > 0.25 || !this._look()) return;
+    if (this.game.defaultJuice === false || this.isOffStage()) return;
+    const b = this.bounds();
+    const x = (b.left + b.right) / 2;
+    const y = (b.bottom + b.top) / 2;
+    const size = Math.max(b.right - b.left, b.top - b.bottom);
+    if (this.game.effects._burstNear(x, y, Math.max(40, size))) return;
+    this._touchedAt = -1;
+    this.game.effects.pop(this._image, x, y, this._look()!.mask?.palette ?? [this._look()!.mask?.color ?? 0xffffff], size);
   }
 
   /**

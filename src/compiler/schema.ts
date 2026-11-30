@@ -1,4 +1,5 @@
 /** JSON schemas for Structured Outputs (strict mode: every property required, no extras). */
+import type { MapNote } from '../project/types';
 
 const str = (description?: string) => ({ type: 'string', ...(description ? { description } : {}) });
 const num = (description?: string) => ({ type: 'number', ...(description ? { description } : {}) });
@@ -12,6 +13,30 @@ export interface AssetRequest {
   height: number;
   reuse: boolean;
 }
+
+/** The game's map, as the author sees it: a few words per character (see MapNote). */
+export const MAP_SCHEMA = {
+  type: 'array',
+  description: 'The map the author sees of the game: an entry for each character that is new or whose part changed, and for the world (the stage) if its part changed, named "World: <the world\'s name>" (for a quick change that changes no part: []).',
+  items: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['name', 'role', 'does', 'meets'],
+    properties: {
+      name: str('The character\'s name.'),
+      role: str('Its part, 1 to 3 words a kid would say: "you", "chases you", "the prize", "the boss" ("the world" for the world).'),
+      does: { type: 'array', items: str(), description: '2 or 3 things it does, 2 to 4 words each: "arrows to walk", "faster each wave" (the world: "4 floors to climb", "new music each floor").' },
+      meets: {
+        type: 'array',
+        description: 'What happens when it meets another character (touches, catches, eats, collects, hits it), wherever the code for it is: every meeting that matters, each told once, by the one that does it.',
+        items: { type: 'object', additionalProperties: false, required: ['who', 'then'], properties: { who: str('The other\'s name.'), then: str('2 to 5 words, what happens and then its score or effect after a colon: "catches you: -1 heart", "eats it: +1", "lands on: bounce".') } },
+      },
+    },
+  },
+} as const;
+
+/** Three ideas for the author's next change. */
+export const NEXT_SCHEMA = { type: 'array', items: str(), description: 'Three ideas for the author\'s next change to this game, 2 to 5 words each, each a different kind of change: "Add a fox boss", "Make it night", "Eggs that hatch".' } as const;
 
 /** A change to code already written: `find` (exact text in it) becomes `replace`. */
 export interface CodeEdit {
@@ -35,6 +60,12 @@ export interface PiecesReply {
   title?: string;
   /** With the game piece: how to play, in one line. */
   howToPlay?: string;
+  /** A quick change: characters the author asked to take out of the game, by name. */
+  remove?: string[];
+  /** A new game, or a quick change: the map's notes for the characters that are new or changed. */
+  map?: MapNote[];
+  /** A new game, or a quick change: ideas for the next change. */
+  next?: string[];
 }
 
 export const PIECES_SCHEMA = {
@@ -150,7 +181,7 @@ export { SOUND_SCHEMA } from '../audio/soundSchema';
 /** The reply to a quick change: PIECES_SCHEMA, with code already written changed by edits. */
 export const EDITS_SCHEMA = {
   ...PIECES_SCHEMA,
-  required: ['edits', ...PIECES_SCHEMA.required],
+  required: ['edits', 'remove', ...PIECES_SCHEMA.required, 'map'],
   properties: {
     edits: {
       type: 'array',
@@ -166,7 +197,9 @@ export const EDITS_SCHEMA = {
         },
       },
     },
+    remove: { type: 'array', items: str(), description: 'Characters to take out of the game entirely, by name (when the author asks to remove one): its class, art and sounds go. [] almost always.' },
     ...PIECES_SCHEMA.properties,
+    map: MAP_SCHEMA,
   },
 } as const;
 

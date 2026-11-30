@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import { fixProblems } from '../actions';
 import { useStore, type OutputTab } from '../store';
 import { Modal } from './Dialogs';
-import { CodeIcon, CopyIcon, WrenchIcon } from './icons';
+import { Icon, Key } from './Keys';
+import { LineIcon } from './LineIcons';
 
 /** Developer views (the console and the compiled code): on the dev server, or with ?dev in the URL. */
 export const DEV_TOOLS = import.meta.env.DEV || new URLSearchParams(window.location.search).has('dev');
@@ -73,7 +74,9 @@ export function ProblemsDialog() {
               </div>
             ))}
             {compiled && count > 0 && (
-              <button
+              <Key
+                kind="accent"
+                small
                 className="fix-btn"
                 onClick={() => {
                   setOpen(false);
@@ -81,8 +84,8 @@ export function ProblemsDialog() {
                 }}
                 disabled={compiling}
               >
-                <WrenchIcon size={15} /> Fix
-              </button>
+                <Icon name="spark" size={16} /> Fix
+              </Key>
             )}
           </div>
         )}
@@ -112,7 +115,7 @@ function CodeTab() {
   return (
     <div className="code-tab">
       <div className="code-toolbar">
-        <CodeIcon size={15} />
+        <LineIcon name="code" />
         <select value={current?.targetId} onChange={(e) => setPick(e.target.value)} aria-label="Sprite">
           {entries.map((c) => (
             <option key={c.targetId} value={c.targetId}>
@@ -120,9 +123,9 @@ function CodeTab() {
             </option>
           ))}
         </select>
-        <button className="small-btn" onClick={() => current && void navigator.clipboard?.writeText(current.source)} title="Copy" aria-label="Copy">
-          <CopyIcon size={14} />
-        </button>
+        <Key small icon className="code-copy" onClick={() => current && void navigator.clipboard?.writeText(current.source)} title="Copy" aria-label="Copy">
+          <LineIcon name="copy" />
+        </Key>
       </div>
       <pre className="code-view">
         {current?.source.split('\n').map((line, i) => (

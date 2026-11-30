@@ -45,17 +45,17 @@
    * Edges. Panels have no outline: a soft lilac shadow lifts them off the page and a crisp
    * 1px line rims them from the inside. Lines inside panels (dividers, inputs) are lilac grey.
    */
-  --line: hsla(240, 12%, 38%, 0.22);
-  --rim: hsla(252, 55%, 62%, 0.2);
+  --sc-line: hsla(240, 12%, 38%, 0.22);
+  --sc-rim: hsla(252, 55%, 62%, 0.2);
   --rim-light: hsla(0, 0%, 100%, 0.85);
   --rim-on-color: hsla(0, 0%, 100%, 0.18);
   --raise: 0 1px 2px hsla(247, 35%, 30%, 0.08), 0 2px 8px -1px hsla(247, 35%, 30%, 0.1);
   --raise-sm: 0 1px 2px hsla(247, 35%, 30%, 0.12);
   --float: 0 2px 4px hsla(247, 35%, 25%, 0.08), 0 8px 24px -4px hsla(247, 35%, 25%, 0.24);
   /* Corners: Scratch's 4px, 8px and 16px, x1.47 (to the quarter pixel). Buttons are soft squares; tabs round one corner. */
-  --radius-sm: 5.75px;
-  --radius-md: 11.5px;
-  --radius-lg: 23px;
+  --sc-radius-sm: 5.75px;
+  --sc-radius-md: 11.5px;
+  --sc-radius-lg: 23px;
   --font: 'Helvetica Neue', Helvetica, Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color-scheme: light;
@@ -300,7 +300,7 @@ select {
   padding: 0;
   border: 1px solid var(--rim-on-color);
   border-top-color: transparent;
-  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  border-radius: 0 0 var(--sc-radius-md) var(--sc-radius-md);
   background: var(--looks-secondary);
   box-shadow: var(--float);
   overflow: hidden;
@@ -369,7 +369,7 @@ select {
   margin: 0 4px;
   padding: 0 8px;
   border: 1px dashed var(--ui-black-transparent);
-  border-radius: var(--radius-sm);
+  border-radius: var(--sc-radius-sm);
   background: var(--ui-white-transparent);
   background-clip: padding-box;
   color: var(--ui-white);
@@ -605,8 +605,8 @@ select {
   gap: 3px;
   width: 256px;
   padding: 9px 12px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--sc-line);
+  border-radius: var(--sc-radius-md);
   background: var(--ui-white);
   box-shadow: var(--float);
   color: var(--text-primary);
@@ -731,8 +731,8 @@ select {
   width: 190px;
   height: 34px;
   padding: 0 8px 0 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--sc-line);
+  border-radius: var(--sc-radius-sm);
   background: var(--ui-white);
   box-shadow: var(--raise-sm);
   color: var(--text-primary);
@@ -754,8 +754,8 @@ select {
   position: fixed;
   z-index: 60;
   padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--sc-line);
+  border-radius: var(--sc-radius-md);
   background: var(--ui-white);
   box-shadow: var(--float);
   color: var(--text-primary);
@@ -781,7 +781,7 @@ select {
   gap: 2px;
   margin-top: 6px;
   padding-top: 6px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--sc-line);
 }
 
 .style-list [role='menuitemradio'] {
@@ -792,7 +792,7 @@ select {
   height: 38px;
   padding: 0 8px;
   border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  border-radius: var(--sc-radius-sm);
   background: none;
   color: var(--text-primary);
   font-weight: bold;
@@ -839,7 +839,7 @@ select {
   height: 30px;
   padding: 0 9px;
   border: 1px solid var(--looks-secondary);
-  border-radius: var(--radius-sm);
+  border-radius: var(--sc-radius-sm);
   background: var(--ui-white);
   font-size: 12.5px;
 }
@@ -874,7 +874,7 @@ select {
 }
 
 .style-swatch.none {
-  border: 2px dashed var(--line);
+  border: 2px dashed var(--sc-line);
   background: none;
 }
 
@@ -929,7 +929,7 @@ select {
     radial-gradient(circle at 32% 36%, #e63946 0 22%, transparent 23%),
     linear-gradient(#1d3557, #1d3557) 82% 80% / 42% 42% no-repeat,
     #f1faee;
-  box-shadow: inset 0 0 0 1px var(--line);
+  box-shadow: inset 0 0 0 1px var(--sc-line);
 }
 
 /*
@@ -1026,8 +1026,8 @@ select {
   width: 360px;
   max-width: calc(100vw - 24px);
   padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--sc-line);
+  border-radius: var(--sc-radius-md);
   background: var(--ui-white);
   box-shadow: var(--float);
   color: var(--text-primary);
@@ -1062,7 +1062,7 @@ select {
 .spend-table th,
 .spend-table td {
   padding: 4px 4px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--sc-line);
   text-align: right;
   white-space: nowrap;
 }
@@ -1145,7 +1145,7 @@ select {
   margin-left: -8px;
   padding: 2px 20px 0;
   border: 1px solid var(--rim-light);
-  border-radius: var(--radius-sm) var(--radius-lg) 0 0;
+  border-radius: var(--sc-radius-sm) var(--sc-radius-lg) 0 0;
   background: var(--ui-tertiary);
   box-shadow: 0 -1px 4px hsla(247, 35%, 30%, 0.1);
   /* Tabs stand on the panel: their shadow stops at their bottom edge. */
@@ -1184,7 +1184,7 @@ select {
 .gui-tab.active {
   z-index: 4;
   height: 90%;
-  border-color: var(--rim);
+  border-color: var(--sc-rim);
   border-bottom-color: transparent;
   background: var(--ui-white);
   color: var(--looks-secondary);
@@ -1203,8 +1203,8 @@ select {
   flex: 1;
   position: relative;
   min-height: 0;
-  border: 1px solid var(--rim);
-  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  border: 1px solid var(--sc-rim);
+  border-radius: 0 var(--sc-radius-md) var(--sc-radius-md) 0;
   background: var(--ui-white);
   box-shadow: var(--raise);
   overflow: hidden;
@@ -1288,8 +1288,8 @@ select {
 .compiled-card {
   max-width: 420px;
   padding: 24px 28px;
-  border: 1px solid var(--rim);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--sc-rim);
+  border-radius: var(--sc-radius-md);
   background: var(--ui-white);
   text-align: center;
   box-shadow: 0 0 0 4px var(--looks-light-transparent), var(--float);
@@ -1313,8 +1313,8 @@ select {
   gap: 6px;
   height: 32px;
   padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--sc-line);
+  border-radius: var(--sc-radius-sm);
   background: var(--ui-white);
   box-shadow: var(--raise-sm);
   color: var(--text-primary);
@@ -1354,8 +1354,8 @@ select {
   place-items: center;
   width: 28px;
   height: 28px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--sc-line);
+  border-radius: var(--sc-radius-sm);
   background: var(--ui-white);
   box-shadow: var(--raise-sm);
   color: var(--looks-secondary);
@@ -1409,7 +1409,7 @@ select {
   height: 32px;
   padding: 4px;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--sc-radius-sm);
   background: none;
   user-select: none;
   cursor: pointer;
@@ -1512,7 +1512,7 @@ select {
 .stage-size-toggle {
   display: flex;
   margin-right: 3px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--sc-radius-sm);
   background: var(--ui-white);
   box-shadow: var(--raise-sm);
 }
@@ -1528,7 +1528,7 @@ select {
   height: 34px;
   margin: 0;
   padding: 0;
-  border: 1px solid var(--line);
+  border: 1px solid var(--sc-line);
   background: none;
   color: var(--looks-secondary);
   user-select: none;
@@ -1544,13 +1544,13 @@ select {
 .stage-size-toggle button:first-child,
 .toggle-buttons button:first-child,
 .show-toggle button:first-child {
-  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+  border-radius: var(--sc-radius-sm) 0 0 var(--sc-radius-sm);
 }
 
 .stage-size-toggle button:last-child,
 .toggle-buttons button:last-child,
 .show-toggle button:last-child {
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  border-radius: 0 var(--sc-radius-sm) var(--sc-radius-sm) 0;
 }
 
 .stage-size-toggle button svg,
@@ -1582,8 +1582,8 @@ select {
   width: 34px;
   height: 34px;
   padding: 6px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--sc-line);
+  border-radius: var(--sc-radius-sm);
   background: var(--ui-white);
   box-shadow: var(--raise-sm);
   color: var(--text-primary);
@@ -1600,8 +1600,8 @@ select {
   flex: none;
   width: 482px;
   height: 362px;
-  border: 1px solid var(--rim);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--sc-rim);
+  border-radius: var(--sc-radius-md);
   box-shadow: var(--raise);
   overflow: hidden;
   background: var(--ui-white);
@@ -2054,8 +2054,8 @@ select {
   min-width: 0;
   height: 30px;
   padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--sc-line);
+  border-radius: var(--sc-radius-sm);
   background: var(--ui-white);
   color: var(--text-primary);
   font-size: 12.5px;
@@ -2075,7 +2075,7 @@ select {
 .how-to-play {
   margin: 6px 2px 0;
   padding: 5px 10px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--sc-radius-sm);
   background: var(--ui-white);
   box-shadow: var(--raise-sm);
   color: var(--text-primary);
@@ -2112,7 +2112,7 @@ select {
   margin-left: 8px;
   padding: 0 10px;
   border: 1px solid var(--data-primary);
-  border-radius: var(--radius-sm);
+  border-radius: var(--sc-radius-sm);
   background: var(--warn-light);
   color: var(--warn-text);
   font-size: 12px;
@@ -2142,7 +2142,7 @@ select {
   gap: 4px;
   margin-bottom: 12px;
   padding-bottom: 8px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--sc-line);
 }
 
 .info-tab {
@@ -2204,7 +2204,7 @@ select {
   margin-bottom: 6px;
   padding: 6px 10px;
   border: 1px solid;
-  border-radius: var(--radius-md);
+  border-radius: var(--sc-radius-md);
 }
 
 .problem.error {
@@ -2213,7 +2213,7 @@ select {
 }
 
 .problem.warning {
-  border-color: var(--line);
+  border-color: var(--sc-line);
   background: var(--ui-secondary);
 }
 
@@ -2225,7 +2225,7 @@ select {
   margin-top: 2px;
   padding: 0 12px;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--sc-radius-sm);
   background: var(--looks-secondary);
   box-shadow: inset 0 1px 0 var(--rim-on-color), var(--raise-sm);
   color: var(--ui-white);
@@ -2245,7 +2245,7 @@ select {
 
 .console .log {
   padding: 2px 0;
-  border-bottom: 1px dashed var(--line);
+  border-bottom: 1px dashed var(--sc-line);
   font-family: var(--mono);
   font-size: 11px;
   white-space: pre-wrap;
@@ -2272,8 +2272,8 @@ select {
   min-width: 0;
   height: 28px;
   padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--sc-line);
+  border-radius: var(--sc-radius-sm);
   background: var(--ui-white);
   font-size: 11.5px;
   font-weight: bold;
@@ -2282,7 +2282,7 @@ select {
 .code-view {
   margin: 0;
   padding: 8px 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--sc-radius-md);
   background: #1f1f33;
   color: #e5e5f7;
   font-family: var(--mono);
@@ -2322,9 +2322,9 @@ select {
   display: flex;
   flex-direction: column;
   margin-right: 4px;
-  border: 1px solid var(--rim);
+  border: 1px solid var(--sc-rim);
   border-bottom: none;
-  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  border-radius: var(--sc-radius-md) var(--sc-radius-md) 0 0;
   background: var(--ui-secondary);
   box-shadow: var(--raise);
 }
@@ -2332,7 +2332,7 @@ select {
 .sprite-info {
   flex: none;
   padding: 12px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--sc-line);
   border-radius: 10.5px 10.5px 0 0;
   background: var(--ui-white);
   color: var(--text-primary);
@@ -2381,7 +2381,7 @@ select {
   height: 32px;
   min-width: 0;
   padding: 0 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--sc-line);
   border-radius: 32px;
   outline: none;
   background: var(--ui-white);
@@ -2455,8 +2455,8 @@ select {
   align-items: center;
   gap: 12px;
   padding: 16px;
-  border: 1px solid var(--rim);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--sc-rim);
+  border-radius: var(--sc-radius-md);
   background: var(--ui-white);
   box-shadow: var(--float);
 }
@@ -2468,8 +2468,8 @@ select {
   bottom: -7px;
   width: 12px;
   height: 12px;
-  border-right: 1px solid var(--rim);
-  border-bottom: 1px solid var(--rim);
+  border-right: 1px solid var(--sc-rim);
+  border-bottom: 1px solid var(--sc-rim);
   background: var(--ui-white);
   transform: rotate(45deg);
 }
@@ -2483,7 +2483,7 @@ select {
 
 .dial-face {
   fill: var(--ui-secondary);
-  stroke: var(--line);
+  stroke: var(--sc-line);
   stroke-width: 1;
 }
 
@@ -2552,8 +2552,8 @@ select {
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
-  border: 2px solid var(--rim);
-  border-radius: var(--radius-md);
+  border: 2px solid var(--sc-rim);
+  border-radius: var(--sc-radius-md);
   background: var(--ui-white);
   box-shadow: var(--raise);
   color: var(--text-primary);
@@ -2708,7 +2708,7 @@ select {
   max-height: 80px;
   padding: 4px;
   border: 2px solid var(--looks-secondary);
-  border-radius: var(--radius-md);
+  border-radius: var(--sc-radius-md);
   background: var(--ui-white);
   box-shadow: var(--float);
   pointer-events: none;
@@ -2829,7 +2829,7 @@ body.reordering * {
   z-index: 30;
   padding: 8px 14px;
   border: 1px solid hsla(0, 0%, 0%, 0.1);
-  border-radius: var(--radius-sm);
+  border-radius: var(--sc-radius-sm);
   background: var(--extensions-primary);
   color: var(--ui-white);
   font-size: 13px;
@@ -2885,8 +2885,8 @@ body.reordering * {
   min-width: 130px;
   margin: 2px 0 0;
   padding: 5px 0;
-  border: 1px solid var(--rim);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--sc-rim);
+  border-radius: var(--sc-radius-sm);
   background: var(--ui-white);
   box-shadow: var(--float);
   font-size: 13.6px;
@@ -2912,7 +2912,7 @@ body.reordering * {
 }
 
 .context-menu-item.danger {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--sc-line);
 }
 
 .context-menu-item.danger:hover {
@@ -2926,9 +2926,9 @@ body.reordering * {
   flex-direction: column;
   align-items: center;
   margin-left: 4px;
-  border: 1px solid var(--rim);
+  border: 1px solid var(--sc-rim);
   border-bottom: none;
-  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  border-radius: var(--sc-radius-md) var(--sc-radius-md) 0 0;
   background: var(--ui-white);
   background-clip: padding-box;
   box-shadow: var(--raise);
@@ -2954,7 +2954,7 @@ body.reordering * {
   flex: none;
   width: 100%;
   height: 42px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--sc-line);
   border-radius: 10.5px 10.5px 0 0;
   background: var(--ui-white);
   transition: background-color 0.25s ease;
@@ -2983,10 +2983,10 @@ body.reordering * {
   width: 64px;
   height: 48px;
   margin-top: 4px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--sc-line);
+  border-radius: var(--sc-radius-sm);
   background: var(--ui-white);
-  box-shadow: inset 0 0 4px var(--line);
+  box-shadow: inset 0 0 4px var(--sc-line);
   overflow: hidden;
 }
 
@@ -3141,7 +3141,7 @@ body.reordering * {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  border-left: 1px solid var(--line);
+  border-left: 1px solid var(--sc-line);
   overflow: auto;
 }
 
@@ -3187,7 +3187,7 @@ body.reordering * {
   height: 32px;
   margin: 0;
   padding: 5px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--sc-line);
   background: var(--ui-white);
   color: var(--looks-secondary);
   cursor: pointer;
@@ -3195,11 +3195,11 @@ body.reordering * {
 
 .group-button:first-child {
   border-right: none;
-  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+  border-radius: var(--sc-radius-sm) 0 0 var(--sc-radius-sm);
 }
 
 .group-button:last-child {
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  border-radius: 0 var(--sc-radius-sm) var(--sc-radius-sm) 0;
 }
 
 .group-button:active {
@@ -3218,7 +3218,7 @@ body.reordering * {
   display: flex;
   margin-left: 16px;
   padding-left: 8px;
-  border-left: 1px dashed var(--line);
+  border-left: 1px dashed var(--sc-line);
 }
 
 .tool-button,
@@ -3230,7 +3230,7 @@ body.reordering * {
   min-width: 56px;
   padding: 4px 4px;
   border: none;
-  border-radius: var(--radius-md);
+  border-radius: var(--sc-radius-md);
   background: none;
   color: var(--text-primary);
   font-size: 10px;
@@ -3268,7 +3268,7 @@ body.reordering * {
   min-width: 0;
   margin-left: 16px;
   padding-left: 12px;
-  border-left: 1px dashed var(--line);
+  border-left: 1px dashed var(--sc-line);
 }
 
 .effect-button {
@@ -3280,7 +3280,7 @@ body.reordering * {
   position: relative;
   flex: none;
   margin: 20px 0;
-  border: 1px solid var(--line);
+  border: 1px solid var(--sc-line);
   border-radius: 7.75px;
   background: hsla(294, 50%, 60%, 0.15);
   overflow: hidden;
@@ -3368,8 +3368,8 @@ body.reordering * {
   max-width: min(100%, 420px);
   max-height: 320px;
   padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--sc-line);
+  border-radius: var(--sc-radius-md);
   background: repeating-conic-gradient(#f0eff9 0% 25%, #fff 0% 50%) 50% / 20px 20px;
 }
 
@@ -3379,7 +3379,7 @@ body.reordering * {
   position: relative;
   margin-top: 16px;
   padding-bottom: 16px;
-  border-bottom: 1px dashed var(--line);
+  border-bottom: 1px dashed var(--sc-line);
 }
 
 .paint-mode-row > * + * {
@@ -3395,8 +3395,8 @@ body.reordering * {
   align-items: stretch;
   height: 32px;
   padding: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--sc-line);
+  border-radius: var(--sc-radius-sm);
   background: var(--ui-white);
   overflow: hidden;
   cursor: pointer;
@@ -3409,7 +3409,7 @@ body.reordering * {
 
 .color-swatch {
   width: 32px;
-  border-right: 1px solid var(--line);
+  border-right: 1px solid var(--sc-line);
 }
 
 .color-caret {
@@ -3425,8 +3425,8 @@ body.reordering * {
   z-index: 60;
   width: 256px;
   padding: 12px 16px;
-  border: 1px solid var(--rim);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--sc-rim);
+  border-radius: var(--sc-radius-md);
   background: var(--ui-white);
   box-shadow: var(--float);
 }
@@ -3438,8 +3438,8 @@ body.reordering * {
   left: 38px;
   width: 12px;
   height: 12px;
-  border-top: 1px solid var(--rim);
-  border-left: 1px solid var(--rim);
+  border-top: 1px solid var(--sc-rim);
+  border-left: 1px solid var(--sc-rim);
   background: var(--ui-white);
   transform: rotate(45deg);
 }
@@ -3468,7 +3468,7 @@ body.reordering * {
   width: 100%;
   height: 22px;
   margin: 0;
-  border: 1px solid var(--line);
+  border: 1px solid var(--sc-line);
   border-radius: 11px;
   outline: none;
   cursor: pointer;
@@ -3478,7 +3478,7 @@ body.reordering * {
   -webkit-appearance: none;
   width: 26px;
   height: 26px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--sc-line);
   border-radius: 50%;
   background: var(--ui-white);
   box-shadow: 0 0 0 2px var(--ui-black-transparent-10);
@@ -3487,7 +3487,7 @@ body.reordering * {
 .color-slider::-moz-range-thumb {
   width: 24px;
   height: 24px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--sc-line);
   border-radius: 50%;
   background: var(--ui-white);
 }
@@ -3498,7 +3498,7 @@ body.reordering * {
   justify-content: space-between;
   gap: 8px;
   padding-top: 10px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--sc-line);
 }
 
 .swatches {
@@ -3511,7 +3511,7 @@ body.reordering * {
   width: 18px;
   height: 18px;
   padding: 0;
-  border: 1px solid var(--line);
+  border: 1px solid var(--sc-line);
   border-radius: 50%;
   cursor: pointer;
 }
@@ -3526,7 +3526,7 @@ body.reordering * {
   flex: none;
   width: 32px;
   height: 32px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--sc-line);
   border-radius: 50%;
   background: var(--ui-white);
   color: var(--looks-secondary);
@@ -3545,7 +3545,7 @@ body.reordering * {
 
 .toggle-buttons {
   display: flex;
-  border-radius: var(--radius-sm);
+  border-radius: var(--sc-radius-sm);
   background: var(--ui-white);
 }
 
@@ -3580,7 +3580,7 @@ body.reordering * {
   place-items: center;
   padding: 0;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--sc-radius-sm);
   background: none;
   color: var(--text-primary);
   cursor: pointer;
@@ -3608,8 +3608,8 @@ body.reordering * {
   width: 100%;
   max-width: 640px;
   aspect-ratio: 4 / 3;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--sc-line);
+  border-radius: var(--sc-radius-sm);
   overflow: hidden;
   background: repeating-conic-gradient(#eaecfc 0% 25%, #fff 0% 50%) 50% / 16px 16px;
 }
@@ -3708,8 +3708,8 @@ body.reordering * {
   height: 160px;
   margin: 8px;
   padding: 16px 16px 0;
-  border: 2px solid var(--rim);
-  border-radius: var(--radius-md);
+  border: 2px solid var(--sc-rim);
+  border-radius: var(--sc-radius-md);
   background: var(--ui-white);
   box-shadow: var(--raise);
   color: var(--text-primary);
@@ -3743,8 +3743,8 @@ body.reordering * {
 .library-item-image img.library-backdrop {
   width: 100%;
   max-height: 96px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--sc-line);
+  border-radius: var(--sc-radius-sm);
 }
 
 .library-item-name {
@@ -3774,7 +3774,7 @@ body.reordering * {
   height: 40px;
   max-width: 560px;
   padding: 0 14px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--sc-line);
   border-radius: 40px;
   background: var(--ui-white);
   color: var(--text-primary-transparent);
@@ -3811,7 +3811,7 @@ body.reordering * {
 .sound-chip {
   height: 30px;
   padding: 0 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--sc-line);
   border-radius: 30px;
   background: var(--ui-white);
   color: var(--text-primary);
@@ -3841,8 +3841,8 @@ body.reordering * {
   height: 148px;
   margin: 8px;
   overflow: hidden;
-  border: 2px solid var(--rim);
-  border-radius: var(--radius-md);
+  border: 2px solid var(--sc-rim);
+  border-radius: var(--sc-radius-md);
   background: var(--ui-white);
   box-shadow: var(--raise);
   color: var(--text-primary);
@@ -3916,7 +3916,7 @@ body.reordering * {
   gap: 4px;
   height: 30px;
   border: none;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--sc-line);
   background: var(--ui-secondary);
   color: var(--looks-secondary);
   font-size: 12px;
@@ -3957,7 +3957,7 @@ body.reordering * {
   max-width: calc(100% - 32px);
   margin: 100px auto;
   border: 4px solid var(--ui-white-transparent);
-  border-radius: var(--radius-md);
+  border-radius: var(--sc-radius-md);
   background: var(--ui-white);
   background-clip: padding-box;
   box-shadow: var(--float);
@@ -4039,7 +4039,7 @@ body.reordering * {
   height: 48px;
   margin-bottom: 24px;
   padding: 0 16px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--sc-line);
   border-radius: 7.75px;
   outline: none;
   color: var(--text-primary);
@@ -4079,8 +4079,8 @@ body.reordering * {
 .prompt-buttons button,
 .prompt-button {
   padding: 12px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--sc-line);
+  border-radius: var(--sc-radius-sm);
   background: var(--ui-white);
   box-shadow: var(--raise-sm);
   color: var(--text-primary);
@@ -4152,7 +4152,7 @@ body.reordering * {
 .record-meter {
   width: 100%;
   height: 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--sc-line);
   border-radius: 6px;
   background: var(--ui-secondary);
   overflow: hidden;
@@ -4254,7 +4254,7 @@ body.reordering * {
 .text-field textarea {
   height: 36px;
   padding: 0 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--sc-line);
   border-radius: 7.75px;
   outline: none;
   background: var(--ui-white);
@@ -4279,8 +4279,8 @@ body.reordering * {
 .note {
   margin: 0;
   padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--sc-line);
+  border-radius: var(--sc-radius-md);
   background: var(--ui-secondary);
   font-size: 12px;
   line-height: 1.4;
@@ -4301,7 +4301,7 @@ body.reordering * {
 .note code,
 .settings small code {
   padding: 1px 4px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--sc-radius-sm);
   background: var(--ui-black-transparent-10);
   font-family: var(--mono);
   font-size: 11px;
@@ -4345,7 +4345,7 @@ details summary {
   max-width: min(548px, calc(100vw - 540px));
   padding: 14px 16px;
   border: 1px solid var(--extensions-tertiary);
-  border-radius: var(--radius-md);
+  border-radius: var(--sc-radius-md);
   background: var(--extensions-light);
   box-shadow: 0 0 0 2px var(--extensions-light);
   color: #565358;
@@ -4383,7 +4383,7 @@ details summary {
   margin: 12px;
   padding: 16px;
   border: 1px solid var(--data-primary);
-  border-radius: var(--radius-md);
+  border-radius: var(--sc-radius-md);
   background: var(--warn-light);
   color: #565358;
 }
@@ -4475,9 +4475,9 @@ details summary {
   display: flex;
   gap: 8px;
   padding: 9px 26px 10px 10px;
-  border-radius: var(--radius-md);
+  border-radius: var(--sc-radius-md);
   background: var(--ui-white);
-  box-shadow: var(--float), inset 0 0 0 1px var(--rim);
+  box-shadow: var(--float), inset 0 0 0 1px var(--sc-rim);
   color: var(--text-primary);
   font-size: 12px;
   line-height: 1.4;
@@ -4528,8 +4528,8 @@ details summary {
 .code-note-answer {
   width: 100%;
   padding: 5px 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--sc-line);
+  border-radius: var(--sc-radius-sm);
   background: var(--ui-secondary);
   color: var(--text-primary);
   font: inherit;
@@ -4546,7 +4546,7 @@ details summary {
   justify-self: start;
   padding: 4px 10px;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--sc-radius-sm);
   background: var(--note);
   color: #fff;
   font: inherit;
@@ -4667,8 +4667,8 @@ details summary {
   max-width: 860px;
   margin: 0 auto;
   padding: 24px 28px;
-  border: 1px solid var(--rim);
-  border-radius: var(--radius-lg);
+  border: 1px solid var(--sc-rim);
+  border-radius: var(--sc-radius-lg);
   background: var(--ui-white);
   box-shadow: var(--raise);
 }
@@ -4686,7 +4686,7 @@ details summary {
   min-height: 76px;
   padding: 12px 14px;
   border: 2px solid var(--looks-transparent);
-  border-radius: var(--radius-md);
+  border-radius: var(--sc-radius-md);
   background: var(--ui-white);
   color: var(--text-primary);
   font: inherit;
@@ -4731,7 +4731,7 @@ details summary {
   height: 44px;
   margin-left: auto;
   padding: 0 26px;
-  border-radius: var(--radius-md);
+  border-radius: var(--sc-radius-md);
   font-size: 15px;
 }
 
@@ -4768,8 +4768,8 @@ details summary {
   gap: 4px;
   min-width: 0;
   padding: 0 0 12px;
-  border: 1px solid var(--rim);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--sc-rim);
+  border-radius: var(--sc-radius-md);
   background: var(--ui-white);
   box-shadow: var(--raise);
   color: var(--text-primary);
@@ -4835,8 +4835,8 @@ details summary {
 .home-hub-empty {
   margin: 0;
   padding: 22px 16px;
-  border: 2px dashed var(--line);
-  border-radius: var(--radius-md);
+  border: 2px dashed var(--sc-line);
+  border-radius: var(--sc-radius-md);
   font-size: 14px;
   text-align: center;
   color: var(--text-primary-transparent);
@@ -4885,7 +4885,7 @@ details summary {
   gap: 5px;
   height: 28px;
   padding: 0 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--sc-line);
   border-radius: 8px;
   background: var(--ui-white);
   color: var(--looks-secondary);
@@ -4907,7 +4907,7 @@ details summary {
 }
 
 .hub-action.quiet:hover {
-  border-color: var(--line);
+  border-color: var(--sc-line);
   color: var(--text-primary);
 }
 
@@ -4947,7 +4947,7 @@ details summary {
   display: block;
   margin: 12px auto 0;
   padding: 6px 14px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--sc-line);
   border-radius: 999px;
   background: var(--ui-white);
   color: var(--looks-secondary);
@@ -4981,7 +4981,7 @@ details summary {
   display: grid;
   place-items: center;
   aspect-ratio: 4 / 3;
-  border-radius: var(--radius-sm);
+  border-radius: var(--sc-radius-sm);
   background: linear-gradient(150deg, hsl(250, 55%, 40%), hsl(300, 50%, 48%));
   color: var(--ui-white);
   font-weight: 800;
@@ -5027,7 +5027,7 @@ details summary {
 .share-error {
   margin: 0 0 14px;
   padding: 10px 12px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--sc-radius-sm);
   background: hsla(0, 80%, 60%, 0.12);
   color: hsl(0, 60%, 40%);
   font-size: 13px;
@@ -5079,7 +5079,7 @@ details summary {
   gap: 12px;
   margin-top: 32px;
   padding-top: 24px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--sc-line);
 }
 
 .home-foot .btn {
@@ -5099,7 +5099,7 @@ details summary {
   }
   .home-make {
     padding: 18px 16px 16px;
-    border-radius: var(--radius-md);
+    border-radius: var(--sc-radius-md);
   }
   .home-label {
     font-size: 20px;

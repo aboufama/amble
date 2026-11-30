@@ -8,8 +8,20 @@ import type { CompiledAsset, CompiledSprite, CostumeAsset, Project, SoundAsset, 
 import { loadSettings, saveSettings } from './project/persistence';
 import { newProject } from './project/defaults';
 import { migrateProject } from './project/migrate';
+import type { VersionInfo } from './project/versions';
 
 export type Tab = 'code' | 'costumes' | 'sounds';
+
+const VIEW_KEY = 'amble:view';
+/** The main area as it was left in this browser: the map, unless the blocks were open. */
+function loadView(): 'map' | 'inside' {
+  try {
+    // The old blocks view is only for developers and the tests that cover it (amble:blocks = on).
+    return localStorage.getItem(VIEW_KEY) === 'inside' && localStorage.getItem('amble:blocks') === 'on' ? 'inside' : 'map';
+  } catch {
+    return 'map';
+  }
+}
 /** Scratch's stage size buttons: the normal stage, or a small one that leaves more room for code. */
 export type StageSize = 'small' | 'large';
 export type PaletteMode = 'simple' | 'all';
@@ -93,6 +105,18 @@ export interface EditorState {
   toast: { id: number; message: string; tone: 'info' | 'error' } | null;
   /** Questions for the player while their game is made from an idea (src/asking.ts). */
   ask: AskState | null;
+  /** The open game's versions, newest first (src/project/versions.ts). */
+  versions: VersionInfo[];
+  /** The version the game is at now (the newest, or one gone back to); null before its first. */
+  versionAt: string | null;
+  /** The character a change typed now is aimed at (its name), or null for the whole game. */
+  aim: string | null;
+  /** The main area: the game's map, or inside it (the blocks, costumes and sounds). */
+  view: 'map' | 'inside';
+  /** The character whose rules and code are open (Look inside), by name. */
+  inspect: string | null;
+  /** A change being built: the author's words (held in a bubble over what they change) and the character it's aimed at. */
+  wish: { words: string; aim: string | null } | null;
 
   setProject(project: Project): void;
   update(fn: (draft: Project) => void): void;
@@ -121,6 +145,11 @@ export interface EditorState {
   setRestore(restore: EditorState['restore']): void;
   setRecording(open: boolean): void;
   setAsk(ask: AskState | null): void;
+  setVersions(versions: VersionInfo[], at?: string | null): void;
+  setAim(name: string | null): void;
+  setView(view: 'map' | 'inside'): void;
+  setWish(wish: EditorState['wish']): void;
+  setInspect(name: string | null): void;
   notify(message: string, tone?: 'info' | 'error'): void;
 }
 
@@ -128,6 +157,10 @@ export interface EditorState {
 export interface AskState {
   questions: Array<{ ask: string; choices: string[] }> | null;
   answers: Array<string | null>;
+  /** Asked before the game is written: every question gets a written answer, then the build starts. */
+  first?: boolean;
+  /** The idea being asked about (asked first). */
+  idea?: string;
   /** The picks have gone to the art (all answered, skipped, or out of time): the questions go. */
   done: boolean;
 }
@@ -160,6 +193,12 @@ export const useStore = create<EditorState>()(
     recording: false,
     toast: null,
     ask: null,
+    versions: [],
+    versionAt: null,
+    aim: null,
+    view: loadView(),
+    wish: null,
+    inspect: null,
 
     setProject: (project) =>
       set((s) => {
@@ -173,6 +212,8 @@ export const useStore = create<EditorState>()(
         s.run.errors = [];
         s.run.logs = [];
         s.restore = null;
+        s.aim = null;
+        s.inspect = null;
       }),
     update: (fn) =>
       set((s) => {
@@ -280,6 +321,33 @@ export const useStore = create<EditorState>()(
     setAsk: (ask) =>
       set((s) => {
         s.ask = ask;
+      }),
+    setVersions: (versions, at) =>
+      set((s) => {
+        s.versions = versions;
+        if (at !== undefined) s.versionAt = at;
+        else if (!versions.some((v) => v.id === s.versionAt)) s.versionAt = versions[0]?.id ?? null;
+      }),
+    setAim: (name) =>
+      set((s) => {
+        s.aim = name;
+      }),
+    setInspect: (name) =>
+      set((s) => {
+        s.inspect = name;
+      }),
+    setWish: (wish) =>
+      set((s) => {
+        s.wish = wish;
+      }),
+    setView: (view) =>
+      set((s) => {
+        s.view = view;
+        try {
+          localStorage.setItem(VIEW_KEY, view);
+        } catch {
+          /* ignore */
+        }
       }),
     notify: (message, tone = 'info') =>
       set((s) => {

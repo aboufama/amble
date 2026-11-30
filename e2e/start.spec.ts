@@ -8,6 +8,13 @@ import { expect, test, type Frame, type Page } from '@playwright/test';
 
 // A first visit: nothing in this browser yet (the other tests start in the editor, with every block).
 test.use({ storageState: { cookies: [], origins: [] } });
+// These look inside the game (its blocks and sprite list); the map, where a game opens now, has its own tests (e2e/map.spec.ts).
+test.beforeEach(({ page }) =>
+  page.addInitScript(() => {
+    if (!localStorage.getItem('amble:view')) localStorage.setItem('amble:view', 'inside');
+    localStorage.setItem('amble:blocks', 'on');
+  }),
+);
 
 /** Home: the page with "What do you want to make?", the demos, a saved game and an empty project. */
 const homePage = (page: Page) => page.getByRole('region', { name: 'Home' });
@@ -406,7 +413,7 @@ test('a sentence makes a whole game, and "Change something" changes it', async (
   const start = homePage(page);
   await start.getByLabel('What do you want to make?').fill('a T-rex on roller skates dodges meteors at a disco');
   // The dial starts on "Wild" (go wild).
-  await expect(start.getByRole('radio', { name: 'Wild' })).toHaveAttribute('aria-checked', 'true');
+  await expect(start.getByRole('slider', { name: /^Dial/ })).toHaveAttribute('aria-valuetext', 'Wild');
   await start.getByRole('button', { name: 'Make my game' }).click();
   await expect(start).toHaveCount(0);
 
@@ -475,19 +482,18 @@ const blocksOnScreen = (page: Page) =>
 const PIXEL = 'pixel art: chunky pixels and a small palette, like a 16-bit console game';
 const NEON = 'neon glow on dark: bright glowing outlines, synthwave colors';
 
-test('while a game is made from an idea, the player picks how it looks, and the art follows', async ({ page }) => {
+test('before a game is made from an idea, the author answers open questions in writing, one at a time, and the game is built with the answers', async ({ page }) => {
   const calls: Call[] = [];
   const asked: Call[] = [];
   await page.addInitScript(() => {
     localStorage.setItem('amble:settings', JSON.stringify({ apiKey: 'sk-test' }));
-    // Two questions here (Amble asks one by default), to see them follow each other.
     (window as unknown as { __ambleHarness: object }).__ambleHarness = { ask: true, askQuestions: 2 };
   });
   await mockModel(page, calls, {
     asked,
     ask: [
-      { ask: 'What does your T-rex look like?', choices: ['Purple with spots', 'A robot dinosaur', 'Tiny and fluffy'] },
-      { ask: 'Where is the disco?', choices: ['On the moon', 'Under the sea', 'In a castle'] },
+      { ask: 'What is your T-rex called?', choices: [] },
+      { ask: 'Where is the disco?', choices: [] },
     ],
   });
   await page.goto('/');
@@ -495,28 +501,35 @@ test('while a game is made from an idea, the player picks how it looks, and the 
   await home.getByLabel('What do you want to make?').fill('a T-rex on roller skates dodges meteors at a disco');
   await home.getByRole('button', { name: 'Make my game' }).click();
 
-  // While it is written: one question at a time, on the stage, about what the idea leaves open.
-  const card = page.getByRole('group', { name: 'A question about your game' });
-  await expect(card).toContainText('What does your T-rex look like?');
+  // Before anything is written: one open question at a time, with no suggestions (the ideas are the author's).
+  const dialog = page.getByRole('dialog', { name: 'Before I build it' });
+  await expect(dialog).toContainText('What is your T-rex called?');
   expect(asked).toHaveLength(1);
   expect(asked[0].user).toContain('a T-rex on roller skates dodges meteors at a disco');
-  await card.getByRole('button', { name: 'A robot dinosaur' }).click();
-  await expect(card).toContainText('Where is the disco?');
-  // "You choose" leaves one to Amble.
-  await card.getByRole('button', { name: 'You choose' }).click();
-  await expect(card).toHaveCount(0);
+  expect(asked[0].system).toContain('no suggested answers');
+  expect(calls).toHaveLength(0);
+  // An empty answer doesn't go on.
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await expect(dialog).toContainText('What is your T-rex called?');
+  await dialog.getByLabel('What is your T-rex called?').fill('Disco Dave, who skates backwards');
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await expect(dialog).toContainText('Where is the disco?');
+  await dialog.getByLabel('Where is the disco?').fill('on the moon');
+  await dialog.getByRole('button', { name: 'Build my game' }).click();
+  await expect(dialog).toHaveCount(0);
 
-  // The code leaves the look to the picks, and the art follows them.
+  // The code and the art are made with the answers.
   const frame = await gameFrame(page);
   await expect.poll(async () => (await flags(frame)).game, { timeout: 40_000 }).toBe(true);
   expect(calls[0].name).toBe('amble_pieces');
-  expect(calls[0].user).toContain("## The look is the player's");
+  expect(calls[0].user).toContain("## The author's answers");
+  expect(calls[0].user).toContain('What is your T-rex called? Disco Dave, who skates backwards.');
+  expect(calls[0].user).toContain('Where is the disco? on the moon.');
+  // And a creative seed, so the same idea never comes out the same twice.
+  expect(calls[0].user).toMatch(/## Creative seed \d+/);
   const art = calls.filter((c) => c.name === 'svg_art');
   expect(art.length).toBeGreaterThan(0);
-  for (const a of art) {
-    expect(a.user).toContain('The player picked how their game looks: What does your T-rex look like? A robot dinosaur.');
-    expect(a.user).not.toContain('Where is the disco?');
-  }
+  for (const a of art) expect(a.user).toContain('Disco Dave');
 
   // Changing the game later asks nothing.
   await page.getByLabel('Change something in the game').fill('give Rex a jetpack');
@@ -534,21 +547,30 @@ test('the dial and the style knob say how the game is made, on the home screen a
   const start = homePage(page);
   await start.getByLabel('What do you want to make?').fill('a T-rex on roller skates dodges meteors at a disco');
 
-  // The dial: five stops, each explained as you point at it. The arrow keys move it; a click sets it.
-  const dial = start.getByRole('radiogroup', { name: /^Dial/ });
-  await expect(dial.getByRole('radio')).toHaveCount(5);
-  await expect(dial.getByRole('radio', { name: 'Wild' })).toHaveAttribute('aria-checked', 'true');
-  await dial.getByRole('radio', { name: 'Small' }).hover();
-  await dial.getByRole('radio', { name: 'Wild' }).focus();
+  // The dial: a slider with five stops, each explained as you point at it. The arrow keys move it a
+  // stop at a time; a press on the track, or a drag, sets it on the nearest stop.
+  const dial = start.getByRole('slider', { name: /^Dial/ });
+  await expect(dial).toHaveAttribute('aria-valuemin', '0');
+  await expect(dial).toHaveAttribute('aria-valuemax', '4');
+  await expect(dial).toHaveAttribute('aria-valuetext', 'Wild');
+  await dial.hover();
+  await expect(start.getByRole('tooltip')).toContainText('Full');
+  await dial.focus();
   await page.keyboard.press('ArrowLeft');
-  await expect(dial.getByRole('radio', { name: 'Full' })).toBeFocused();
-  await expect(dial.getByRole('radio', { name: 'Full' })).toHaveAttribute('aria-checked', 'true');
+  await expect(dial).toBeFocused();
+  await expect(dial).toHaveAttribute('aria-valuetext', 'Full');
   await page.keyboard.press('End');
-  await expect(dial.getByRole('radio', { name: 'Grand' })).toHaveAttribute('aria-checked', 'true');
+  await expect(dial).toHaveAttribute('aria-valuetext', 'Grand');
   await page.keyboard.press('Home');
-  await expect(dial.getByRole('radio', { name: 'My blocks' })).toHaveAttribute('aria-checked', 'true');
-  await dial.getByRole('radio', { name: 'Grand' }).click();
-  await expect(dial.getByRole('radio', { name: 'Grand' })).toHaveAttribute('aria-checked', 'true');
+  await expect(dial).toHaveAttribute('aria-valuetext', 'My blocks');
+  const track = (await dial.boundingBox())!;
+  await page.mouse.move(track.x + 4, track.y + track.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(track.x + track.width * 0.8, track.y + track.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect(dial).toHaveAttribute('aria-valuetext', 'Wild');
+  await dial.click({ position: { x: track.width - 2, y: track.height / 2 } });
+  await expect(dial).toHaveAttribute('aria-valuetext', 'Grand');
 
   // The style knob: the presets, your own words, or none. Escape closes its list, not the home screen.
   await start.getByRole('button', { name: 'Art style: none' }).click();
@@ -719,7 +741,7 @@ test('the logo opens Home, and the editor is as it was on the way back', async (
   // The idea box with the dial and the style knob, the demos, and the two ways to start without an idea.
   await expect(home.getByLabel('What do you want to make?')).toBeFocused();
   await expect(home.getByLabel('What do you want to make?')).toHaveValue('');
-  await expect(home.getByRole('radiogroup', { name: /^Dial/ }).getByRole('radio', { name: 'Wild' })).toHaveAttribute('aria-checked', 'true');
+  await expect(home.getByRole('slider', { name: /^Dial/ })).toHaveAttribute('aria-valuetext', 'Wild');
   await expect(home.getByRole('button', { name: 'Art style: none' })).toBeVisible();
   await expect(home.getByRole('button', { name: 'Make my game' })).toBeDisabled();
   await expect(home.getByRole('button', { name: /^Demo: / })).toHaveCount(13);

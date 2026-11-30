@@ -1,9 +1,10 @@
-import { compileNeedsRequest, compileProject, inputHash, NO_ACCOUNT, piecesToWrite } from './compiler/compile';
+import { compileNeedsRequest, compileProject, inputHash, NO_ACCOUNT, piecesToWrite, WORLD_AIM } from './compiler/compile';
 import { projectFreedom } from './compiler/codegen';
 import { isDisabled, oneLine, topBlocks } from './compiler/serialize';
 import { AiError } from './compiler/openai';
 import { harness } from './compiler/harness';
-import { askPlayer } from './asking';
+import { askFirst, askPlayer } from './asking';
+import { beginTrace, endTrace, traceEvent } from './project/traces';
 import { cancelCodexLogin, fetchCodexStatus, startCodexLogin } from './compiler/chatgpt';
 import type { CodexStatus } from './compiler/codexTypes';
 import { buildRunPackage, packageKey } from './player/package';
@@ -12,6 +13,7 @@ import { findTarget, useStore } from './store';
 import { uniqueName } from './project/ids';
 import { block, workspace, type JsonBlock } from './project/defaults';
 import { applyDial, projectDial, projectStyle, withBlockBelow, withStyle } from './project/controls';
+import { gameMap } from './project/gameMap';
 import { UNTITLED } from './project/idea';
 import { pickFile } from './project/importers';
 import { readProjectFile } from './project/persistence';
@@ -146,6 +148,35 @@ function wholeGamePending(project: Project): boolean {
   return Boolean(words) && compileNeedsRequest(project) && piecesToWrite(project, false).some((b) => b.targetId === project.stage.id && b.words === words);
 }
 
+/** A build that wrote something new: what the game was before, and what made the change. */
+export interface Built {
+  before: Project;
+  words: string;
+  aim?: string;
+  /** A picture of the stage as it was before the change (taken as it was typed). */
+  beforePicture?: Promise<string | null>;
+  /** The build's trace (src/project/traces.ts), kept with the version it made. */
+  trace?: string;
+}
+const builtListeners = new Set<(b: Built) => void>();
+/** Hears every build that wrote something new (src/games.ts keeps each as a version). */
+export function onBuilt(fn: (b: Built) => void): () => void {
+  builtListeners.add(fn);
+  return () => void builtListeners.delete(fn);
+}
+
+/** The last change typed: its rule's words, the author's words, the character it was aimed at, and the game before it. */
+let lastWish: { rule: string; words: string; aim?: string; aimAt?: string; before: Project; picture?: Promise<string | null> } | null = null;
+
+/** What made this build, in a few words: the change typed, the idea, or the blocks' words. */
+function buildWords(building: Array<{ targetId: string; words: string }>, idea: string | null): { words: string; aim?: string; aimAt?: string; before?: Project; picture?: Promise<string | null> } {
+  const wish = lastWish && building.some((b) => b.words.includes(lastWish!.rule)) ? lastWish : null;
+  if (wish) return { words: wish.words, aim: wish.aim, aimAt: wish.aimAt, before: wish.before, picture: wish.picture };
+  if (idea) return { words: idea };
+  const words = building.map((b) => b.words.trim()).filter(Boolean);
+  return { words: words.length ? words.slice(0, 2).join('; ') + (words.length > 2 ? '…' : '') : 'A change' };
+}
+
 export function needsCompile(project: Project): boolean {
   return !project.compiled || project.compiled.inputHash !== inputHash(project);
 }
@@ -176,12 +207,49 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
     forPlay: playWhenBuilt,
     failed: [],
   });
+  // Every build that asks the model anything is traced in full and kept with the game's history (never the key).
+  const { settings } = store;
+  const traceId = instant
+    ? null
+    : beginTrace({
+        gameId: project.id,
+        title: project.title,
+        words: building.map((b) => b.words),
+        mode: project.mode ?? '2d',
+        settings: { model: settings.model, reasoningEffort: settings.reasoningEffort, assetModel: settings.assetModel, artMode: settings.artMode, via: settings.useChatGpt ? 'chatgpt' : settings.apiKey ? 'own key' : 'server' },
+        harness: harness(),
+        options: { fresh: Boolean(opts.fresh), quiet: Boolean(opts.quiet), fromFlag: Boolean(opts.fromFlag), fix: fixProblems ?? [] },
+      });
   /** After this build: the flag was pressed for blocks that changed while it ran, so build those and play. */
   let playAgain = false;
-  // A whole new game from an idea: the player is asked about its look while it is written.
+  // A whole new game from an idea: the author is asked a few open questions first, and the game is
+  // written with their answers (or, without askFirst, asked about its look while it is written).
   const idea = !instant && !opts.quiet && harness().ask ? newGameIdea(project, building, Boolean(opts.fresh)) : null;
-  const picks = idea ? askPlayer(idea, store.settings, controller.signal) : undefined;
-  const done = (compiled: CompiledGame) => {
+  const first = Boolean(idea && harness().askFirst);
+  let answers: string | undefined;
+  if (first) {
+    store.setCompile({ progress: { stage: 'preparing', message: 'Waiting for your answers' } });
+    try {
+      answers = (await askFirst(idea!, store.settings, controller.signal)) || undefined;
+    } catch {
+      // Stopped while asking: nothing was built.
+      endTrace('cancelled', 'Stopped while answering the questions');
+      controller = null;
+      quietBuild = false;
+      useStore.getState().setCompile({ status: 'idle', progress: null, building: [], forPlay: false });
+      return;
+    }
+    if (useStore.getState().projectLoads !== loads) {
+      endTrace('cancelled', 'Another game was opened');
+      controller = null;
+      return;
+    }
+    traceEvent('answers', answers ?? '(none)');
+    useStore.getState().setCompile({ progress: { stage: 'thinking', message: 'Thinking up your game' } });
+  }
+  const picks = idea && !first ? askPlayer(idea, store.settings, controller.signal) : undefined;
+  const made = instant ? null : buildWords(building, idea);
+  const done = (compiled: CompiledGame, wrote = true) => {
     // Another project was opened meanwhile: this build was for the one before.
     if (useStore.getState().projectLoads !== loads) return;
     useStore.getState().update((p) => {
@@ -194,6 +262,8 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
       }
     });
     useStore.getState().setCompile({ status: 'done', progress: null, building: [], forPlay: false });
+    traceEvent('built', { title: compiled.title, sprites: compiled.sprites.map((x) => x.name), assets: compiled.assets.length, warnings: compiled.warnings ?? [], revised: compiled.revised ?? [], wrote });
+    if (made && wrote) for (const fn of builtListeners) fn({ words: made.words, aim: made.aim, before: made.before ?? project, beforePicture: made.picture, ...(traceId ? { trace: traceId } : {}) });
     const revised = compiled.revised ?? [];
     if (revised.length) {
       const n = revised.length;
@@ -208,6 +278,7 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
     else if (useStore.getState().run.state !== 'running') previewProject(useStore.getState().project, true);
     playWhenBuilt = false;
   };
+  const stages = new Set<string>();
   try {
     done(
       await compileProject(project, {
@@ -216,18 +287,30 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
         fixProblems,
         fresh: opts.fresh,
         picks,
-        onProgress: instant ? undefined : (progress) => useStore.getState().setCompile({ progress }),
+        answers,
+        aim: made?.aimAt,
+        onProgress: instant
+          ? undefined
+          : (progress) => {
+              // Each stage goes in the trace when it first starts (writing and drawing take turns reporting).
+              if (!stages.has(progress.stage)) {
+                stages.add(progress.stage);
+                traceEvent('stage', progress.message ? `${progress.stage}: ${progress.message}` : progress.stage);
+              }
+              useStore.getState().setCompile({ progress });
+            },
       }),
     );
   } catch (err) {
     const s = useStore.getState();
+    endTrace(controller?.signal.aborted ? 'cancelled' : 'error', controller?.signal.aborted ? 'Stopped' : err instanceof Error ? `${err.message}${err instanceof AiError && err.code ? ` [${err.code}]` : ''}` : String(err));
     if (controller?.signal.aborted) {
       s.setCompile({ status: 'idle', progress: null, building: [], forPlay: false });
     } else if (err instanceof AiError && err.code === NO_ACCOUNT) {
       // Words wait for an account (their blocks say so); the flag still plays everything else.
       s.setNeedsAccount(true);
       if (opts.quiet && !playWhenBuilt) s.setCompile({ status: 'idle', progress: null, building: [], forPlay: false });
-      else done(await compileProject(project, { settings: s.settings, offline: true }));
+      else done(await compileProject(project, { settings: s.settings, offline: true }), false);
     } else if (opts.quiet && !playWhenBuilt) {
       // Building after typing never interrupts: problems show when the flag builds again.
       console.warn('Building in the background stopped:', err);
@@ -238,14 +321,17 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
       s.setCompile({ status: 'error', progress: null, error: message, building: [], forPlay: false, failed: building });
     }
   } finally {
+    endTrace('done');
     controller = null;
     quietBuild = false;
-    // The questions go with the build.
+    // The questions go with the build, and so do the words it was building.
     if (useStore.getState().ask) useStore.getState().setAsk(null);
+    if (useStore.getState().wish) useStore.getState().setWish(null);
   }
   if (playAgain) startGame();
   // Words typed while this build ran build quietly too (after a successful build only, so a failing one doesn't repeat).
-  else if (useStore.getState().compile.status === 'done' && useStore.getState().projectLoads === loads) scheduleQuietBuild();
+  // Only if there are some now: a drawing deleted after the build waits for the flag, as it always does.
+  else if (useStore.getState().compile.status === 'done' && useStore.getState().projectLoads === loads && compileNeedsRequest(useStore.getState().project)) scheduleQuietBuild();
 }
 
 let quietTimer: number | null = null;
@@ -504,13 +590,20 @@ export function hasGameLine(project: Project): boolean {
  * on the stage (so it stays, can be edited and can be taken away), and the game builds again with
  * it: the compiler sees the whole game it wrote and changes what the wish needs.
  */
-export function addWish(words: string): void {
-  const text = words.trim().replace(/\s+/g, ' ');
-  if (!text) return;
+export function addWish(words: string, aim: string | null = useStore.getState().aim): void {
+  const said = words.trim().replace(/\s+/g, ' ');
+  if (!said) return;
+  flushBlocks();
   const store = useStore.getState();
+  // Aimed at a character, the rule says so first: "Fox: run faster each wave" (or "The world: make it night").
+  const world = Boolean(aim && gameMap(store.project).some((c) => c.world && c.name === aim));
+  const text = aim ? `${world ? 'The world' : aim}: ${said}` : said;
+  // The stage as it is now pictures the game before the change (its first version, if it has none yet).
+  const picture = store.versions.length ? undefined : (player?.snapshot() ?? undefined);
+  lastWish = { rule: text, words: said, ...(aim ? { aim, aimAt: world ? WORLD_AIM : aim } : {}), before: store.project, picture };
+  store.setWish({ words: said, aim });
   const stageId = store.project.stage.id;
   const rule = block('ga_rule', { RULE: text });
-  flushBlocks();
   if (live?.targetId() === stageId) live.append(rule);
   else store.update((p) => void (p.stage.blocks = withBlockBelow(p.stage.blocks, rule)));
   startGame();

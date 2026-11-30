@@ -13,12 +13,15 @@ import { streamedTitle, watchArray, watchReply } from './stream';
 import { trialRun } from './trial';
 import { writeGameSplit } from './split';
 import { writeGameFanout } from './fanout';
-import { ASKING_GUIDE } from './ask';
+import { answersGuide, ASKING_GUIDE } from './ask';
+import { creativeSeed, sparksGuide } from './sparks';
 import { leanHeaderSchema, parseSections, SECTIONS_GUIDE, sectionsStart, watchSections } from './lean';
+import { LEAN_GUIDE_3D, LEAN_SCHEMA_3D } from './lean';
 import { CAST_SCHEMA, CAST_WRITER_GUIDE, CAST_WRITER_GUIDE_SLIM, castWriterPart, fromLean, headerAssets, LEAN_GUIDE, LEAN_GUIDE_SPRITES_FIRST, leanSchema, watchLean, type LeanHeader, type LeanReply } from './lean';
 import { artBrief, styleWords } from '../project/styles';
+import { cleanNotes, mapAfterBuild } from '../project/gameMap';
 import { hashString, uid } from '../project/ids';
-import type { CompiledAsset, CompiledCode, CompiledGame, CompiledPiece, CompiledQuestion, CompiledSprite, Project } from '../project/types';
+import type { CompiledAsset, CompiledCode, CompiledGame, CompiledPiece, CompiledQuestion, CompiledSprite, MapNote, Project } from '../project/types';
 
 export type CompileStage = 'preparing' | 'thinking' | 'writing' | 'checking' | 'repairing' | 'assets' | 'done';
 
@@ -37,6 +40,17 @@ export interface BuildPreview {
   howToPlay?: string;
   /** In the order they started; each the latest version of that drawing. */
   drawings: Sketch[];
+  /** A new game's cast as it is written: each character's name, what it is, and where it starts. */
+  cast?: PreviewCharacter[];
+  /** The map's notes as they are written (a new game's, or a quick change's for what it changes). */
+  notes?: MapNote[];
+}
+
+export interface PreviewCharacter {
+  name: string;
+  description: string;
+  x: number;
+  y: number;
 }
 
 export interface CompileOptions {
@@ -47,10 +61,14 @@ export interface CompileOptions {
   onOutline?(o: { title?: string; howToPlay?: string }): void;
   /** Drawings as they are drawn (compileProject passes them on in its progress, as `preview`). */
   onSketch?(sketch: Sketch): void;
+  /** A new game's cast, and the map's notes, as they are written (compileProject passes them on in `preview`). */
+  onCast?(c: { cast?: PreviewCharacter; note?: MapNote }): void;
   /** "Fix": problems from the last run. The pieces of the sprites they mention are written again. */
   fixProblems?: string[];
   /** Start over: write every piece again, and remake compiled characters and art. */
   fresh?: boolean;
+  /** The change was aimed at this character (by its name): its code is where the change goes. */
+  aim?: string;
   /**
    * Compile without a compile request: exact blocks as usual, and words that aren't compiled
    * yet do nothing for now (with a warning). For playing when there's no account.
@@ -61,6 +79,8 @@ export interface CompileOptions {
    * the code leaves the look to them.
    */
   picks?: Promise<string>;
+  /** The author's written answers to questions asked before the game was written (code and art follow them). */
+  answers?: string;
 }
 
 /**
@@ -91,6 +111,12 @@ function withPreview(options: CompileOptions): CompileOptions {
       if (o.title) preview.title = o.title;
       if (o.howToPlay) preview.howToPlay = o.howToPlay;
       options.onOutline?.(o);
+      soon();
+    },
+    onCast: (c) => {
+      if (c.cast) preview.cast = [...(preview.cast ?? []).filter((x) => x.name !== c.cast!.name), c.cast];
+      if (c.note) preview.notes = [...(preview.notes ?? []).filter((x) => x.name !== c.note!.name), c.note];
+      options.onCast?.(c);
       soon();
     },
     onSketch: (sketch) => {
@@ -283,6 +309,17 @@ function applyEdits(reply: PiecesReply, edits: CodeEdit[], project: Project, rev
   return missed;
 }
 
+const clean = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim();
+
+/** The author picked a character before typing the change: the change goes in its code. */
+export function aimLine(name: string): string {
+  if (name === WORLD_AIM) return 'The author picked the world (the stage) before typing this change: make the change in the game piece, and change characters only where the change needs it to work.';
+  return `The author picked "${name}" before typing this change: make the change in its class, and change other code only where the change needs it to work.`;
+}
+
+/** What `aim` says when the change was aimed at the world (the stage) itself. */
+export const WORLD_AIM = '\u0000world';
+
 /**
  * One compile request for the new pieces (and a second one only for pieces that didn't check
  * out). The request shows the whole program and every piece already written: any of those can
@@ -306,17 +343,18 @@ async function writePieces(
 ): Promise<Written> {
   // Writing the game piece (the whole game from the game: line) brings the directing notes with it.
   const freedom = tasks.find((t) => t.request.kind === 'game')?.request.freedom;
-  const system = piecesSystemPrompt('2d', { freedom });
+  const mode3d = project.mode === '3d';
+  const system = piecesSystemPrompt(project.mode, { freedom });
   const size = harness().sizeReminder && freedom ? freedomSize(freedom) + (harness().fullSize ? FULL_SIZE : '') : '';
   // A quick change (no new game, and code already written to change): it comes back as edits.
   const editing = harness().edits && !freedom && (revisable.length > 0 || Boolean(project.compiled?.sprites.length));
   // Only a new game, or a quick change (streamEdits), lists its art first to start it early.
   if (onAssets && !freedom && !editing) onAssets = undefined;
-  const base = piecesUserPrompt({ project, plans, tasks, revisable, written, problems: opts.fixProblems, briefBefore, editing }) + (size ? `\n\n## Before you write\nBuild the whole game the dial asks for, however quickly you work. ${size}` : '') + (editing ? `\n\n${EDITS_GUIDE}` : '');
+  const base = piecesUserPrompt({ project, plans, tasks, revisable, written, problems: opts.fixProblems, briefBefore, editing }) + (size ? `\n\n## Before you write\nBuild the whole game the dial asks for, however quickly you work. ${size}` : '') + (editing ? `\n\n${EDITS_GUIDE}` : '') + (editing && opts.aim ? `\n\n${aimLine(opts.aim)}` : '');
   // A new game in the lean reply (lean.ts): its cast first, compactly, and the art starts from each entry.
-  let lean = Boolean(onAssets && freedom && harness().lean);
+  let lean = Boolean(onAssets && freedom && (harness().lean || mode3d));
   // ...and its characters' classes written by a second request at the same time, from its header.
-  const castWriter = lean && harness().castWriter;
+  const castWriter = lean && !mode3d && harness().castWriter;
   let castCall: Promise<Array<{ name: string; code: string }>> | null = null;
   const startCast = (h: LeanHeader) => {
     if (castCall) return;
@@ -353,12 +391,15 @@ async function writePieces(
     castCall.catch(() => undefined);
   };
   // The code as plain text after a JSON header (lean.ts: fewer tokens than code in JSON strings), in text mode only.
-  const sections = lean && !castWriter && harness().codeSections && harness().plainOutput && isRoutedModel(settings.model);
-  const sectionsUser = base + (opts.picks ? `\n\n${ASKING_GUIDE}` : '') + `\n\n${SECTIONS_GUIDE}`;
+  const sections = lean && !mode3d && !castWriter && harness().codeSections && harness().plainOutput && isRoutedModel(settings.model);
+  // A new game gets a creative seed (random sparks), so the same idea never comes out the same twice.
+  const sparks = freedom && harness().sparks ? `\n\n${sparksGuide(creativeSeed())}` : '';
+  const told = (opts.answers ? `\n\n${answersGuide(opts.answers)}` : opts.picks ? `\n\n${ASKING_GUIDE}` : '') + sparks;
+  const sectionsUser = base + told + `\n\n${SECTIONS_GUIDE}`;
   /** The art asked for so far and the title, for a class read from its section (art its code uses that the cast left out). */
   const askedSoFar: AssetRequest[] = [];
   let titleSoFar = '';
-  const user = base + (lean && opts.picks ? `\n\n${ASKING_GUIDE}` : '') + (lean ? `\n\n${harness().spritesFirst && !castWriter ? LEAN_GUIDE_SPRITES_FIRST : LEAN_GUIDE}${castWriter ? `\n\n${harness().slimContract ? CAST_WRITER_GUIDE_SLIM : CAST_WRITER_GUIDE}` : ''}` : onAssets && editing ? '\n\nWrite "assets" first: only the new costumes, backdrops and sounds this change needs (often none), before the edits. Their art is made while you write the code, so use exactly those names in it.' : onAssets ? '\n\nWrite "assets" first: every costume, backdrop and sound the game uses, before any code. The art is made from that list while you write the code, so use exactly those names in the code.' : '');
+  const user = base + (lean ? told : '') + (lean && mode3d ? `\n\n${LEAN_GUIDE_3D}` : lean ? `\n\n${harness().spritesFirst && !castWriter ? LEAN_GUIDE_SPRITES_FIRST : LEAN_GUIDE}${castWriter ? `\n\n${harness().slimContract ? CAST_WRITER_GUIDE_SLIM : CAST_WRITER_GUIDE}` : ''}` : onAssets && editing ? '\n\nWrite "assets" first: only the new costumes, backdrops and sounds this change needs (often none), before the edits. Their art is made while you write the code, so use exactly those names in it.' : onAssets ? '\n\nWrite "assets" first: every costume, backdrop and sound the game uses, before any code. The art is made from that list while you write the code, so use exactly those names in the code.' : '');
   let watch = sections
     ? (() => {
         const header = watchLean((list, title) => {
@@ -384,6 +425,17 @@ async function writePieces(
         },
       })
     : null;
+  // The cast and the map's notes, for the map to show as they are written.
+  const mapWatch = opts.onCast && (lean || editing)
+    ? watchReply({
+        onItem: (key, item) => {
+          const x = item as Record<string, unknown> | null;
+          if (!x) return;
+          if (key === 'cast' && clean(x.name)) opts.onCast!({ cast: { name: clean(x.name), description: clean(x.description), x: Number(x.x) || 0, y: Number(x.y) || 0 } });
+          if (key === 'map') for (const note of cleanNotes([x])) opts.onCast!({ note });
+        },
+      })
+    : null;
   let latest = '';
   const ask = (prompt: string) =>
     chatJson<PiecesReply>(transport, {
@@ -396,14 +448,15 @@ async function writePieces(
             fallback: { schema: leanSchema(harness().balance, false, harness().spritesFirst) as unknown as Record<string, unknown>, user: prompt },
           }
         : {}),
-      schema: (sections && lean ? leanHeaderSchema(leanSchema(harness().balance, false, harness().spritesFirst)) : lean ? leanSchema(harness().balance, castWriter, harness().spritesFirst, harness().slimContract) : editing ? (watch ? EDITS_STREAM_SCHEMA : EDITS_SCHEMA) : watch ? STREAM_SCHEMA : PIECES_SCHEMA) as unknown as Record<string, unknown>,
+      schema: (lean && mode3d ? LEAN_SCHEMA_3D : sections && lean ? leanHeaderSchema(leanSchema(harness().balance, false, harness().spritesFirst)) : lean ? leanSchema(harness().balance, castWriter, harness().spritesFirst, harness().slimContract) : editing ? (watch ? EDITS_STREAM_SCHEMA : EDITS_SCHEMA) : watch ? STREAM_SCHEMA : PIECES_SCHEMA) as unknown as Record<string, unknown>,
       // A quick change is short: the fast lane (three times the price) saves it little.
       provider: editing ? (harness().editProvider ?? harness().providerOrder) : undefined,
-      onText: watch || heading
+      onText: watch || heading || mapWatch
         ? (text) => {
             latest = text;
             watch?.(text);
             heading?.(text);
+            mapWatch?.(sections ? text.slice(0, Math.max(0, sectionsStart(text))) || text : text);
           }
         : undefined,
       schemaName: 'amble_pieces',
@@ -453,7 +506,7 @@ async function writePieces(
     ? await writeGameSplit({
         game: gameTask,
         system,
-        castSystem: piecesSystemPrompt('2d'),
+        castSystem: piecesSystemPrompt(project.mode),
         user: base,
         transport,
         settings,
@@ -641,8 +694,8 @@ async function runJobs(jobs: AssetJob[], project: Project, style: string, transp
   report();
   // The art style blocks, wherever they are (the same ones that decide when the art is made again), as one brief for every picture.
   // A new game's art waits for the player's picks (a few seconds at most), and follows them.
-  const picks = opts.picks ? await opts.picks : '';
-  const ctx: AssetContext = { transport, settings, gameTitle: project.title, style: artBrief(styleWords(style)), signal: opts.signal, onSketch: opts.onSketch, picks, late };
+  const picks = opts.answers ?? (opts.picks ? await opts.picks : '');
+  const ctx: AssetContext = { transport, settings, gameTitle: project.title, style: artBrief(styleWords(style)), signal: opts.signal, onSketch: opts.onSketch, picks, late, mode: project.mode };
 
   // A whole game asks for a dozen pictures and sounds: several at a time, in the order they can start.
   let free = Math.max(1, harness().concurrency);
@@ -893,7 +946,7 @@ async function fixCode(
   opts.onProgress?.({ stage: 'repairing', message: review ? 'Checking the game' : `Fixing ${problems.length} problem${problems.length > 1 ? 's' : ''}` });
   const fixed = await chatJson<PiecesReply>(transport, {
     model: settings.model,
-    system: piecesSystemPrompt('2d', { freedom }),
+    system: piecesSystemPrompt(project.mode, { freedom }),
     user,
     schema: PIECES_SCHEMA as unknown as Record<string, unknown>,
     schemaName: 'amble_pieces',
@@ -1014,10 +1067,13 @@ export async function compileProject(project: Project, options: CompileOptions):
   const newGame = tasks.some((t) => t.request.kind === 'game' && code.has(t.request.key)) && Boolean(reply);
   const hasGame = inUse.some((r) => r.kind === 'game');
   const recast = new Set(newGame ? (reply?.sprites ?? []).map((sp) => String(sp.name ?? '').trim()) : []);
+  const removed = new Set((reply?.remove ?? []).map((n) => String(n ?? '').trim().toLowerCase()).filter(Boolean));
   if (!fresh) {
     for (const s of previous?.sprites ?? []) {
       if (userNames.has(s.name)) continue;
       if (newGame && !recast.has(s.name)) continue;
+      // Taken out of the game by this change.
+      if (removed.has(s.name.toLowerCase())) continue;
       const src = previous!.code.find((c) => c.targetId === s.id)?.source;
       sprites.push(s);
       if (src) spriteSource.set(s.id, src);
@@ -1041,6 +1097,7 @@ export async function compileProject(project: Project, options: CompileOptions):
       direction: Number(s.direction) || 0,
       visible: s.visible !== false,
       rotationStyle: 'all around',
+      ...(project.mode === '3d' ? { z: Number((s as { z?: number }).z) || 0, height: Number((s as { height?: number }).height) || 1.2 } : {}),
     };
     if (existing >= 0) sprites[existing] = sprite;
     else sprites.push(sprite);
@@ -1160,7 +1217,7 @@ export async function compileProject(project: Project, options: CompileOptions):
   const game: CompiledGame = {
     createdAt: Date.now(),
     model: transport ? (transport.via === 'chatgpt' ? CHATGPT_MODEL_NAME : settings.model) : (previous?.model ?? ''),
-    mode: '2d',
+    mode: project.mode === '3d' ? '3d' : '2d',
     inputHash: inputHash(project),
     summary: '',
     // A game made from the game: line says how it's played and what it's called (kept while that game stays).
@@ -1179,6 +1236,8 @@ export async function compileProject(project: Project, options: CompileOptions):
     questions,
     issues: plans.flatMap((p) => p.issues.map((i) => ({ targetId: p.targetId, ...i }))),
     ...(opts.offline && remake.length ? { remake } : {}),
+    // The map's notes and the next ideas: a new game's replace the old; a quick change's add to them.
+    ...mapAfterBuild(previous, reply, [...project.sprites.map((s) => s.name), ...sprites.map((s) => s.name)], newGame || Boolean(fresh)),
   };
 
   // The harness's trial run: the game plays for a few seconds, hidden, and what goes wrong is fixed now.

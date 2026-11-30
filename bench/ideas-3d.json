@@ -1,0 +1,23 @@
+[
+  {
+    "id": "hen-kart",
+    "source": "3D: racing",
+    "idea": "hens race karts around a farm and throw eggs at each other",
+    "dial": 3,
+    "mode": "3d"
+  },
+  {
+    "id": "crystal-cave",
+    "source": "3D: exploring",
+    "idea": "a little robot explores a glowing crystal cave collecting gems while bats swoop at it",
+    "dial": 3,
+    "mode": "3d"
+  },
+  {
+    "id": "snowball-fort",
+    "source": "3D: arena",
+    "idea": "defend your snow fort from waves of sneaky snowmen with snowballs",
+    "dial": 3,
+    "mode": "3d"
+  }
+]

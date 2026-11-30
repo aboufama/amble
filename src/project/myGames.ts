@@ -31,6 +31,10 @@ let store: UseStore | undefined;
 export function useGameStore(s: UseStore | undefined): void {
   store = s;
 }
+/** The store games are kept in (versions.ts keeps each game's versions beside them). */
+export function gameStore(): UseStore | undefined {
+  return store;
+}
 export { createStore };
 
 export async function listGames(): Promise<GameInfo[]> {

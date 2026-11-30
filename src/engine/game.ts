@@ -59,6 +59,8 @@ export class Game {
   readonly camera: CameraRig;
   readonly ui: Ui;
   readonly effects: Effects;
+  /** Things that go away as they touch something pop by default (Sprite.quietExit, or this false, turns it off). */
+  defaultJuice = true;
   /** Shared variables for game-wide state (score, lives, level...). */
   vars: Record<string, any> = {};
   /** What the player typed at the last ask. */
@@ -764,6 +766,50 @@ export class Game {
     const hi = Math.max(Number(min), Number(max));
     if (Number.isInteger(lo) && Number.isInteger(hi)) return lo + Math.floor(Math.random() * (hi - lo + 1));
     return lo + Math.random() * (hi - lo);
+  }
+
+  /** This play's seed: every play starts from a new one, so procedural worlds are different each time. */
+  readonly seed = Math.floor(Math.random() * 2 ** 31);
+
+  /** A random item of a list (undefined for an empty one). */
+  pick<T>(list: readonly T[]): T | undefined {
+    return list.length ? list[Math.floor(Math.random() * list.length)] : undefined;
+  }
+
+  /** True with probability p (0 to 1). */
+  chance(p: number): boolean {
+    return Math.random() < Number(p);
+  }
+
+  /** A shuffled copy of a list. */
+  shuffle<T>(list: readonly T[]): T[] {
+    const out = [...list];
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  }
+
+  /**
+   * Smooth noise from 0 to 1 at (x, y): near points give near values, so it draws hills, caves,
+   * wandering paths and patterns (try x / 120 for gentle hills). The same in one play; new each play.
+   */
+  noise(x: number, y = 0): number {
+    const hash = (i: number, j: number) => {
+      let h = (i * 374761393 + j * 668265263 + this.seed * 1442695041) | 0;
+      h = Math.imul(h ^ (h >>> 13), 1274126177);
+      return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+    };
+    const fx = Math.floor(x);
+    const fy = Math.floor(y);
+    const tx = x - fx;
+    const ty = y - fy;
+    const sx = tx * tx * (3 - 2 * tx);
+    const sy = ty * ty * (3 - 2 * ty);
+    const a = hash(fx, fy) + (hash(fx + 1, fy) - hash(fx, fy)) * sx;
+    const b = hash(fx, fy + 1) + (hash(fx + 1, fy + 1) - hash(fx, fy + 1)) * sx;
+    return a + (b - a) * sy;
   }
 
   /** Coroutine helper: `const name = yield* this.game.ask("What's your name?")`. */

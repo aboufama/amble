@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import type { Dial } from '../blocks/spec';
 import { DIAL_STOPS } from '../project/controls';
 
@@ -6,79 +6,137 @@ interface GameDialProps {
   value: Dial;
   onChange(dial: Dial): void;
   /**
-   * 'bar' (the top bar): compact, with the stop's name beside it and each stop explained in a card
-   * as you point at it. 'page' (the home screen): roomy, with every stop's name under it.
+   * 'bar' (a top bar): a short track, the stop explained in a card under it. 'page' (the home
+   * screen): a longer track, the card over it. Both show the stop's name beside the track.
    */
   look?: 'bar' | 'page';
-  /** The stop being pointed at (or reached with the keyboard), to explain it elsewhere; null when none is. */
+  /** The stop being pointed at, dragged to or reached with the keyboard, to explain it elsewhere; null when none is. */
   onPreview?(dial: Dial | null): void;
   /** One more line for the card that explains a stop, if there is something to add. */
   note?(stop: Dial): string | undefined;
 }
 
+/** The last stop's number (the stops are 0 to LAST). */
+const LAST = DIAL_STOPS.length - 1;
+/** The thumb's width in px: its centre travels from one end of the rail to the other (see .dial-thumb). */
+const THUMB = 16;
+
+const clamp = (n: number) => Math.min(LAST, Math.max(0, n));
+
 /**
  * The dial: how much of the game Amble makes from the game: line, in five stops from "My blocks"
- * (nothing) to "Grand". One radio group: Tab reaches the stop it stands on, the arrow keys (and
- * Home and End) move it.
+ * (nothing) to "Grand". A slider: drag the thumb, or press anywhere on the track and drag, and it
+ * snaps to the nearest stop when let go. The arrow keys (and Home and End) move it a stop at a time.
+ * While a finger or the mouse moves it, the thumb follows by a transform only (no layout).
  */
 export function GameDial({ value, onChange, look = 'bar', onPreview, note }: GameDialProps) {
+  const track = useRef<HTMLDivElement>(null);
+  /** The pointer that holds the thumb, while one does. */
+  const holder = useRef<number | null>(null);
+  const [dragging, setDragging] = useState(false);
+  /** The stop the dragged thumb would land on (null when it isn't being dragged). */
+  const [landing, setLanding] = useState<Dial | null>(null);
+  /** The stop under the mouse, while it is over the track. */
   const [hover, setHover] = useState<Dial | null>(null);
-  const [focus, setFocus] = useState<Dial | null>(null);
-  const stops = useRef<Array<HTMLButtonElement | null>>([]);
-  const shown = hover ?? focus;
+  /** Is the dial focused from the keyboard? (Its stop is explained then, as one pointed at.) */
+  const [keyboard, setKeyboard] = useState(false);
+  const shown = landing ?? hover ?? (keyboard ? value : null);
 
-  const point = (next: { hover?: Dial | null; focus?: Dial | null }) => {
-    const h = next.hover !== undefined ? next.hover : hover;
-    const f = next.focus !== undefined ? next.focus : focus;
-    if (next.hover !== undefined) setHover(next.hover);
-    if (next.focus !== undefined) setFocus(next.focus);
-    onPreview?.(h ?? f);
+  useEffect(() => onPreview?.(shown), [shown, onPreview]);
+
+  /** Where the pointer is along the rail, in stops (0 to LAST, fractional). */
+  const along = (e: PointerEvent) => {
+    const r = track.current!.getBoundingClientRect();
+    return clamp(((e.clientX - r.left - THUMB / 2) / Math.max(1, r.width - THUMB)) * LAST);
+  };
+  /** Puts the thumb (and the fill) there, at once: a custom property that only transforms read. */
+  const place = (at: number) => track.current?.style.setProperty('--dial-pos', String(at));
+
+  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || holder.current !== null) return;
+    // No text selection, no scrolling on touch (touch-action is none too); the dial takes the focus.
+    e.preventDefault();
+    e.currentTarget.focus({ preventScroll: true });
+    e.currentTarget.setPointerCapture(e.pointerId);
+    holder.current = e.pointerId;
+    const at = along(e);
+    place(at);
+    setDragging(true);
+    setLanding(Math.round(at) as Dial);
+    setKeyboard(false);
   };
 
-  const onKeyDown = (e: KeyboardEvent) => {
-    const to = ({ ArrowRight: value + 1, ArrowUp: value + 1, ArrowLeft: value - 1, ArrowDown: value - 1, Home: 0, End: DIAL_STOPS.length - 1 } as Record<string, number>)[e.key];
+  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    const at = along(e);
+    if (holder.current === e.pointerId) {
+      place(at);
+      setLanding(Math.round(at) as Dial);
+    } else if (holder.current === null && e.pointerType === 'mouse') setHover(Math.round(at) as Dial);
+  };
+
+  /** Lets go: on the nearest stop, or back where it was when the gesture was cancelled. */
+  const letGo = (e: PointerEvent<HTMLDivElement>, keep: boolean) => {
+    if (holder.current !== e.pointerId) return;
+    holder.current = null;
+    const next = keep ? (Math.round(along(e)) as Dial) : value;
+    // It snaps there with a short ease (the transition comes back with the drag's end).
+    place(next);
+    setDragging(false);
+    setLanding(null);
+    if (next !== value) onChange(next);
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const to = ({ ArrowRight: value + 1, ArrowUp: value + 1, ArrowLeft: value - 1, ArrowDown: value - 1, PageUp: value + 1, PageDown: value - 1, Home: 0, End: LAST } as Record<string, number>)[e.key];
     if (to === undefined || e.metaKey || e.ctrlKey || e.altKey) return;
     // The dial has the keys: not the game on the stage, and not the block editor.
     e.preventDefault();
     e.stopPropagation();
-    const next = Math.min(DIAL_STOPS.length - 1, Math.max(0, to)) as Dial;
+    const next = clamp(to) as Dial;
+    place(next);
+    setKeyboard(true);
     if (next !== value) onChange(next);
-    stops.current[next]?.focus();
   };
 
+  const stop = DIAL_STOPS[landing ?? value];
   return (
-    <div className={`dial dial-${look}`} role="radiogroup" aria-label="Dial: how much of the game Amble makes" onKeyDown={onKeyDown} onMouseLeave={() => point({ hover: null })}>
-      <div className="dial-track" style={{ '--dial': value } as CSSProperties}>
-        {DIAL_STOPS.map((s) => (
-          <button
-            key={s.dial}
-            ref={(el) => void (stops.current[s.dial] = el)}
-            type="button"
-            role="radio"
-            aria-checked={s.dial === value}
-            aria-label={s.label}
-            aria-description={s.hint}
-            // (In the bar the card explains the stops; on a page, whoever shows the dial does, or else the browser's tip.)
-            title={look === 'page' && !onPreview ? s.hint : undefined}
-            tabIndex={s.dial === value ? 0 : -1}
-            className={`dial-stop ${s.dial === value ? 'on' : s.dial < value ? 'past' : ''}`}
-            onClick={() => onChange(s.dial)}
-            onMouseEnter={() => point({ hover: s.dial })}
-            // Reached with the keyboard, a stop is explained like one pointed at (a click only sets it).
-            onFocus={(e) => point({ focus: e.currentTarget.matches(':focus-visible') ? s.dial : null })}
-            onBlur={() => point({ focus: null })}
-          >
-            <span className="dial-dot" />
-            {look === 'page' && <span className="dial-label">{s.label}</span>}
-          </button>
-        ))}
-      </div>
-      {look === 'bar' && (
-        <span className="dial-name" aria-hidden="true">
-          {DIAL_STOPS[value].label}
+    <div className={`dial dial-${look}`}>
+      <div
+        ref={track}
+        className={`dial-track ${dragging ? 'dragging' : ''}`}
+        role="slider"
+        tabIndex={0}
+        aria-label="Dial: how much of the game Amble makes"
+        aria-orientation="horizontal"
+        aria-valuemin={0}
+        aria-valuemax={LAST}
+        aria-valuenow={value}
+        aria-valuetext={DIAL_STOPS[value].label}
+        aria-description={DIAL_STOPS[value].hint}
+        style={{ '--dial-pos': value, '--dial-last': LAST } as CSSProperties}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={(e) => letGo(e, true)}
+        onPointerCancel={(e) => letGo(e, false)}
+        onLostPointerCapture={(e) => letGo(e, false)}
+        onPointerLeave={() => setHover(null)}
+        onKeyDown={onKeyDown}
+        // Reached with the keyboard, the dial's stop is explained like one pointed at (a click only sets it).
+        onFocus={(e) => setKeyboard(e.currentTarget.matches(':focus-visible'))}
+        onBlur={() => setKeyboard(false)}
+      >
+        <span className="dial-rail">
+          <span className="dial-fill" />
         </span>
-      )}
-      {look === 'bar' && shown !== null && (
+        {DIAL_STOPS.slice(1, -1).map((s) => (
+          <span key={s.dial} className="dial-notch" style={{ '--stop': s.dial } as CSSProperties} />
+        ))}
+        <span className="dial-thumb" />
+      </div>
+      <span className="dial-name" aria-hidden="true">
+        {stop.label}
+      </span>
+      {shown !== null && (
         <div className="dial-card" role="tooltip">
           <b>{DIAL_STOPS[shown].label}</b>
           <span>{DIAL_STOPS[shown].hint}</span>

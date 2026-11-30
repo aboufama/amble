@@ -4,6 +4,8 @@ import { buildNow, flushBlocks, getPlayer } from '../actions';
 import { compileNeedsRequest } from '../compiler/compile';
 import { copyText, listHub, playLink, savedAuthor, shareOf, shareToHub, titleCard } from '../hub/hub';
 import { Modal } from './Dialogs';
+import { Key } from './Keys';
+import { LineIcon } from './LineIcons';
 
 type Step = { kind: 'form' } | { kind: 'sharing'; what: string } | { kind: 'done'; id: string; updated: boolean } | { kind: 'error'; message: string };
 
@@ -66,28 +68,28 @@ export function ShareDialog() {
         <p className="share-lead">{step.updated ? 'Your game in the hub is up to date.' : 'Your game is in the hub. Anyone with this link can play it and make their own version:'}</p>
         <div className="share-link">
           <input className="prompt-input" readOnly value={link} onFocus={(e) => e.currentTarget.select()} aria-label="Link to your game" />
-          <button
-            className="prompt-button ok"
+          <Key
+            className="share-copy"
             onClick={async () => {
               setCopied(await copyText(link));
               window.setTimeout(() => setCopied(false), 1600);
             }}
           >
-            {copied ? 'Copied!' : 'Copy link'}
-          </button>
+            <LineIcon name="copy" /> {copied ? 'Copied!' : 'Copy link'}
+          </Key>
         </div>
-        <div className="prompt-buttons">
-          <button
+        <div className="dialog-actions">
+          <Key
             onClick={() => {
               close();
               useStore.getState().openHome(true);
             }}
           >
             See the hub
-          </button>
-          <button className="ok" onClick={close}>
+          </Key>
+          <Key kind="accent" className="ok" onClick={close}>
             Done
-          </button>
+          </Key>
         </div>
       </Modal>
     );
@@ -116,22 +118,22 @@ export function ShareDialog() {
       <p className="share-note">Everyone can see, play and remix games in the hub. Use a nickname, never your full name.</p>
       {hubHere === false && <p className="share-error">Sharing isn't switched on for this copy of Amble yet. You can still save your game to your computer (File menu) and send the file.</p>}
       {step.kind === 'error' && <p className="share-error">{step.message}</p>}
-      <div className="prompt-buttons">
+      <div className="dialog-actions">
         {busy ? (
           <span className="share-busy">{step.what}</span>
         ) : before ? (
           <>
-            <button onClick={() => void share(true)}>Share as a new game</button>
-            <button className="ok" onClick={() => void share(false)} disabled={hubHere === false}>
+            <Key onClick={() => void share(true)}>Share as a new game</Key>
+            <Key kind="accent" className="ok" onClick={() => void share(false)} disabled={hubHere === false}>
               Update my shared game
-            </button>
+            </Key>
           </>
         ) : (
           <>
-            <button onClick={close}>Cancel</button>
-            <button className="ok" onClick={() => void share(true)} disabled={hubHere === false}>
+            <Key onClick={close}>Cancel</Key>
+            <Key kind="accent" className="ok" onClick={() => void share(true)} disabled={hubHere === false}>
               Share
-            </button>
+            </Key>
           </>
         )}
       </div>

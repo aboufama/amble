@@ -5,6 +5,7 @@
  * (src/compiler/chatgpt.ts). Any OpenAI-compatible endpoint can be used via the base URL setting.
  */
 import { fetchCodexStatus } from './chatgpt';
+import { traceEvent, traceReply, traceRequest } from '../project/traces';
 import type { CodexRunEvent } from './codexTypes';
 import { devServerConfig } from './devServer';
 import { DEFAULT_IMAGE_MODEL, DEFAULT_MODE, modeSettings } from './models';
@@ -324,11 +325,13 @@ export async function chatJson<T>(t: Transport, req: ChatJsonRequest): Promise<T
     } catch (err) {
       // A reply written without a schema to hold it that can't be read: once more, held to the schema.
       if (opts.format === 'text' && err instanceof AiError && err.status === undefined && /valid JSON|couldn't be read/i.test(err.message) && !req.signal?.aborted) {
+        traceEvent('retry', { schema: req.schemaName, why: 'unreadable reply: again with the schema', error: err.message });
         opts.format = 'json_schema';
         continue;
       }
       // Busy (a burst of requests, a provider's per-minute cap, too many requests running at once): wait our turn and try again.
       if (isBusy(err) && waits < RATE_LIMIT_WAITS.length && !req.signal?.aborted) {
+        traceEvent('retry', { schema: req.schemaName, why: 'busy: waiting', error: (err as Error).message });
         setWaiting(1);
         try {
           await sleep(RATE_LIMIT_WAITS[waits++] * (0.75 + Math.random() * 0.5), req.signal);
@@ -339,6 +342,7 @@ export async function chatJson<T>(t: Transport, req: ChatJsonRequest): Promise<T
         continue;
       }
       if (isDropped(err) && drops < 2 && !req.signal?.aborted) {
+        traceEvent('retry', { schema: req.schemaName, why: 'connection dropped', error: (err as Error).message });
         drops++;
         await sleep(800 * drops, req.signal);
         attempt--;
@@ -346,6 +350,7 @@ export async function chatJson<T>(t: Transport, req: ChatJsonRequest): Promise<T
       }
       if (isBusy(err)) throw new AiError('So many people are making games right now that yours couldn\'t start. Wait a minute, then press the flag again.', (err as AiError).status, 'amble_busy');
       if (!(err instanceof AiError) || err.status !== 400) throw err;
+      traceEvent('retry', { schema: req.schemaName, why: 'rejected parameter: trying without it', error: err.message });
       const m = err.message.toLowerCase();
       if (opts.tier && m.includes('service_tier')) opts.tier = false;
       else if (opts.stream && opts.usage && (m.includes('stream_options') || m.includes('include_usage'))) opts.usage = false;
@@ -397,6 +402,21 @@ async function chatOnce(t: Transport, req: ChatJsonRequest, opts: Options): Prom
   req.onProgress?.({ phase: 'waiting', chars: 0 });
   // Debug timeline (benchmarks): one entry per request when the page keeps a `__ambleTrace` array.
   const trace = traceStart(req);
+  // The build's own trace, kept with the game: the request exactly as sent.
+  const messages = body.messages as Array<{ content: string }>;
+  const rec = traceRequest({
+    kind: req.kind ?? 'code',
+    schema: req.schemaName,
+    model: req.model,
+    effort: req.reasoningEffort ?? 'default',
+    format: opts.format,
+    provider: body.provider ?? body.service_tier,
+    maxTokens: body.max_completion_tokens as number | undefined,
+    system: messages[0]?.content ?? '',
+    user: messages[1]?.content ?? '',
+  });
+  let firstAt: number | undefined;
+  const started = performance.now();
   const got: { usage: ChatUsage | null; rejected: boolean } = { usage: null, rejected: false };
   let text = '';
   try {
@@ -412,16 +432,28 @@ async function chatOnce(t: Transport, req: ChatJsonRequest, opts: Options): Prom
     }
     // The request is billed from here on: the spend counter hears about it however it ends.
     const firstChars = req.onProgress;
-    text = await readChat(res, t, { ...req, onProgress: (p) => (trace?.first === undefined && p.phase === 'writing' && trace ? (trace.first = performance.now() - trace.t0) : 0, firstChars?.(p)) }, opts, (u) => (got.usage = u));
+    text = await readChat(res, t, { ...req, onProgress: (p) => (firstAt === undefined && p.phase === 'writing' ? (firstAt = performance.now()) : 0, trace?.first === undefined && p.phase === 'writing' && trace ? (trace.first = performance.now() - trace.t0) : 0, firstChars?.(p)) }, opts, (u) => (got.usage = u));
     return text;
   } catch (err) {
     // OpenAI turned the request down (an error with a status): nothing was billed.
     if (err instanceof AiError && err.status !== undefined) got.rejected = true;
     if (trace) trace.error = (err as Error).message;
+    if (rec) rec.entry.error = `${(err as Error).name === 'AbortError' ? 'stopped' : (err as Error).message}${err instanceof AiError && err.status !== undefined ? ` (${err.status})` : ''}`;
     throw err;
   } finally {
     if (!got.rejected) recordUsage(req.model, req.kind ?? 'code', got.usage ? chatTokens(got.usage) : null, got.usage?.cost);
     traceEnd(trace, got.usage, text);
+    const tk = got.usage ? chatTokens(got.usage) : null;
+    traceReply(
+      rec,
+      {
+        ms: Math.round(performance.now() - started),
+        ...(firstAt !== undefined ? { first: Math.round(firstAt - started) } : {}),
+        chars: text.length,
+        ...(tk ? { input: tk.input, output: tk.output, reasoning: tk.reasoning, usd: typeof got.usage?.cost === 'number' ? got.usage.cost : null } : {}),
+      },
+      text,
+    );
   }
 }
 

@@ -1,0 +1,323 @@
+/*
+ * Amble design tokens: a quiet, professional tool around a loud game, on clean warm paper.
+ *
+ * Warm paper neutrals (tan and brown), paper-white surfaces with 1px hairlines, small radii, Inter at 13px, one blue for
+ * selection and focus, and near-black for the primary action. No fake depth: elevation is a hairline
+ * and a soft shadow. Motion is short and never overshoots. The game's drawings bring the colour.
+ *
+ * Tokens are named by job. Light is the default; dark follows the OS unless data-theme pins one;
+ * data-motion="reduce" forces reduced motion on top of the OS preference.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* ---------- Surfaces ---------- */
+  --surface-app: #f5f0e6;
+  --surface-mat: #ede5d6; /* the map's canvas */
+  --surface-mat-dot: #d6cab4;
+  --surface-raised: #fcfaf5;
+  --surface-sunken: #f0e9dc;
+  --surface-hover: #f1eadd;
+  --surface-device: #221d18; /* the stage's frame */
+  --surface-device-2: #2e2822;
+  --surface-scrim: rgb(34 29 24 / 0.38);
+
+  /* ---------- Ink ---------- */
+  --ink-1: #2a241e;
+  --ink-2: #5a5047;
+  --ink-3: #73685c;
+  --ink-disabled: #aa9f90;
+  --ink-inverse: #fcfaf5;
+  --ink-on-device: #f6f0e6;
+  --ink-on-device-2: #b5aa9b;
+
+  /* ---------- The primary action (near-black) and soft fills ---------- */
+  --accent: #2a241e;
+  --accent-hover: #443a31;
+  --accent-edge: transparent;
+  --accent-soft: #f0e9dc;
+  --accent-soft-edge: #e2d8c6;
+  --ink-on-accent: #fcfaf5;
+
+  /* ---------- Hairlines (no thick edges: elevation is a line and a shadow) ---------- */
+  --edge: transparent;
+  --edge-on-raised: transparent;
+  --edge-selected: transparent;
+  --edge-device: transparent;
+  --rim: rgb(74 56 32 / 0.12);
+  --rim-strong: rgb(74 56 32 / 0.2);
+  --image-outline: rgb(74 56 32 / 0.1);
+
+  /* ---------- State ---------- */
+  --select: #2f5a9e;
+  --select-soft: #e9eef6;
+  --focus: #2f5a9e;
+  --focus-on-device: #8fb0ea;
+  --good: #2e7a3c;
+  --good-soft: #e8f2e3;
+  --bad: #b0352f;
+  --bad-soft: #f8e6e1;
+  --working: #2f5a9e;
+
+  /* ---------- The map ---------- */
+  --line: #9a8b76;
+  --line-strong: #2f5a9e;
+  --disc-mix: 100%;
+  /* Pen lines: a hand-drawn edge for menus and panels (a 9-slice: the corners keep their curve), and an underline. */
+  --sketch-edge: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Cg fill='none' stroke='rgb%2870,52,30%29' stroke-linecap='round'%3E%3Cpath d='M10 1.7C17 1.3 24 2.1 30 1.6Q38.4 1.5 38.4 10C38.8 17 38.1 24 38.5 30Q38.6 38.5 30 38.3C23 38.8 16 38 10 38.4Q1.5 38.4 1.7 30C1.3 23 2 16 1.6 10Q1.7 1.8 10.4 1.7' stroke-width='1.25'/%3E%3Cpath d='M8.6 2.3C16 1.9 25 2.6 31.4 2.1Q37.9 2.2 37.8 9.2C38.2 18 37.6 25 37.9 31Q37.8 37.9 29.4 37.8C22 38.2 15 37.5 9.6 37.9Q2.2 37.7 2.2 29.4C1.9 22 2.6 15 2.1 9.6Q2.4 2.6 11.6 2.2' stroke-width='.8' opacity='0.35'/%3E%3C/g%3E%3C/svg%3E");
+  --sketch-edge-alpha: 0.42;
+  --sketch-underline: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 6' preserveAspectRatio='none'%3E%3Cpath d='M1 3.6C10 2.2 18 4.4 28 3.1S47 2.4 59 3.5' fill='none' stroke='rgb%2842,36,30%29' stroke-width='2' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+  /* A faint paper grain over the surfaces (static, drawn once). */
+  --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .32 0 0 0 0 .24 0 0 0 0 .14 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+
+  /* ---------- Type ---------- */
+  --font-ui: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-code: ui-monospace, 'SF Mono', 'Cascadia Mono', 'Roboto Mono', Menlo, monospace;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-bold: 600;
+  --weight-heavy: 600;
+  --text-xs: 11px; --leading-xs: 14px;
+  --text-sm: 12px; --leading-sm: 16px;
+  --text-md: 13px; --leading-md: 18px;
+  --text-lg: 14px; --leading-lg: 20px;
+  --text-xl: 16px; --leading-xl: 22px;
+  --text-2xl: 20px; --leading-2xl: 26px;
+  --tracking-tight: -0.011em;
+
+  /* ---------- Space (4px grid) ---------- */
+  --space-0: 2px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* ---------- Radii ---------- */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+  --radius-pill: 999px;
+
+  /* ---------- Elevation (static: never animate a shadow) ---------- */
+  --edge-h: 0px;
+  --edge-h-piece: 0px;
+  --edge-h-pressed: 0px;
+  --shadow-rest: 0 1px 2px rgb(74 56 32 / 0.06);
+  --shadow-panel: 0 1px 2px rgb(74 56 32 / 0.05);
+  --shadow-float: 0 1px 3px rgb(74 56 32 / 0.1), 0 10px 28px -8px rgb(74 56 32 / 0.22);
+  --shadow-lift: 0 4px 12px -2px rgb(74 56 32 / 0.16);
+
+  /* ---------- Motion: short, quiet, no overshoot ---------- */
+  --dur-press: 60ms;
+  --dur-quick: 120ms;
+  --dur-base: 160ms;
+  --dur-move: 220ms;
+  --dur-pop: 180ms;
+  --dur-draw: 300ms;
+  --dur-fly: 520ms;
+  --dur-land: 160ms;
+  --dur-breathe: 1600ms;
+  --stagger-tight: 30ms;
+  --stagger: 50ms;
+  --stagger-loose: 80ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-anticipate: cubic-bezier(0.2, 0, 0, 1);
+  --ease-pop: cubic-bezier(0.2, 0, 0, 1);
+  --ease-land: cubic-bezier(0.2, 0, 0, 1);
+  --ease-soft: cubic-bezier(0.2, 0, 0, 1);
+  --move-xs: 1px;
+  --move-sm: 4px;
+  --move-md: 8px;
+  --move-lg: 16px;
+  --scale-press: 0.98;
+  --scale-pop-from: 0.96;
+
+  /* ---------- Layers ---------- */
+  --z-mat: 0;
+  --z-line: 1;
+  --z-line-label: 2;
+  --z-node: 3;
+  --z-node-lifted: 4;
+  --z-map-tools: 5;
+  --z-sheet: 10;
+  --z-bar: 20;
+  --z-ask: 25;
+  --z-flyer: 40;
+  --z-menu: 50;
+  --z-toast: 60;
+  --z-dialog: 70;
+
+  /* ---------- Layout and touch ---------- */
+  --hit-min: 32px;
+  --topbar-h: 48px;
+  --gutter: 12px;
+  --stage-w: clamp(360px, 35.2vw, 640px);
+  --sheet-w: clamp(272px, 22vw, 340px);
+  --bar-h: 40px;
+  --node-w: 184px;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --hit-min: 44px;
+    --bar-h: 48px;
+  }
+}
+
+@media (min-width: 1600px) {
+  :root {
+    --topbar-h: 52px;
+    --gutter: 16px;
+  }
+}
+
+/* ---------- Dark ---------- */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --sketch-edge: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Cg fill='none' stroke='rgb%28255,236,210%29' stroke-linecap='round'%3E%3Cpath d='M10 1.7C17 1.3 24 2.1 30 1.6Q38.4 1.5 38.4 10C38.8 17 38.1 24 38.5 30Q38.6 38.5 30 38.3C23 38.8 16 38 10 38.4Q1.5 38.4 1.7 30C1.3 23 2 16 1.6 10Q1.7 1.8 10.4 1.7' stroke-width='1.25'/%3E%3Cpath d='M8.6 2.3C16 1.9 25 2.6 31.4 2.1Q37.9 2.2 37.8 9.2C38.2 18 37.6 25 37.9 31Q37.8 37.9 29.4 37.8C22 38.2 15 37.5 9.6 37.9Q2.2 37.7 2.2 29.4C1.9 22 2.6 15 2.1 9.6Q2.4 2.6 11.6 2.2' stroke-width='.8' opacity='0.3'/%3E%3C/g%3E%3C/svg%3E");
+    --sketch-edge-alpha: 0.5;
+    --sketch-underline: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 6' preserveAspectRatio='none'%3E%3Cpath d='M1 3.6C10 2.2 18 4.4 28 3.1S47 2.4 59 3.5' fill='none' stroke='rgb%28244,237,225%29' stroke-width='2' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+    --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 .93 0 0 0 0 .82 0 0 0 .035 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    color-scheme: dark;
+    --surface-app: #1b1814;
+    --surface-mat: #211d18;
+    --surface-mat-dot: #37302a;
+    --surface-raised: #29241e;
+    --surface-sunken: #322b24;
+    --surface-hover: #362f28;
+    --surface-device: #0f0d0b;
+    --surface-device-2: #221d18;
+    --surface-scrim: rgb(0 0 0 / 0.6);
+    --ink-1: #f4ede1;
+    --ink-2: #cdc2b2;
+    --ink-3: #a69a8a;
+    --ink-disabled: #6c6256;
+    --ink-inverse: #1b1814;
+    --accent: #f4ede1;
+    --accent-hover: #e3d9c9;
+    --accent-soft: #322b24;
+    --accent-soft-edge: #3d352d;
+    --ink-on-accent: #1b1814;
+    --rim: rgb(255 236 210 / 0.09);
+    --rim-strong: rgb(255 236 210 / 0.16);
+    --image-outline: rgb(255 236 210 / 0.08);
+    --select: #8fb0ea;
+    --select-soft: #23293a;
+    --focus: #8fb0ea;
+    --good: #7fcf8b;
+    --good-soft: #1d2a1c;
+    --bad: #f08a80;
+    --bad-soft: #35201c;
+    --working: #8fb0ea;
+    --line: #7a6d5e;
+    --line-strong: #8fb0ea;
+    --shadow-rest: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-panel: 0 1px 2px rgb(0 0 0 / 0.3);
+    --shadow-float: 0 1px 3px rgb(0 0 0 / 0.4), 0 12px 32px -8px rgb(0 0 0 / 0.6);
+    --shadow-lift: 0 4px 14px -2px rgb(0 0 0 / 0.5);
+  }
+}
+
+:root[data-theme='dark'] {
+    --sketch-edge: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Cg fill='none' stroke='rgb%28255,236,210%29' stroke-linecap='round'%3E%3Cpath d='M10 1.7C17 1.3 24 2.1 30 1.6Q38.4 1.5 38.4 10C38.8 17 38.1 24 38.5 30Q38.6 38.5 30 38.3C23 38.8 16 38 10 38.4Q1.5 38.4 1.7 30C1.3 23 2 16 1.6 10Q1.7 1.8 10.4 1.7' stroke-width='1.25'/%3E%3Cpath d='M8.6 2.3C16 1.9 25 2.6 31.4 2.1Q37.9 2.2 37.8 9.2C38.2 18 37.6 25 37.9 31Q37.8 37.9 29.4 37.8C22 38.2 15 37.5 9.6 37.9Q2.2 37.7 2.2 29.4C1.9 22 2.6 15 2.1 9.6Q2.4 2.6 11.6 2.2' stroke-width='.8' opacity='0.3'/%3E%3C/g%3E%3C/svg%3E");
+    --sketch-edge-alpha: 0.5;
+    --sketch-underline: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 6' preserveAspectRatio='none'%3E%3Cpath d='M1 3.6C10 2.2 18 4.4 28 3.1S47 2.4 59 3.5' fill='none' stroke='rgb%28244,237,225%29' stroke-width='2' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+    --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 .93 0 0 0 0 .82 0 0 0 .035 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  color-scheme: dark;
+  --surface-app: #1b1814;
+  --surface-mat: #211d18;
+  --surface-mat-dot: #37302a;
+  --surface-raised: #29241e;
+  --surface-sunken: #322b24;
+  --surface-hover: #362f28;
+  --surface-device: #0f0d0b;
+  --surface-device-2: #221d18;
+  --surface-scrim: rgb(0 0 0 / 0.6);
+  --ink-1: #f4ede1;
+  --ink-2: #cdc2b2;
+  --ink-3: #a69a8a;
+  --ink-disabled: #6c6256;
+  --ink-inverse: #1b1814;
+  --accent: #f4ede1;
+  --accent-hover: #e3d9c9;
+  --accent-soft: #322b24;
+  --accent-soft-edge: #3d352d;
+  --ink-on-accent: #1b1814;
+  --rim: rgb(255 236 210 / 0.09);
+  --rim-strong: rgb(255 236 210 / 0.16);
+  --image-outline: rgb(255 236 210 / 0.08);
+  --select: #8fb0ea;
+  --select-soft: #23293a;
+  --focus: #8fb0ea;
+  --good: #7fcf8b;
+  --good-soft: #1d2a1c;
+  --bad: #f08a80;
+  --bad-soft: #35201c;
+  --working: #8fb0ea;
+  --line: #7a6d5e;
+  --line-strong: #8fb0ea;
+  --shadow-rest: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-panel: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-float: 0 1px 3px rgb(0 0 0 / 0.4), 0 12px 32px -8px rgb(0 0 0 / 0.6);
+  --shadow-lift: 0 4px 14px -2px rgb(0 0 0 / 0.5);
+}
+
+/* ---------- Reduced motion: things still change, they just don't travel ---------- */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-press: 0ms;
+    --dur-fly: 0ms;
+    --dur-land: 0ms;
+    --dur-move: 0ms;
+    --dur-breathe: 0ms;
+    --stagger-tight: 0ms;
+    --stagger: 0ms;
+    --stagger-loose: 0ms;
+    --move-xs: 0px;
+    --move-sm: 0px;
+    --move-md: 0px;
+    --move-lg: 0px;
+    --scale-press: 1;
+    --scale-pop-from: 1;
+  }
+}
+
+:root[data-motion='reduce'] {
+  --dur-press: 0ms;
+  --dur-fly: 0ms;
+  --dur-land: 0ms;
+  --dur-move: 0ms;
+  --dur-breathe: 0ms;
+  --stagger-tight: 0ms;
+  --stagger: 0ms;
+  --stagger-loose: 0ms;
+  --move-xs: 0px;
+  --move-sm: 0px;
+  --move-md: 0px;
+  --move-lg: 0px;
+  --scale-press: 1;
+  --scale-pop-from: 1;
+}
+
+/*
+ * G2 corners: rounded rectangles get squircle corners (curvature-continuous, like Figma's corner
+ * smoothing and Apple's continuous corners) where the browser can draw them. Circles and pills stay
+ * truly round (src/round.css, generated by scripts/round-corners.mjs).
+ */
+@supports (corner-shape: squircle) {
+  *,
+  *::before,
+  *::after {
+    corner-shape: squircle;
+  }
+}

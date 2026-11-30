@@ -5,7 +5,7 @@
  * game isn't later for it.
  */
 import { useStore } from './store';
-import { askAboutIdea, picksText, type Pick } from './compiler/ask';
+import { askAboutIdea, picksText, questionsForIdea, type Pick } from './compiler/ask';
 import { resolveTransport, type AiSettings } from './compiler/openai';
 import { harness } from './compiler/harness';
 
@@ -58,6 +58,87 @@ export function askPlayer(idea: string, settings: AiSettings, signal: AbortSigna
       }
     })();
   });
+}
+
+let submit: ((answers: string[]) => void) | null = null;
+
+/**
+ * Before a new game is written: asks a few open questions about the idea and waits for the author's
+ * written answers ("" when there are no questions, or no way to ask). Aborting rejects it.
+ */
+export function askFirst(idea: string, settings: AiSettings, signal: AbortSignal): Promise<string> {
+  const store = useStore.getState();
+  store.setAsk({ questions: null, answers: [], done: false, first: true, idea });
+  return new Promise<string>((resolve, reject) => {
+    let settled = false;
+    const end = (text: string) => {
+      if (settled) return;
+      settled = true;
+      submit = null;
+      const ask = useStore.getState().ask;
+      if (ask) useStore.getState().setAsk({ ...ask, done: true });
+      resolve(text);
+    };
+    signal.addEventListener('abort', () => {
+      settled = true;
+      submit = null;
+      useStore.getState().setAsk(null);
+      reject(new DOMException('Stopped', 'AbortError'));
+    });
+    void (async () => {
+      try {
+        const t = await resolveTransport(settings);
+        const questions = t ? await questionsForIdea(idea, t, settings, signal, harness().askQuestions) : [];
+        if (settled) return;
+        if (!questions.length) {
+          useStore.getState().setAsk(null);
+          return end('');
+        }
+        useStore.getState().setAsk({ questions, answers: questions.map(() => ''), done: false, first: true, idea });
+        submit = (answers) => {
+          const picks: Pick[] = questions.map((q, i) => ({ ask: q.ask, answer: answers[i] ?? '' }));
+          (globalThis as { __amblePicks?: Pick[] }).__amblePicks = picks;
+          end(picksText(picks));
+        };
+        autoWrite(questions);
+      } catch {
+        // No questions: the game is made from the idea alone.
+        if (!settled) {
+          useStore.getState().setAsk(null);
+          end('');
+        }
+      }
+    })();
+  });
+}
+
+/** The author's written answers, as they type them. */
+export function writeAnswer(i: number, text: string): void {
+  const ask = useStore.getState().ask;
+  if (!ask?.questions || ask.done) return;
+  const answers = [...ask.answers];
+  answers[i] = text;
+  useStore.getState().setAsk({ ...ask, answers });
+}
+
+/** Builds the game with the answers written (each must have one). */
+export function submitAnswers(): boolean {
+  const ask = useStore.getState().ask;
+  if (!ask?.questions || ask.done || !submit) return false;
+  const answers = ask.answers.map((a) => String(a ?? '').trim());
+  if (answers.some((a) => !a)) return false;
+  submit(answers);
+  return true;
+}
+
+/** Benchmarks play a quick author: `__ambleAutoAnswer` ms per question, writing its first example. */
+function autoWrite(questions: Array<{ choices: string[] }>): void {
+  const ms = (globalThis as { __ambleAutoAnswer?: number }).__ambleAutoAnswer;
+  if (typeof ms !== 'number') return;
+  window.setTimeout(() => {
+    questions.forEach((q, i) => writeAnswer(i, q.choices[0] ?? 'you choose'));
+    submitAnswers();
+  }, ms * questions.length);
 }
 
 /** The player answers the question showing now (null: "you choose"). The last answer sends the picks. */

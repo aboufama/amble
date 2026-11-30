@@ -115,12 +115,13 @@ Variables: the author's variables "for all sprites" are this.game.vars["name"]; 
 
 The game (this.game):
   vars: shared object for game-wide state (score, lives, level). Initialize it in the stage's start().
-  time (seconds since start), dt, random(min, max) (integers if both are integers), broadcast(name, data), on(name, fn)
+  time (seconds since start), dt, random(min, max) (integers if both are integers), pick(list), chance(p), shuffle(list), noise(x, y) (smooth 0..1: hills, caves, paths, patterns; new every play), seed, broadcast(name, data), on(name, fn)
   over(message?) / win(message?): show a banner and end the game (nothing after them runs). restart(), pause(), resume()
   ui.text(id, text, { x, y, size, color, align, background, bold })  on-screen text in screen coordinates (x -240..240, y -180..180, 0,0 = center). align is "center" by default (x is the middle of the text), or "left" / "right" (x is that edge). ui.hide(id), ui.remove(id)
   ui.value(label, () => value, { x, y })  a live value box (score, lives...), stacked top-left by default
   ui.button(id, label, { x, y, size, width, height, background, color, enabled, selected, key }, () => { ... })  a button the player clicks or taps; it lifts under the pointer and presses down. Call it again with the same id to update it (label, enabled, selected). enabled: false greys it out and ignores clicks (can't afford it yet); selected: true rings it (the tool or tower picked); key: a keyboard shortcut ("1", "q"...) shown in its corner. ui.remove(id) when it's gone.
-  effects.burst({ x, y, color, count, speed, size, lifetime, gravity })  particle burst
+  effects.burst({ x, y, color, count, speed, size, lifetime, gravity })  particle burst (color from a sprite's palette)
+  sprite.palette  the main colors of its drawing ("#rrggbb", most used first); sprite.shatter()  its picture breaks into pieces
   camera: follow(sprite, { smooth: 0.85, bounds: { minX, maxX, minY, maxY }, offsetX, offsetY }) for scrolling worlds; x, y, zoom (1 = normal); shake(strength in pixels (4 gentle, 12 strong), seconds); view() -> { left, right, top, bottom }; phaser (Phaser's camera: flash(ms, r, g, b), fade, postFX). The backdrop stays fixed behind everything.
   backdrop (get/set by name), nextBackdrop(), background = "#rrggbb" (color behind everything)
   The Stage class also has this.backdrop, this.backdrops, this.nextBackdrop().
@@ -168,7 +169,9 @@ The author gave you the idea and trusts you to make the game. Their game: line, 
 - It plays well in the first second: snappy controls, and how to play shown on screen for the first few seconds ("← → move   space jump"). Keyboard and mouse both where it makes sense; a click or tap should always do something.
 - A goal you understand at a glance, progress you can see (score, a bar, a counter), and stakes (lives, a timer, something coming for you).
 - An arc. Gentle for the first 10 seconds, then something new every 15 to 20 seconds: a new enemy, a faster wave, a change of rules, a change of scene. It builds to a finale: a boss, a last rush, a big finish. A full play lasts two to three minutes, and losing early is easy to retry.
-- Juice on everything: particles when something is hit, collected or destroyed; a small camera shake on impacts; things pop in, squash, stretch and fade with tweens instead of appearing and vanishing; numbers that fly up from what scored them; trails behind fast things; a flash when the player is hurt, then a moment of safety.
+- Procedural, and different every play: build levels, platforms, terrain, mazes, waves, spawn spots, patterns and decorations at play time from game.random / pick / chance / shuffle / noise, never from fixed lists of positions, so no two plays are the same (keep it fair: the first seconds are gentle and the goal is always reachable). Vary what appears too: enemies with a few behaviors picked at random, pickups that differ, small surprises that are never twice the same.
+- Effects come from the game's own art, never from outside it: particles, flashes, trails and bursts use the colors of what makes them (sprite.palette: the main colors of its drawing, e.g. effects.burst({ x, y, color: this.palette[0] }), and sprite.shatter() breaks its picture into pieces), and the backdrop's colors for the world's own effects. No stock yellow sparks on a blue jelly.
+- Juice on everything (things that go away as they touch something already break apart in their own colors by default: add the rest): particles when something is hit, collected or destroyed; a small camera shake on impacts; things pop in, squash, stretch and fade with tweens instead of appearing and vanishing; numbers that fly up from what scored them; trails behind fast things; a flash when the player is hurt, then a moment of safety.
 - Big and bold: the stage is only 480 x 360, so nothing is tiny. The player is 50 to 90 pixels tall, enemies and pickups 30 to 80, and the scenery reaches every corner of the screen.
 - A living world in the art style: layers that move at different speeds, drifting particles (dust, stars, snow, leaves), and a slow change as the game goes on (dusk falls, a storm rolls in, the music picks up).
 - Text on screen is part of the fun: name the waves, call out combos, give the boss a title. The HUD lives along the top and bottom edges, on a dark band so it reads on any backdrop, never over the middle where the play is; keep every HUD element inside x -225..225 and y -165..165 so nothing is cut off.
@@ -217,11 +220,58 @@ export function freedomSize(freedom: Freedom): string {
 
 /** The compile request's system prompt. Every game is 2D now; `mode` is left over from 3D projects. */
 export function piecesSystemPrompt(mode?: WorldMode, opts: { freedom?: Freedom } = {}): string {
-  void mode;
-  const parts = [INTRO, COMMON_API, OUTPUT_RULES];
-  if (opts.freedom && opts.freedom !== 'just what I say') parts.push(DIRECTOR, FREEDOM[opts.freedom]);
+  const parts = mode === '3d' ? [INTRO, API_3D, OUTPUT_RULES_3D] : [INTRO, COMMON_API, OUTPUT_RULES];
+  if (opts.freedom && opts.freedom !== 'just what I say') parts.push(DIRECTOR, ...(mode === '3d' ? [DIRECTOR_3D] : []), FREEDOM[opts.freedom]);
   return parts.join('\n\n');
 }
+
+/** The 3D engine (Three.js), for 3D games: the same shape as the 2D API, in meters on a ground plane. See design/3d-spec.md. */
+const API_3D = `# Amble 3D engine API
+The game is 3D and runs on Amble's Three.js engine. Each character is \`class <ClassName> extends Sprite { ... }\` and the stage is \`class <ClassName> extends Stage { ... }\`; the engine creates one instance per character in the cast (at its x, z, with its model and height), plus clones. Prefer start() over constructors.
+
+Space: meters; y is up; play happens on the ground plane: +x is right on screen, -z is away from the camera (up the screen), +z toward it. The play area is about 40 m across around (0, 0). A player is 1 to 1.6 m tall and walks at about 4 m/s; gravity is 24 m/s². All speeds are meters per second.
+Timing: fixed ticks, 60 per second. Move things by speed * dt.
+
+Hooks, coroutines and timers are exactly as in 2D: start(), onSpawn(), update(dt), onKeyDown/onKeyUp(key), onClick(), onMessage(name, data), onDestroy(); generators with yield, yield* this.wait(s), yield* this.waitUntil(fn), yield* this.glideTo(target, s), this.after(s, fn), this.every(s, fn), this.run(function* () {...}). Never async/await, Promises or timeouts.
+
+Sprite:
+  this.x, this.y, this.z, this.setPosition(x, z, y?); this.heading (degrees: 0 faces the camera (+z), 90 faces +x, 180 faces away), this.turn(deg) (positive turns counter-clockwise seen from above), this.pointTowards(target), this.moveForward(d), this.distanceTo(target), this.velocity {x, y, z}
+  this.walkWith("arrow keys" | "wasd", speed, opts?)  moves relative to the camera, turns smoothly toward where it walks, plays "walk" and "idle" by itself. this.jumpWith("space", power). this.isOnGround(). Characters have gravity; this.beSolid() makes it block others.
+  this.play(clip)  its model's moves: "idle", "walk" and the moves its cast entry asked for (run, jump, attack, hurt, flap, spin, wave)
+  this.size (percent), this.show(), this.hide(), this.visible, this.flash(color?), this.squash(), this.spin(), this.say(text, seconds?)
+  this.palette  its model's colors ("#rrggbb"); this.shatter()  it breaks into pieces in its own colors
+  this.touching(target)  target = a Sprite, a name (any of them), or an array; returns the sprite touched or null
+  this.clone({ x, z, ... }), this.destroy(), this.isClone
+  this.shoot(name, { speed, at, hits, onHit, range })  a projectile (a clone of name) flying along the ground plane; with hits, onHit(target, shot)
+  this.object  its Three.js Object3D, for anything more
+  target = a Sprite, a name (the nearest one), "player", or { x, z }
+
+Game (this.game):
+  time, dt, vars, random(min, max), pick(list), chance(p), shuffle(list), noise(x, y) (smooth 0..1, new every play), seed
+  broadcast(name, data), on(name, fn), sprite(name), sprites(name), win(), gameOver()
+  ui: the same HUD as 2D, in screen coordinates (x -240..240, y -180..180, 0,0 = center): ui.text(id, text, { x, y, size, color, align, background, bold }); ui.value(label, () => value, { x, y })  a live value box (score, lives...), stacked top-left by default; ui.button(id, label, { x, y, size, width, height, enabled, selected, key }, () => { ... }); ui.hide(id), ui.remove(id). There is no ui.score, ui.hearts or ui.message.
+  camera: follows the player from a three-quarter view by default (about 40° down); camera.behind(sprite), camera.top(), camera.side(), camera.firstPerson(sprite), camera.orbit(), camera.shake(strength)
+  world.preset(name)  sky, sun, fog, ground and horizon in one: "sunny day", "sunset", "night", "underwater", "space", "snow", "desert", "candy", "jungle", "cave"
+  world.ground(color), world.sky(top, bottom), world.fog(near, far)
+  world.place(propName, x, z, { y, size, heading, solid })  one of the game's props; world.scatter(propName, count, { area, avoid, size, solid })  many, cheaply
+  world.box(x, z, w, d, h, color, { y, heading }), world.ramp(x, z, w, d, h, color, { y, heading }) (rises toward +z before turning), world.wall(x1, z1, x2, z2, h, color, thick)  solid level geometry to stand on and bump into; world.heightAt(x, z) the ground's height there
+  effects.burst({ x, y, z, color, count })
+  THREE  Three.js itself, for anything more
+
+The engine already lights the world well, casts soft shadows, puts a shadow under every character and makes things that go away as they touch something shatter in their own colors: don't build your own lights, sky or ground unless the game needs something special.`;
+
+/** For 3D games: their characters, props and sounds. */
+const OUTPUT_RULES_3D = `# Characters, art and sound (3D)
+- Every character is a 3D model made from its cast entry: its description is all the modeller gets, so say its shapes, colors and face. Clones of a character share its model.
+- Scenery comes from "props": 3 to 6 models the world places and scatters (trees, rocks, houses, crystals...), all in the game's look. Build floors, platforms, walls and ramps with world.box/ramp/wall.
+- Sounds are named in "sounds" and played with this.playSound(name) as in 2D; music with this.game.music(name).
+- Effects use the colors of what makes them (this.palette).`;
+
+/** For 3D games, on top of the directing notes. */
+const DIRECTOR_3D = `# Directing a 3D game
+- Use the depth: things come from behind and in front, the camera shows a world to explore, height matters (platforms, ramps, jumps, flyers).
+- Pick a world.preset that fits and lay out the level procedurally with world.box/ramp/wall and world.scatter, so it is different every play and always fair.
+- Keep the player in view and readable: the default camera is right for most games; switch it only when the game needs it (racing: camera.behind; top-down: camera.top).`;
 
 // -----------------------------------------------------------------------------
 // Class names
@@ -302,7 +352,7 @@ export interface PiecesPromptInput {
 
 /** How a reply changes code already written, in an edit (a quick change to a game): small edits, not whole pieces. */
 export const EDITS_GUIDE = `## Answer with edits
-This is a quick change to a game that works: change as little as does what was asked, and nothing else. To change code that is already written (the pieces e1, e2... and the characters' classes), don't write it out again: put each change in "edits", as { "in": the piece's id or the character's name, "find": the exact text to replace, copied character for character from the code above and long enough to appear only once there, "replace": its new text }. A change of numbers (faster, more, bigger, longer) is usually one edit of a number. "pieces" holds only the pieces you were asked to write (a rule whose wish your edits carry out elsewhere can be just a comment saying where); "sprites" holds only new characters.`;
+This is a quick change to a game that works: change as little as does what was asked, and nothing else. To change code that is already written (the pieces e1, e2... and the characters' classes), don't write it out again: put each change in "edits", as { "in": the piece's id or the character's name, "find": the exact text to replace, copied character for character from the code above and long enough to appear only once there, "replace": its new text }. A change of numbers (faster, more, bigger, longer) is usually one edit of a number. To take a character out of the game (the author asks to remove it, or the change replaces it), put its name in "remove" and edit away the code that spawns or uses it: it disappears from the game and from the author's map. "pieces" holds only the pieces you were asked to write (a rule whose wish your edits carry out elsewhere can be just a comment saying where); "sprites" holds only new characters.`;
 
 function describeTarget(t: Target, plan: TargetPlan, input: PiecesPromptInput, ids: ReadonlyMap<string, string>, marks: ReadonlyMap<string, string>): string {
   const lines: string[] = [];
@@ -363,7 +413,7 @@ export function piecesUserPrompt(input: PiecesPromptInput): string {
   const marks = new Map([...tasks, ...revisable].map((t) => [t.request.key, t.id]));
   const parts: string[] = [];
   parts.push(`Game title: ${project.title || 'Untitled'}`);
-  parts.push('World: 2D (480 x 360 stage)');
+  parts.push(project.mode === '3d' ? 'World: 3D (meters, on a ground plane about 40 m across; the Amble 3D engine)' : 'World: 2D (480 x 360 stage)');
   if (project.notes.trim()) parts.push(`The author's notes: ${project.notes.trim()}`);
   const brief = plans.flatMap((p) => p.brief);
   if (brief.length) parts.push(['Brief:', ...brief.map((b) => `- ${b}`)].join('\n'));

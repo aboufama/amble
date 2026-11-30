@@ -19,6 +19,10 @@ export interface ImageAsset {
   centerX: number;
   centerY: number;
   description?: string;
+  /** A 3D game's model (its recipe, see design/3d-spec.md); the image is a flat sketch of it. */
+  model?: string;
+  /** How tall the model stands in the game, in meters (a prop's size; a character's comes from its sprite). */
+  meters?: number;
 }
 
 /** A costume or backdrop. (Projects from when Amble also made 3D games had 3D models too; they open without them, see migrate.ts.) */
@@ -94,6 +98,9 @@ export interface CompiledSprite {
   direction: number;
   visible: boolean;
   rotationStyle: RotationStyleName;
+  /** 3D games: where it starts along z (x is across; meters), and how tall it is (meters). */
+  z?: number;
+  height?: number;
 }
 
 export interface CompiledCode {
@@ -133,6 +140,14 @@ export interface CompiledIssue {
   text: string;
 }
 
+/** A character on the game's map: its part, what it does, and what happens when it meets the others (all in a few words). */
+export interface MapNote {
+  name: string;
+  role: string;
+  does: string[];
+  meets: Array<{ who: string; then: string }>;
+}
+
 export interface CompiledGame {
   createdAt: number;
   model: string;
@@ -162,6 +177,10 @@ export interface CompiledGame {
   title?: string;
   /** Compiled art and sounds deleted since this build: the next build with an account makes them again. */
   remake?: CompiledRemake[];
+  /** The game's map, a note per character (missing in older games: the map reads the code instead). */
+  map?: MapNote[];
+  /** Three ideas for what to change next, a few words each. */
+  next?: string[];
 }
 
 export interface CompiledRemake {
@@ -181,8 +200,10 @@ export interface Project {
   title: string;
   /** Overall description of the game in the author's words. */
   notes: string;
-  /** Always '2d', kept for older versions of Amble. Projects saved as 3D open as 2D (see migrate.ts). */
+  /** 2D or 3D, chosen when the game is made. (Projects from the old Babylon 3D, without engine3d, open as 2D: see migrate.ts.) */
   mode: WorldMode;
+  /** Set on 3D games made with the Three.js engine (old Babylon-era 3D projects don't have it). */
+  engine3d?: 1;
   stage: StageTarget;
   sprites: SpriteTarget[];
   /**

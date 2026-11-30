@@ -1,0 +1,51 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Amble model test</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 16px; display: flex; gap: 16px; flex-wrap: wrap; }
+      textarea { width: 440px; height: 520px; font: 12px ui-monospace, monospace; }
+      #sketch { width: 320px; height: 320px; background: #f6f3ee; border-radius: 8px; }
+      canvas { border-radius: 8px; }
+    </style>
+  </head>
+  <body>
+    <!-- Paste a recipe (or a {"model": ...} reply); it is rebuilt as you type. Open /dev/model-test.html in `npm run dev`. -->
+    <textarea id="recipe" spellcheck="false"></textarea>
+    <div>
+      <div id="view"></div>
+      <p>
+        Clip: <select id="clip"></select>
+        Turn: <input id="yaw" type="range" min="-180" max="180" value="30" />
+      </p>
+    </div>
+    <img id="sketch" alt="sketch" />
+    <script type="module">
+      import { studio } from './model-view.ts';
+      import { MODEL_EXAMPLE, parseModel, sketchSvg } from '../src/model3d/index.ts';
+      const s = studio(420);
+      document.getElementById('view').append(s.canvas);
+      const box = document.getElementById('recipe');
+      const clip = document.getElementById('clip');
+      const yaw = document.getElementById('yaw');
+      box.value = MODEL_EXAMPLE;
+      const load = () => {
+        const recipe = parseModel(box.value);
+        s.show(recipe);
+        const was = clip.value;
+        clip.innerHTML = ['(rest)', ...recipe.clips.map((c) => c.name)].map((n) => `<option>${n}</option>`).join('');
+        if ([...clip.options].some((o) => o.value === was)) clip.value = was;
+        document.getElementById('sketch').src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(sketchSvg(recipe, { width: 320, height: 320 }))}`;
+      };
+      box.addEventListener('input', load);
+      load();
+      const t0 = performance.now();
+      const frame = () => {
+        s.shot(Number(yaw.value), 18, clip.value === '(rest)' ? null : clip.value, (performance.now() - t0) / 1000);
+        requestAnimationFrame(frame);
+      };
+      frame();
+    </script>
+  </body>
+</html>

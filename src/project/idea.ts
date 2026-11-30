@@ -1,3 +1,4 @@
+import type { WorldMode } from './types';
 import { dialOf, type Dial, type Freedom } from '../blocks/spec';
 import { block, newProject, workspace } from './defaults';
 import type { Project } from './types';
@@ -11,8 +12,23 @@ export const UNTITLED = 'Untitled game';
  * compiler makes the cast and the game (see the game piece in src/compiler/codegen.ts). Sprites
  * the author adds later join the cast.
  */
-export function ideaProject(idea: string, dial: Dial | Freedom = 'go wild', style = ''): Project {
+/**
+ * 2D or 3D, guessed from the idea's words until the author picks: 3D for ideas about exploring a
+ * space, racing, first person, or worlds that are naturally 3D; 2D otherwise.
+ */
+export function guessMode(words: string): WorldMode {
+  const w = words.toLowerCase();
+  if (/\b2d\b|\bpixel|platformer|side[- ]?scroll|top[- ]?down|arcade|flappy|puzzle|card game/.test(w)) return '2d';
+  if (/\b3d\b|three[- ]?d|first[- ]?person|\bfps\b|third[- ]?person|open world|explore|exploring|kart|racing|race car|minecraft|voxel|maze runner|flight sim|fly a plane|planet to explore|island to explore/.test(w)) return '3d';
+  return '2d';
+}
+
+export function ideaProject(idea: string, dial: Dial | Freedom = 'go wild', style = '', mode: WorldMode = '2d'): Project {
   const p = newProject();
+  if (mode === '3d') {
+    p.mode = '3d';
+    p.engine3d = 1;
+  }
   p.title = UNTITLED;
   p.sprites = [];
   p.variables = [];

@@ -1,0 +1,1630 @@
+/*
+ * Home and the dialogs (Settings, questions, Share, Problems, the toast), the art-style knob and the
+ * dial, in the editor's look (editor.css, Keys.tsx) and on theme.css's tokens. These override the
+ * old rules in styles.css by class.
+ *
+ * The rules here:
+ * - One control height: var(--hit-min) (32px, 44px on touch), 28px for small keys and what sits beside them.
+ * - One field: a hairline that turns blue with a soft halo when focused. Buttons and other controls
+ *   get the editor's focus: a 2px blue outline, 2px out.
+ * - Nested corners are computed from their container: inner = outer − padding. Corners become
+ *   squircles where the browser can draw them (theme.css), so radii are always tokens.
+ * - Spacing is the 4px scale (--space-*). One primary (near-black) action per region; the rest are quiet.
+ */
+
+/* ---------- Fields ---------- */
+.prompt-input,
+.text-field input,
+.text-field select,
+.style-custom input,
+.code-toolbar select {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--hit-min);
+  margin: 0;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  outline: none;
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+  color: var(--ink-1);
+  font: var(--weight-regular) var(--text-md) / var(--leading-md) var(--font-ui);
+  transition: box-shadow var(--dur-quick) var(--ease-out);
+}
+
+.prompt-input::placeholder,
+.text-field input::placeholder,
+.style-custom input::placeholder {
+  color: var(--ink-3);
+}
+
+.prompt-input:hover:not(:disabled):not(:focus),
+.text-field input:hover:not(:disabled):not(:focus),
+.text-field select:hover:not(:disabled):not(:focus),
+.style-custom input:hover:not(:focus),
+.code-toolbar select:hover:not(:focus) {
+  box-shadow: inset 0 0 0 1px var(--ink-3);
+}
+
+.prompt-input:focus,
+.text-field input:focus,
+.text-field select:focus,
+.style-custom input:focus,
+.code-toolbar select:focus {
+  border: 0;
+  outline: none;
+  box-shadow:
+    inset 0 0 0 1px var(--select),
+    0 0 0 3px color-mix(in srgb, var(--select) 18%, transparent);
+}
+
+.prompt-input:disabled,
+.text-field input:disabled {
+  background: var(--surface-sunken);
+  color: var(--ink-2);
+}
+
+.prompt-input:read-only {
+  background: var(--surface-sunken);
+}
+
+/* A select draws its own chevron, in the tokens' ink. */
+.text-field select,
+.code-toolbar select {
+  appearance: none;
+  padding-right: var(--space-8);
+  background-image:
+    linear-gradient(45deg, transparent calc(50% - 0.8px), var(--ink-3) calc(50% - 0.8px) calc(50% + 0.8px), transparent calc(50% + 0.8px)),
+    linear-gradient(135deg, transparent calc(50% - 0.8px), var(--ink-3) calc(50% - 0.8px) calc(50% + 0.8px), transparent calc(50% + 0.8px));
+  background-position:
+    calc(100% - 16px) 50%,
+    calc(100% - 11px) 50%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+
+/* Radio buttons: a ring that fills with blue. */
+.settings input[type='radio'],
+.prompt-options input[type='radio'] {
+  appearance: none;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+  cursor: pointer;
+  transition: box-shadow var(--dur-quick) var(--ease-out);
+}
+
+.settings input[type='radio']:checked,
+.prompt-options input[type='radio']:checked {
+  box-shadow: inset 0 0 0 5px var(--select);
+}
+
+.settings input[type='radio']:focus-visible,
+.prompt-options input[type='radio']:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* A destructive confirmation: the primary key, in red. */
+.key--accent.danger {
+  --face: var(--bad);
+  --face-hover: color-mix(in srgb, var(--bad) 86%, var(--ink-1));
+  --key-ink: var(--ink-on-accent);
+}
+
+/* ---------- Home ---------- */
+.home {
+  background: var(--surface-app);
+  color: var(--ink-1);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+}
+
+/* The editor's top bar: the way back, then the name, after a hairline. */
+.home-bar {
+  gap: var(--space-2);
+  height: var(--topbar-h);
+  padding: 0 var(--gutter);
+  border-bottom: 1px solid var(--rim);
+  background: var(--surface-raised);
+  box-shadow: none;
+  color: var(--ink-1);
+  font-size: var(--text-md);
+  font-weight: var(--weight-regular);
+}
+
+.home-back > .cap {
+  box-shadow: none;
+  color: var(--ink-2);
+}
+
+.home-back:hover > .cap {
+  color: var(--ink-1);
+}
+
+.home-brand {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  height: 30px;
+  margin: 0 0 0 2px;
+  padding: 0 0 0 var(--space-3);
+  border-left: 1px solid var(--rim);
+  color: var(--ink-1);
+  font: var(--weight-bold) var(--text-xl) / var(--leading-xl) var(--font-ui);
+  letter-spacing: -0.02em;
+  user-select: none;
+}
+
+.home-page {
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: var(--space-12) var(--space-8) var(--space-12);
+}
+
+/* What to make: a title, and one box with the idea, the dial, the art style and the button. */
+.home-make {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: 760px;
+  margin: var(--space-6) auto 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.home-label {
+  display: block;
+  color: var(--ink-1);
+  font: var(--weight-bold) var(--text-2xl) / var(--leading-2xl) var(--font-ui);
+  letter-spacing: var(--tracking-tight);
+  text-align: center;
+}
+
+.home-composer {
+  --composer-pad: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--composer-pad);
+  border-radius: var(--radius-xl);
+  background: var(--surface-raised);
+  box-shadow:
+    0 0 0 1px var(--rim-strong),
+    var(--shadow-rest);
+  transition: box-shadow var(--dur-quick) var(--ease-out);
+}
+
+.home-composer:has(textarea:focus) {
+  box-shadow:
+    0 0 0 1px var(--select),
+    0 0 0 4px color-mix(in srgb, var(--select) 18%, transparent),
+    var(--shadow-rest);
+}
+
+.home-composer textarea {
+  display: block;
+  width: 100%;
+  min-height: calc(2 * var(--leading-xl) + 2 * var(--space-2));
+  margin: 0;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-1);
+  font: var(--weight-regular) var(--text-xl) / var(--leading-xl) var(--font-ui);
+  resize: none;
+}
+
+.home-composer textarea:focus {
+  border: 0;
+  outline: none;
+  box-shadow: none;
+}
+
+.home-composer textarea::placeholder {
+  color: var(--ink-3);
+}
+
+.home-knobs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+}
+
+.home-knob {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  padding-left: var(--space-2);
+}
+
+.home-knob-label {
+  color: var(--ink-3);
+  font: var(--weight-regular) var(--text-md) / var(--leading-md) var(--font-ui);
+  white-space: nowrap;
+}
+
+/* The one primary action here, in the box's corner: its corner follows the box's. */
+.home-make-button {
+  margin-left: auto;
+  border-radius: max(var(--radius-xs), calc(var(--radius-xl) - var(--composer-pad)));
+}
+
+.home-make-button > .cap {
+  padding: 0 var(--space-4);
+}
+
+.home-note {
+  margin: calc(-1 * var(--space-2)) 0 0;
+  padding: 0 var(--space-2);
+  color: var(--ink-3);
+  font: var(--weight-regular) var(--text-sm) / var(--leading-sm) var(--font-ui);
+  text-align: right;
+}
+
+/*
+ * The dial: a slider with five stops. The rail, its fill up to the thumb, the inner stops as small
+ * notches, and the thumb. --dial-pos (set by GameDial, fractional while dragged) moves the thumb and
+ * the fill by transforms only; when let go it snaps to a stop with a short ease.
+ */
+.dial {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.dial-track {
+  --thumb: 16px;
+  position: relative;
+  display: block;
+  flex: none;
+  width: 144px;
+  max-width: 100%;
+  height: var(--hit-min);
+  border-radius: var(--radius-md);
+  outline: none;
+  container-type: inline-size;
+  touch-action: none;
+  user-select: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.dial-page .dial-track {
+  width: 144px;
+}
+
+.dial-bar .dial-track {
+  width: 96px;
+}
+
+.dial-track::before,
+.dial-track::after {
+  content: none;
+}
+
+.dial-rail {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--thumb) / 2);
+  right: calc(var(--thumb) / 2);
+  height: 4px;
+  margin-top: -2px;
+  border-radius: var(--radius-pill);
+  background: var(--rim-strong);
+  overflow: hidden;
+}
+
+.dial-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--accent);
+  transform: translateX(calc((var(--dial-pos) / var(--dial-last) - 1) * 100%));
+  transition: transform var(--dur-base) var(--ease-out);
+}
+
+.dial-notch {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--thumb) / 2 + var(--stop) / var(--dial-last) * (100% - var(--thumb)));
+  width: 2px;
+  height: 2px;
+  margin: -1px 0 0 -1px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--surface-raised);
+  pointer-events: none;
+}
+
+.dial-thumb {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: var(--thumb);
+  height: var(--thumb);
+  margin-top: calc(var(--thumb) / -2);
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--surface-raised);
+  box-shadow:
+    0 0 0 1px var(--rim-strong),
+    var(--shadow-rest);
+  transform: translateX(calc(var(--dial-pos) / var(--dial-last) * (100cqw - var(--thumb))));
+  transition: transform var(--dur-base) var(--ease-out);
+}
+
+.dial-track:hover .dial-thumb,
+.dial-track.dragging .dial-thumb {
+  box-shadow:
+    0 0 0 1px var(--rim-strong),
+    var(--shadow-lift);
+}
+
+.dial-track.dragging .dial-thumb,
+.dial-track.dragging .dial-fill {
+  transition: none;
+}
+
+.dial-track:focus-visible .dial-thumb {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* The stop's name, as wide as the longest ("My blocks") so nothing moves as the dial does. */
+.dial-name {
+  min-width: 9ch;
+  padding: 0;
+  color: var(--ink-1);
+  font: var(--weight-medium) var(--text-md) / var(--leading-md) var(--font-ui);
+  white-space: nowrap;
+  user-select: none;
+}
+
+/* (On Home the name stays at every width: the old narrow-window rule hides the bar's.) */
+.dial-page .dial-name {
+  display: inline-block;
+}
+
+/* What the stop being pointed at, dragged to or reached with the keyboard means. */
+.dial-card {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  left: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 232px;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow:
+    0 0 0 1px var(--rim),
+    var(--shadow-float);
+  color: var(--ink-2);
+  font: var(--weight-regular) var(--text-sm) / var(--leading-sm) var(--font-ui);
+  pointer-events: none;
+  animation: surf-fade var(--dur-quick) var(--ease-out);
+}
+
+.dial-page .dial-card {
+  top: auto;
+  bottom: calc(100% + var(--space-2));
+}
+
+.dial-card b {
+  color: var(--ink-1);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+
+.dial-note {
+  color: var(--ink-3);
+}
+
+/* The style knob on Home: a key that opens a menu. */
+.style-knob-page .style-knob-button {
+  justify-content: flex-start;
+  gap: var(--space-2);
+  width: auto;
+  min-width: 120px;
+  max-width: 220px;
+  height: var(--hit-min);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+  color: var(--ink-1);
+  font: var(--weight-medium) var(--text-md) / 1 var(--font-ui);
+  transition: background-color var(--dur-quick) var(--ease-out);
+}
+
+.style-knob-page .style-knob-button:hover,
+.style-knob-page .style-knob-button.open {
+  border: 0;
+  background: var(--surface-hover);
+}
+
+.style-knob-page .style-knob-button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+}
+
+.style-knob-button .dropdown-caret {
+  margin-left: auto;
+  color: var(--ink-3);
+}
+
+.style-knob-button > .icon {
+  color: var(--ink-2);
+}
+
+/* Sections: a title, a line under it, then the cards. */
+.home-heading {
+  margin: var(--space-12) 0 0;
+  color: var(--ink-1);
+  font: var(--weight-bold) var(--text-xl) / var(--leading-xl) var(--font-ui);
+  letter-spacing: var(--tracking-tight);
+}
+
+.home-hub-lead {
+  margin: var(--space-1) 0 0;
+  color: var(--ink-3);
+  font: var(--weight-regular) var(--text-md) / var(--leading-md) var(--font-ui);
+}
+
+.home-hub-lead b {
+  color: var(--ink-2);
+  font-weight: var(--weight-medium);
+}
+
+.home-hub-lead + .home-demos {
+  margin-top: var(--space-5);
+}
+
+.home-subheading {
+  margin: var(--space-6) 0 var(--space-3);
+  color: var(--ink-2);
+  font: var(--weight-medium) var(--text-md) / var(--leading-md) var(--font-ui);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.home-hub-empty {
+  margin: 0;
+  padding: var(--space-8) var(--space-4);
+  border: 1px dashed var(--rim-strong);
+  border-radius: var(--radius-xl);
+  color: var(--ink-3);
+  font: var(--weight-regular) var(--text-md) / var(--leading-md) var(--font-ui);
+  text-align: center;
+}
+
+/* ---------- Game cards: a picture, a name, a line, and quiet actions ---------- */
+.home-demos {
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--space-4);
+}
+
+.home-demo,
+.home-demo.hub-card {
+  --card-pad: var(--space-1);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+  padding: var(--card-pad);
+  border: 0;
+  border-radius: var(--radius-xl);
+  background: var(--surface-raised);
+  box-shadow:
+    0 0 0 1px var(--rim),
+    var(--shadow-rest);
+  color: var(--ink-1);
+  overflow: visible;
+  cursor: default;
+  transition: box-shadow var(--dur-quick) var(--ease-out);
+}
+
+.home-demo:hover:not(:disabled) {
+  transform: none;
+  box-shadow:
+    0 0 0 1px var(--rim),
+    var(--shadow-rest);
+}
+
+.home-demo:has(.hub-open:hover:not(:disabled)) {
+  box-shadow:
+    0 0 0 1px var(--rim-strong),
+    var(--shadow-lift);
+}
+
+/* The card is one target for the keyboard too: its ring goes round the whole card. */
+.home-demo:has(.hub-open:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.hub-open {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0 0 var(--space-2);
+  border: 0;
+  border-radius: max(var(--radius-xs), calc(var(--radius-xl) - var(--card-pad)));
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hub-open:focus-visible {
+  outline: none;
+}
+
+.hub-open:disabled {
+  cursor: progress;
+}
+
+.home-thumb {
+  position: relative;
+  display: block;
+  aspect-ratio: 4 / 3;
+  border-radius: max(var(--radius-xs), calc(var(--radius-xl) - var(--card-pad)));
+  background: var(--surface-sunken);
+  overflow: hidden;
+}
+
+.home-thumb::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--image-outline);
+  pointer-events: none;
+}
+
+.home-demo-title {
+  padding: var(--space-3) var(--space-2) 0;
+  overflow: hidden;
+  color: var(--ink-1);
+  font: var(--weight-bold) var(--text-lg) / var(--leading-lg) var(--font-ui);
+  letter-spacing: var(--tracking-tight);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.home-demo-desc {
+  display: -webkit-box;
+  margin-top: 2px;
+  padding: 0 var(--space-2);
+  overflow: hidden;
+  color: var(--ink-3);
+  font: var(--weight-regular) var(--text-sm) / var(--leading-sm) var(--font-ui);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  text-wrap: pretty;
+}
+
+.hub-author {
+  color: var(--ink-2);
+  font-weight: var(--weight-medium);
+}
+
+.hub-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 0;
+}
+
+/* The card's actions: ghost keys, their text in line with the card's. */
+.home .hub-action {
+  --key-ink: var(--ink-2);
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: max(var(--radius-xs), calc(var(--radius-xl) - var(--card-pad)));
+  background: none;
+  font: inherit;
+}
+
+.home .hub-action > .cap {
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  box-shadow: none;
+  color: var(--key-ink);
+  font-size: var(--text-sm);
+}
+
+.home .hub-action:hover:not(:disabled) {
+  --key-ink: var(--ink-1);
+}
+
+.home .hub-action.quiet {
+  --key-ink: var(--ink-3);
+  margin-left: auto;
+}
+
+.home .hub-action.quiet:hover:not(:disabled) {
+  --key-ink: var(--ink-1);
+}
+
+/* My games: a game with no picture yet shows its name; the one in the editor says so. */
+.my-game-tile {
+  padding: var(--space-3);
+  color: var(--ink-3);
+  font: var(--weight-medium) var(--text-md) / var(--leading-md) var(--font-ui);
+}
+
+.my-game-open {
+  top: var(--space-2);
+  left: var(--space-2);
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 var(--space-2);
+  border-radius: max(var(--radius-xs), calc(var(--radius-xl) - var(--card-pad) - var(--space-2)));
+  background: var(--surface-raised);
+  box-shadow:
+    0 0 0 1px var(--rim),
+    var(--shadow-rest);
+  color: var(--ink-1);
+  font: var(--weight-medium) var(--text-xs) / 1 var(--font-ui);
+}
+
+.my-game-open::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--good);
+}
+
+.home .home-more {
+  display: flex;
+  width: fit-content;
+  margin: var(--space-4) auto 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+}
+
+.home .home-more > .cap {
+  color: var(--key-ink);
+}
+
+/* Other ways to start, at the end of the page. */
+.home-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-12);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--rim);
+}
+
+.home-foot .key > .cap .icon {
+  color: var(--ink-2);
+}
+
+/* A big screen: five cards across. */
+@media (min-width: 1680px) {
+  .home-page {
+    max-width: 1440px;
+  }
+}
+
+/* A phone: the page closer to the edges, the demos two across. */
+@media (max-width: 640px) {
+  .home-page {
+    padding: var(--space-6) var(--space-4) var(--space-10);
+  }
+  .home-make {
+    margin-top: 0;
+  }
+  .home-make-button {
+    flex: 1 1 100%;
+  }
+  .home-heading {
+    margin-top: var(--space-10);
+  }
+  .home-demos {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+  .home-demo-title {
+    padding: var(--space-2) var(--space-2) 0;
+    font-size: var(--text-md);
+  }
+  .home-foot .key {
+    flex: 1;
+  }
+}
+
+/* ---------- The art-style menu (Home, the menu bar and a character's sheet) ---------- */
+.style-list {
+  padding: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-xl);
+  background: var(--surface-raised);
+  box-shadow:
+    0 0 0 1px var(--rim),
+    var(--shadow-float);
+  color: var(--ink-1);
+  font: var(--weight-regular) var(--text-md) / var(--leading-md) var(--font-ui);
+  animation: surf-drop var(--dur-base) var(--ease-out);
+}
+
+.style-presets {
+  gap: 2px;
+}
+
+.style-more {
+  gap: 2px;
+  margin-top: var(--space-1);
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--rim);
+}
+
+.style-list [role='menuitemradio'] {
+  gap: var(--space-2);
+  height: 32px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: max(var(--radius-xs), calc(var(--radius-xl) - var(--space-1)));
+  background: none;
+  color: var(--ink-1);
+  font: var(--weight-regular) var(--text-md) / 1 var(--font-ui);
+  transition: background-color var(--dur-quick) var(--ease-out);
+}
+
+.style-more [role='menuitemradio'] {
+  height: 32px;
+}
+
+.style-more [role='menuitemradio'] > .icon {
+  width: 20px;
+  color: var(--ink-3);
+}
+
+.style-list [role='menuitemradio']:hover,
+.style-list [role='menuitemradio']:focus-visible {
+  outline: none;
+  background: var(--surface-hover);
+}
+
+.style-list [role='menuitemradio'].on {
+  border: 0;
+  background: var(--select-soft);
+  color: var(--select);
+}
+
+.style-list [role='menuitemradio'].on > .icon {
+  color: var(--select);
+}
+
+.style-list [role='menuitemradio'].on:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--select);
+}
+
+.style-custom {
+  --hit-min: 28px;
+  gap: var(--space-1);
+  padding: 2px 0;
+}
+
+.style-custom input {
+  padding: 0 var(--space-2);
+  border-radius: max(var(--radius-xs), calc(var(--radius-xl) - var(--space-1)));
+}
+
+.style-custom .key {
+  border-radius: max(var(--radius-xs), calc(var(--radius-xl) - var(--space-1)));
+}
+
+/* Each preset's little picture, in a hairline frame like the editor's pictures. */
+.style-swatch {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-xs);
+}
+
+.style-swatch::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--image-outline);
+  pointer-events: none;
+}
+
+.style-knob .style-knob-button .style-swatch {
+  width: 16px;
+  height: 16px;
+  box-shadow: none;
+}
+
+/* No style: an empty frame, struck through. */
+.style-swatch.none,
+.style-knob .style-knob-button .style-swatch.none {
+  border: 0;
+  background:
+    linear-gradient(
+      to top right,
+      transparent calc(50% - 0.75px),
+      var(--ink-3) calc(50% - 0.75px) calc(50% + 0.75px),
+      transparent calc(50% + 0.75px)
+    ),
+    var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+}
+
+.style-swatch.none::after {
+  content: none;
+}
+
+@keyframes surf-drop {
+  from {
+    opacity: 0;
+    transform: translateY(calc(-1 * var(--move-sm)));
+  }
+}
+
+/* ---------- Dialogs ---------- */
+.modal-backdrop {
+  background: var(--surface-scrim);
+  font-family: var(--font-ui);
+  animation: surf-fade var(--dur-base) var(--ease-out);
+}
+
+.modal {
+  width: 480px;
+  max-width: calc(100% - 2 * var(--space-4));
+  margin: max(var(--space-8), 12vh) auto var(--space-8);
+  border: 0;
+  border-radius: var(--radius-xl);
+  background: var(--surface-raised);
+  box-shadow:
+    0 0 0 1px var(--rim),
+    var(--shadow-float);
+  color: var(--ink-1);
+  font: var(--weight-regular) var(--text-md) / var(--leading-md) var(--font-ui);
+  overflow: hidden;
+  animation: surf-pop var(--dur-pop) var(--ease-out);
+}
+
+.modal.prompt {
+  width: 400px;
+}
+
+.modal.wide {
+  width: 640px;
+}
+
+.modal-head {
+  justify-content: space-between;
+  gap: var(--space-3);
+  height: auto;
+  padding: var(--space-3) var(--space-3) var(--space-2) var(--space-5);
+  background: none;
+  color: var(--ink-1);
+}
+
+.modal-head h2 {
+  margin: 0;
+  overflow: hidden;
+  color: var(--ink-1);
+  font: var(--weight-bold) var(--text-lg) / var(--leading-lg) var(--font-ui);
+  letter-spacing: var(--tracking-tight);
+  text-overflow: ellipsis;
+  user-select: none;
+}
+
+/* Close: a quiet key near the corner, its corner following the dialog's. */
+.modal-head .modal-close {
+  --key-ink: var(--ink-3);
+  position: static;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: max(var(--radius-xs), calc(var(--radius-xl) - var(--space-3)));
+  background: none;
+  box-shadow: none;
+  color: var(--key-ink);
+  transition: none;
+}
+
+.modal-head .modal-close:hover {
+  --key-ink: var(--ink-1);
+  transform: none;
+  box-shadow: none;
+}
+
+.modal-head .modal-close > .cap {
+  box-shadow: none;
+}
+
+.modal-body {
+  max-height: calc(100vh - 2 * max(var(--space-8), 12vh) - 52px);
+  padding: var(--space-2) var(--space-5) var(--space-5);
+  overflow: auto;
+}
+
+/* Its buttons: at the end, the primary last. */
+.dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+}
+
+.modal .muted {
+  color: var(--ink-3);
+}
+
+@keyframes surf-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes surf-pop {
+  from {
+    opacity: 0;
+    transform: translateY(var(--move-sm)) scale(var(--scale-pop-from));
+  }
+}
+
+/* Questions and confirmations. */
+.prompt-message {
+  margin: 0;
+  color: var(--ink-2);
+  font: var(--weight-regular) var(--text-md) / var(--leading-md) var(--font-ui);
+  text-wrap: pretty;
+}
+
+.prompt-label {
+  margin: 0 0 var(--space-2);
+  color: var(--ink-2);
+  font: var(--weight-medium) var(--text-sm) / var(--leading-sm) var(--font-ui);
+}
+
+.prompt-options {
+  justify-content: flex-start;
+  gap: var(--space-5);
+  margin: var(--space-4) 0 0;
+  font-size: var(--text-md);
+}
+
+.prompt-options label {
+  gap: var(--space-2);
+  color: var(--ink-1);
+}
+
+/* ---------- Settings ---------- */
+.settings {
+  gap: var(--space-3);
+  color: var(--ink-1);
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+}
+
+.settings h3 {
+  margin: var(--space-3) 0 0;
+  color: var(--ink-1);
+  font: var(--weight-bold) var(--text-md) / var(--leading-md) var(--font-ui);
+}
+
+.settings > h3:first-child {
+  margin-top: 0;
+}
+
+.settings .advanced-fields h3 {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-md);
+}
+
+.settings small {
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.settings .row:not(.wrap) {
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.settings .row.wrap {
+  gap: var(--space-3);
+}
+
+.settings .row > span.ok {
+  color: var(--good);
+}
+
+.settings .row > span.bad {
+  color: var(--bad);
+}
+
+.field-key {
+  min-width: 64px;
+}
+
+.text-field {
+  gap: var(--space-2);
+  color: var(--ink-2);
+  font: var(--weight-medium) var(--text-sm) / var(--leading-sm) var(--font-ui);
+}
+
+.text-field small {
+  font-weight: var(--weight-regular);
+}
+
+.account-card {
+  gap: var(--space-2);
+}
+
+.account-card .row.center {
+  gap: var(--space-3);
+}
+
+.modal .note {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  color: var(--ink-2);
+  font: var(--weight-regular) var(--text-sm) / var(--leading-sm) var(--font-ui);
+}
+
+.modal .note b {
+  color: var(--ink-1);
+  font-weight: var(--weight-bold);
+}
+
+.modal .note.ok,
+.modal .share-error,
+.modal .note.bad {
+  background: color-mix(in srgb, var(--good) 8%, var(--surface-raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--good) 24%, transparent);
+  color: var(--ink-1);
+}
+
+.modal .share-error,
+.modal .note.bad {
+  background: color-mix(in srgb, var(--bad) 8%, var(--surface-raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad) 24%, transparent);
+}
+
+.modal .note code,
+.settings small code {
+  padding: 1px 4px;
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--ink-1) 7%, transparent);
+  color: var(--ink-1);
+  font-family: var(--font-code);
+  font-size: var(--text-xs);
+}
+
+.modal .note a,
+.modal .link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--select);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.modal .note a:hover,
+.modal .link-btn:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.modal .link-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
+/* A choice of a few: one bordered list, the chosen row in the selection colour. */
+.settings .radio-row {
+  gap: 0;
+  border: 1px solid var(--rim-strong);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.settings .radio-row label {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: start;
+  gap: 2px var(--space-3);
+  padding: var(--space-3);
+  color: var(--ink-1);
+  cursor: pointer;
+  transition: background-color var(--dur-quick) var(--ease-out);
+}
+
+.settings .radio-row label + label {
+  border-top: 1px solid var(--rim);
+}
+
+.settings .radio-row label:hover {
+  background: var(--surface-hover);
+}
+
+.settings .radio-row label:has(input:checked) {
+  background: var(--select-soft);
+}
+
+.settings .radio-row input {
+  grid-row: 1 / span 2;
+  margin-top: 1px;
+}
+
+.settings .radio-row b {
+  font-weight: var(--weight-medium);
+}
+
+.settings .radio-row .muted {
+  grid-column: 2;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+/* Advanced: a quiet disclosure under a hairline. */
+.settings .advanced {
+  margin-top: var(--space-1);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--rim);
+}
+
+.settings .advanced > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: fit-content;
+  margin: 0;
+  color: var(--ink-2);
+  font: var(--weight-medium) var(--text-md) / var(--leading-md) var(--font-ui);
+  list-style: none;
+  cursor: pointer;
+}
+
+.settings .advanced > summary::-webkit-details-marker {
+  display: none;
+}
+
+.settings .advanced > summary::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  margin: 0 2px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+  transition: transform var(--dur-quick) var(--ease-out);
+}
+
+.settings .advanced[open] > summary::before {
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.settings .advanced > summary:hover {
+  color: var(--ink-1);
+}
+
+.settings .advanced > summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
+.advanced-fields {
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+/* ---------- Share ---------- */
+.modal.share-modal {
+  width: 560px;
+}
+
+.share-modal .modal-body {
+  padding: var(--space-2) var(--space-5) var(--space-5);
+}
+
+.share-top {
+  gap: var(--space-4);
+  align-items: flex-start;
+}
+
+/* The stage's picture, as tall as the two fields beside it. */
+.share-thumb {
+  position: relative;
+  flex: 0 0 176px;
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  color: var(--ink-3);
+  font: var(--weight-medium) var(--text-md) / var(--leading-md) var(--font-ui);
+}
+
+.share-thumb::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--image-outline);
+  pointer-events: none;
+}
+
+.share-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.share-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.share-field > span {
+  margin: 0;
+  color: var(--ink-2);
+  font: var(--weight-medium) var(--text-sm) / var(--leading-sm) var(--font-ui);
+}
+
+.share-field .prompt-input {
+  height: var(--hit-min);
+  margin: 0;
+}
+
+.share-top + .share-field {
+  margin-top: var(--space-3);
+}
+
+.share-note {
+  margin: var(--space-3) 0 0;
+  color: var(--ink-3);
+  font: var(--weight-regular) var(--text-sm) / var(--leading-sm) var(--font-ui);
+}
+
+.modal .share-error {
+  margin: var(--space-3) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  font: var(--weight-regular) var(--text-sm) / var(--leading-sm) var(--font-ui);
+}
+
+.share-busy {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-right: auto;
+  color: var(--ink-2);
+  font: var(--weight-medium) var(--text-md) / var(--leading-md) var(--font-ui);
+}
+
+.share-busy::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  corner-shape: round;
+  box-shadow: inset 0 0 0 1.5px var(--rim-strong);
+  border-top: 1.5px solid var(--ink-2);
+  box-sizing: border-box;
+  animation: surf-spin 700ms linear infinite;
+}
+
+@keyframes surf-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.share-lead {
+  margin: 0 0 var(--space-3);
+  color: var(--ink-2);
+  font: var(--weight-regular) var(--text-md) / var(--leading-md) var(--font-ui);
+}
+
+.share-link {
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.share-link .prompt-input {
+  flex: 1;
+  height: var(--hit-min);
+  margin: 0;
+  font-family: var(--font-code);
+  font-size: var(--text-sm);
+}
+
+/* ---------- Problems ---------- */
+.problems-modal .modal-body {
+  padding: 0 var(--space-5) var(--space-5);
+}
+
+.problems-modal .info-body:first-child {
+  margin-top: var(--space-2);
+}
+
+/* Tabs as in the side panel: ink and an underline. */
+.info-tabs {
+  gap: 2px;
+  margin: 0 calc(-1 * var(--space-5)) var(--space-3);
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--rim);
+}
+
+.info-tab {
+  position: relative;
+  gap: 6px;
+  height: 36px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--ink-3);
+  font: var(--weight-medium) var(--text-md) / 1 var(--font-ui);
+}
+
+.info-tab:hover,
+.info-tab.active {
+  background: none;
+  color: var(--ink-1);
+}
+
+.info-tab.active::after {
+  content: '';
+  position: absolute;
+  left: var(--space-2);
+  right: var(--space-2);
+  bottom: -1px;
+  height: 2px;
+  background: var(--ink-1);
+}
+
+.info-tab:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+  border-radius: var(--radius-xs);
+}
+
+.info-tab .count {
+  min-width: 18px;
+  padding: 1px 5px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken);
+  color: var(--ink-2);
+  font: var(--weight-medium) var(--text-xs) / var(--leading-xs) var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+.info-tab .count.bad {
+  background: color-mix(in srgb, var(--bad) 14%, transparent);
+  color: var(--bad);
+}
+
+.info-body {
+  color: var(--ink-1);
+  font: var(--weight-regular) var(--text-md) / var(--leading-md) var(--font-ui);
+}
+
+.info-body p {
+  margin: 0 0 var(--space-2);
+}
+
+.problems {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.problem {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  color: var(--ink-2);
+}
+
+.problem.warning {
+  border: 0;
+  background: var(--surface-sunken);
+}
+
+.problem.error {
+  border: 0;
+  background: color-mix(in srgb, var(--bad) 8%, var(--surface-raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad) 22%, transparent);
+}
+
+.problem b {
+  color: var(--ink-1);
+  font: var(--weight-medium) var(--text-sm) / var(--leading-sm) var(--font-ui);
+}
+
+.problems .fix-btn {
+  align-self: flex-start;
+  height: auto;
+  margin-top: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--key-ink);
+  font: inherit;
+  opacity: 1;
+}
+
+.console .log {
+  padding: var(--space-1) 0;
+  border-bottom: 1px solid var(--rim);
+  color: var(--ink-1);
+  font: var(--weight-regular) var(--text-xs) / var(--leading-xs) var(--font-code);
+}
+
+.console .log.warn {
+  color: var(--ink-2);
+}
+
+.console .log.error {
+  color: var(--bad);
+}
+
+.code-toolbar {
+  --hit-min: 28px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  color: var(--ink-3);
+}
+
+.code-toolbar select {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  font-weight: var(--weight-medium);
+}
+
+.code-view {
+  padding: var(--space-2) 0;
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  color: var(--ink-1);
+  font: var(--weight-regular) var(--text-xs) / 1.6 var(--font-code);
+}
+
+.code-view .ln {
+  color: var(--ink-disabled);
+}
+
+/* ---------- The toast: a small raised note under the top bar ---------- */
+.toast,
+.home ~ .toast {
+  top: calc(var(--topbar-h) + var(--space-3));
+  left: 50%;
+  right: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  max-width: min(480px, calc(100vw - 2 * var(--space-4)));
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow:
+    0 0 0 1px var(--rim),
+    var(--shadow-float);
+  color: var(--ink-1);
+  font: var(--weight-regular) var(--text-md) / var(--leading-md) var(--font-ui);
+  transform: none;
+  translate: -50% 0;
+  animation: surf-drop var(--dur-pop) var(--ease-out);
+}
+
+.toast.error {
+  border: 0;
+  background: var(--surface-raised);
+  box-shadow:
+    0 0 0 1px var(--rim),
+    var(--shadow-float);
+}
+
+.toast > .icon {
+  margin-top: 1px;
+  color: var(--bad);
+}
+
+/* With a dialog open (Settings opens with a toast when a key is missing), the toast goes to the bottom, clear of it. */
+.modal-backdrop ~ .toast {
+  top: auto;
+  bottom: var(--space-6);
+  animation-name: surf-rise;
+}
+
+@keyframes surf-rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--move-sm));
+  }
+}
+
+@media (max-width: 640px) {
+  .toast,
+  .home ~ .toast {
+    left: var(--space-4);
+    right: var(--space-4);
+    max-width: none;
+    translate: none;
+  }
+}
+
+/* ---------- Reduced motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .modal,
+  .modal-backdrop,
+  .style-list,
+  .toast,
+  .dial-card {
+    animation: none;
+  }
+
+  .dial-thumb,
+  .dial-fill {
+    transition: none;
+  }
+}

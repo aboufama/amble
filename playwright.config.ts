@@ -14,8 +14,8 @@ export default defineConfig({
   reporter: 'list',
   use: {
     baseURL: `http://localhost:${port}`,
-    // The tests start in the editor with every block in the palette. (Home, where a first visit
-    // starts, and the simple palette have their own tests: e2e/start.spec.ts.)
+    // The tests start in the editor with every block in the palette, inside the game (its blocks). (Home,
+    // where a first visit starts, the simple palette and the map have their own tests: e2e/start.spec.ts, e2e/map.spec.ts.)
     storageState: {
       cookies: [],
       origins: [
@@ -24,6 +24,8 @@ export default defineConfig({
           localStorage: [
             { name: 'amble:start', value: 'seen' },
             { name: 'amble:palette', value: 'all' },
+            { name: 'amble:view', value: 'inside' },
+            { name: 'amble:blocks', value: 'on' },
           ],
         },
       ],

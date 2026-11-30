@@ -197,6 +197,8 @@ function withoutModels<T extends Target>(t: T, none: () => ImageAsset[]): T {
  * built for 3D builds again. 3D models and builds that the switch left in 2D projects go too.
  */
 function to2d(project: Project): Project {
+  // A 3D game made with today's engine stays 3D.
+  if (project.engine3d && project.mode === '3d') return project;
   const was3d = project.mode === '3d';
   const compiled = project.compiled?.mode === '2d' ? project.compiled : null;
   const assets = [...[project.stage, ...project.sprites].flatMap((t) => t.costumes), ...(compiled?.assets ?? [])];

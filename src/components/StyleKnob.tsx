@@ -3,13 +3,14 @@ import { presetOf, STYLE_PRESETS } from '../project/styles';
 import { projectStyle } from '../project/controls';
 import { setStyle } from '../actions';
 import { useStore } from '../store';
-import { BrushIcon, CaretDownIcon } from './icons';
+import { Icon, Key } from './Keys';
+import { LineIcon } from './LineIcons';
 
 interface StyleKnobProps {
   /** The art style's words: a preset's, the author's own, or '' for none. */
   value: string;
   onChange(words: string): void;
-  /** 'bar' for the top bar (white on purple), 'page' for the home screen. */
+  /** 'bar' for the top bar, 'page' for the home screen. */
   look?: 'bar' | 'page';
 }
 
@@ -123,9 +124,9 @@ export function StyleKnob({ value, onChange, look = 'bar' }: StyleKnobProps) {
         title={open ? undefined : value ? `Art style: ${value}` : 'Art style: none yet. Pick how the game looks.'}
         onClick={toggle}
       >
-        {preset ? <span className="style-swatch" data-style={preset.id} aria-hidden="true" /> : <BrushIcon size={17} />}
+        {preset ? <span className="style-swatch" data-style={preset.id} aria-hidden="true" /> : own ? <Icon name="pencil" size={16} /> : <span className="style-swatch none" aria-hidden="true" />}
         <span className="style-knob-name">{name}</span>
-        <CaretDownIcon size={16} className="dropdown-caret" />
+        <LineIcon name="chevron" className="dropdown-caret" />
       </button>
       {open && (
         <div className="style-list" role="menu" aria-label="Art style" ref={list} tabIndex={-1} style={{ ...place, width: LIST_WIDTH }}>
@@ -140,7 +141,7 @@ export function StyleKnob({ value, onChange, look = 'bar' }: StyleKnobProps) {
           <div className="style-more">
             {custom === null ? (
               <button type="button" role="menuitemradio" aria-checked={own} className={own ? 'on' : ''} title="Type a style" onClick={() => setCustom('')}>
-                <BrushIcon size={16} />
+                <Icon name="pencil" size={16} />
                 <span>Custom…</span>
               </button>
             ) : (
@@ -152,9 +153,9 @@ export function StyleKnob({ value, onChange, look = 'bar' }: StyleKnobProps) {
                 }}
               >
                 <input autoFocus value={custom} maxLength={200} placeholder="e.g. pixel art" aria-label="Your own art style" onChange={(e) => setCustom(e.target.value)} />
-                <button type="submit" className="btn primary small" disabled={!custom.trim()}>
+                <Key type="submit" kind="accent" small disabled={!custom.trim()}>
                   Use
-                </button>
+                </Key>
               </form>
             )}
             <button type="button" role="menuitemradio" aria-checked={!value} className={!value ? 'on' : ''} title="No style" onClick={() => choose('')}>

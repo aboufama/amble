@@ -12,15 +12,18 @@ import { handleHubApi, hubOptions } from './api/hub.ts';
 const root = path.dirname(fileURLToPath(import.meta.url));
 
 /**
- * The game player (Phaser + the Amble engine) runs inside a sandboxed iframe with an
- * opaque origin. It is bundled separately into a classic script, `amble-player.js`,
- * which the iframe loads with a plain <script src> (no CORS needed).
+ * The game players run inside a sandboxed iframe with an opaque origin. Each is bundled separately
+ * into a classic script the iframe loads with a plain <script src> (no CORS needed):
+ * `amble-player.js` (Phaser + the 2D engine) and `amble-player-3d.js` (Three.js + the 3D engine).
  */
 function playerRuntime(): Plugin {
-  const entry = path.join(root, 'src/engine/index.ts');
-  let cached: Promise<string> | null = null;
+  const players = [
+    { file: 'amble-player.js', entry: path.join(root, 'src/engine/index.ts'), dirs: ['engine'] },
+    { file: 'amble-player-3d.js', entry: path.join(root, 'src/engine3d/index.ts'), dirs: ['engine', 'engine3d', 'model3d'] },
+  ];
+  const cached = new Map<string, Promise<string>>();
 
-  const bundle = async (minify: boolean): Promise<string> => {
+  const bundle = async (entry: string, minify: boolean): Promise<string> => {
     const result = await build({
       entryPoints: [entry],
       bundle: true,
@@ -40,20 +43,24 @@ function playerRuntime(): Plugin {
     name: 'amble-player-runtime',
     configureServer(server) {
       server.watcher.on('change', (file) => {
-        if (file.includes(`${path.sep}src${path.sep}engine${path.sep}`) || file.endsWith('protocol.ts')) cached = null;
+        for (const p of players) {
+          if (file.endsWith('protocol.ts') || p.dirs.some((d) => file.includes(`${path.sep}src${path.sep}${d}${path.sep}`))) cached.delete(p.file);
+        }
       });
       server.middlewares.use((req, res, next) => {
         const url = (req.url ?? '').split('?')[0];
-        if (url === '/amble-player.js') {
-          cached ??= bundle(false);
-          cached.then(
-            (js) => {
+        const player = players.find((p) => url === `/${p.file}`);
+        if (player) {
+          let js = cached.get(player.file);
+          if (!js) cached.set(player.file, (js = bundle(player.entry, false)));
+          js.then(
+            (text) => {
               res.setHeader('content-type', 'text/javascript; charset=utf-8');
               res.setHeader('cache-control', 'no-cache');
-              res.end(js);
+              res.end(text);
             },
             (err: Error) => {
-              cached = null;
+              cached.delete(player.file);
               res.statusCode = 500;
               res.end(`console.error(${JSON.stringify(String(err.message))})`);
             },
@@ -64,7 +71,7 @@ function playerRuntime(): Plugin {
       });
     },
     async generateBundle() {
-      this.emitFile({ type: 'asset', fileName: 'amble-player.js', source: await bundle(true) });
+      for (const p of players) this.emitFile({ type: 'asset', fileName: p.file, source: await bundle(p.entry, true) });
     },
   };
 }

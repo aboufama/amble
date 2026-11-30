@@ -28,7 +28,7 @@ describe('the lean reply', () => {
   it('can check its numbers between the cast and the code', () => {
     expect(leanSchema(false)).toBe(LEAN_SCHEMA);
     const s = leanSchema(true);
-    expect(s.required).toEqual(['title', 'howToPlay', 'cast', 'backdrops', 'sounds', 'balance', 'pieces', 'sprites', 'warnings', 'questions']);
+    expect(s.required).toEqual(['title', 'howToPlay', 'cast', 'backdrops', 'sounds', 'map', 'balance', 'pieces', 'sprites', 'warnings', 'questions']);
     expect(Object.keys(s.properties)).toEqual(s.required);
   });
 

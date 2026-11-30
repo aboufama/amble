@@ -7,7 +7,10 @@ export type WorldMode = '2d' | '3d';
 
 export type RotationStyleName = 'all around' | 'left-right' | "don't rotate";
 
-export interface RunCostume {
+/** A costume: a picture (2D), or a 3D model (3D games: characters' looks and the stage's props). */
+export type RunCostume = RunImageCostume | RunModelCostume;
+
+export interface RunImageCostume {
   name: string;
   /** A bitmap or SVG image. */
   kind: 'image';
@@ -19,6 +22,20 @@ export interface RunCostume {
   /** Rotation center in image pixels. */
   centerX: number;
   centerY: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * A 3D model (see design/3d-spec.md): a character's look, or (on the stage) a prop that the world
+ * code places by name. `width` and `height` are its natural size in meters (a character's height
+ * comes from its target's `height` first).
+ */
+export interface RunModelCostume {
+  name: string;
+  kind: 'model';
+  /** The model recipe, as text. */
+  model: string;
   width: number;
   height: number;
 }
@@ -40,8 +57,12 @@ export interface RunTarget {
   /** 1-based, like Scratch. */
   costumeNumber: number;
   x: number;
+  /** 2D: up the stage. Not used in 3D. */
   y: number;
+  /** 3D: where it starts along z, in meters (x is across). 0 in 2D. */
   z: number;
+  /** 3D: how tall the character is, in meters (missing: its model's own size). */
+  height?: number;
   size: number;
   direction: number;
   visible: boolean;

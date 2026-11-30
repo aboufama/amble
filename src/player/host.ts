@@ -1,4 +1,4 @@
-import { CHANNEL, type FromPlayer, type PlayerError, type RunPackage, type ToPlayer } from './protocol';
+import { CHANNEL, type FromPlayer, type PlayerError, type RunPackage, type ToPlayer, type WorldMode } from './protocol';
 
 export interface PlayerHandlers {
   onState?(state: 'idle' | 'running' | 'paused' | 'stopped'): void;
@@ -10,9 +10,9 @@ export interface PlayerHandlers {
 
 const base = (): string => new URL(import.meta.env?.BASE_URL ?? '/', window.location.href).href;
 
-/** URL of the bundled player runtime (Phaser + the Amble engine). */
-export function playerScriptUrl(): string {
-  return new URL('amble-player.js', base()).href;
+/** URL of the bundled player runtime: Phaser + the 2D engine, or Three.js + the 3D engine. */
+export function playerScriptUrl(mode: WorldMode = '2d'): string {
+  return new URL(mode === '3d' ? 'amble-player-3d.js' : 'amble-player.js', base()).href;
 }
 
 /**
@@ -20,7 +20,7 @@ export function playerScriptUrl(): string {
  * Content-Security-Policy that blocks all network access, so compiled game code can't read
  * editor data (like your API key) or send anything anywhere.
  */
-export function playerSrcdoc(): string {
+export function playerSrcdoc(mode: WorldMode = '2d'): string {
   const origin = window.location.origin;
   const csp = [
     "default-src 'none'",
@@ -32,12 +32,14 @@ export function playerSrcdoc(): string {
     'font-src data:',
     'worker-src blob:',
   ].join('; ');
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><title>Amble player</title></head><body><script src="${playerScriptUrl()}"></script></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><title>Amble player</title></head><body><script src="${playerScriptUrl(mode)}"></script></body></html>`;
 }
 
-/** Owns one player iframe and speaks its message protocol. */
+/** Owns one player iframe and speaks its message protocol. A 3D package swaps in the 3D player (and back). */
 export class PlayerHost {
-  readonly iframe: HTMLIFrameElement;
+  iframe: HTMLIFrameElement;
+  /** Which player the iframe runs. */
+  mode: WorldMode = '2d';
   private ready = false;
   private queue: ToPlayer[] = [];
   private readonly onPointerUp = () => {
@@ -51,19 +53,35 @@ export class PlayerHost {
   };
 
   constructor(
-    container: HTMLElement,
+    private readonly container: HTMLElement,
     private readonly handlers: PlayerHandlers,
   ) {
+    this.iframe = this.makeFrame();
+    window.addEventListener('message', this.onMessage);
+    window.addEventListener('pointerup', this.onPointerUp, true);
+    container.append(this.iframe);
+  }
+
+  private makeFrame(): HTMLIFrameElement {
     const iframe = document.createElement('iframe');
     iframe.className = 'player-frame';
     iframe.title = 'Game stage';
     iframe.setAttribute('sandbox', 'allow-scripts allow-pointer-lock');
     iframe.setAttribute('allow', 'autoplay; fullscreen');
-    iframe.srcdoc = playerSrcdoc();
-    this.iframe = iframe;
-    window.addEventListener('message', this.onMessage);
-    window.addEventListener('pointerup', this.onPointerUp, true);
-    container.append(iframe);
+    iframe.srcdoc = playerSrcdoc(this.mode);
+    return iframe;
+  }
+
+  /** Rebuilds the iframe with the other player (2D or 3D); messages wait for its hello. */
+  private switchMode(mode: WorldMode): void {
+    if (mode === this.mode) return;
+    this.mode = mode;
+    this.ready = false;
+    this.queue = this.queue.filter((m) => m.type !== 'load');
+    const next = this.makeFrame();
+    this.iframe.replaceWith(next);
+    if (!next.isConnected) this.container.append(next);
+    this.iframe = next;
   }
 
   private handle(msg: FromPlayer): void {
@@ -141,6 +159,7 @@ export class PlayerHost {
   }
 
   load(pkg: RunPackage, start = false): void {
+    this.switchMode(pkg.mode === '3d' ? '3d' : '2d');
     this.send({ type: 'load', pkg, start });
   }
 

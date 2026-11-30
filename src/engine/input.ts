@@ -86,7 +86,7 @@ export class Input {
     };
     on(window, 'keydown', (e) => {
       if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', 'Tab'].includes(e.key)) e.preventDefault();
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) e.preventDefault();
       if (!e.repeat) this.keyDown(keyFromEvent(e.key, e.code));
     });
     on(window, 'keyup', (e) => this.keyUp(keyFromEvent(e.key, e.code)));

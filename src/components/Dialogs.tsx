@@ -4,7 +4,7 @@ import { CHATGPT_MODEL_NAME, hasServerKey, listModels, resolveTransport, type Re
 import { MODES, modeOf, modeSettings, SUGGESTED_MODELS, type ModeId } from '../compiler/models';
 import { cancelChatGptSignIn, refreshChatGpt, signInWithChatGpt, signOutOfChatGpt } from '../actions';
 import { answerPrompt } from '../prompt';
-import { XIcon } from './icons';
+import { Icon, Key } from './Keys';
 import { DEV_TOOLS } from './ProblemsDialog';
 
 export function Modal({ title, onClose, children, wide, className = '' }: { title: string; onClose(): void; children: ReactNode; wide?: boolean; className?: string }) {
@@ -18,9 +18,9 @@ export function Modal({ title, onClose, children, wide, className = '' }: { titl
       <div className={`modal ${wide ? 'wide' : ''} ${className}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
           <h2>{title}</h2>
-          <button className="modal-close" onClick={onClose} aria-label="Close">
-            <XIcon size={14} strokeWidth={3} />
-          </button>
+          <Key small icon className="modal-close" onClick={onClose} aria-label="Close">
+            <Icon name="x" size={16} />
+          </Key>
         </div>
         <div className="modal-body">{children}</div>
       </div>
@@ -40,9 +40,9 @@ function SignInCard() {
       <div className="account-card">
         <p className="note ok">You're signed in, so Amble can build blocks written in your own words.</p>
         <div className="row">
-          <button className="btn small" onClick={signOutOfChatGpt}>
+          <Key small onClick={signOutOfChatGpt}>
             Sign out
-          </button>
+          </Key>
         </div>
       </div>
     );
@@ -59,9 +59,9 @@ function SignInCard() {
           )}
         </p>
         <div className="row">
-          <button className="btn small" onClick={() => void cancelChatGptSignIn()}>
+          <Key small onClick={() => void cancelChatGptSignIn()}>
             Cancel
-          </button>
+          </Key>
         </div>
       </div>
     );
@@ -69,9 +69,9 @@ function SignInCard() {
   return (
     <div className="account-card">
       <div className="row center">
-        <button className="btn primary" onClick={() => void signInWithChatGpt()}>
+        <Key kind="accent" onClick={() => void signInWithChatGpt()}>
           Sign in
-        </button>
+        </Key>
         <small className="muted">Signing in lets Amble build blocks written in your own words.</small>
       </div>
       {codex.login.error && <p className="note bad">Signing in didn't finish. Try again.</p>}
@@ -171,9 +171,9 @@ export function SettingsDialog() {
           autoComplete="off"
           spellCheck={false}
         />
-        <button className="btn small" onClick={() => setShowKey((v) => !v)}>
+        <Key className="field-key" onClick={() => setShowKey((v) => !v)}>
           {showKey ? 'Hide' : 'Show'}
-        </button>
+        </Key>
       </div>
       <small className="muted">
         {server ? 'Optional here: this site builds with its own key. Your key, if you add one, is used instead and stays in this browser.' : 'A key lets Amble build blocks written in your own words. It stays in this browser.'}
@@ -260,9 +260,9 @@ export function SettingsDialog() {
               <input value={settings.baseUrl} onChange={(e) => setSettings({ baseUrl: e.target.value })} />
             </label>
             <div className="row">
-              <button className="btn" onClick={() => void testConnection()}>
+              <Key onClick={() => void testConnection()}>
                 Test connection
-              </button>
+              </Key>
               {test && <span className={test.ok ? 'ok' : 'bad'}>{test.message}</span>}
             </div>
           </div>
@@ -284,7 +284,8 @@ export function Toast() {
   if (!toast || !visible) return null;
   return (
     <div className={`toast ${toast.tone}`} role="status" onClick={() => setVisible(false)}>
-      {toast.message}
+      {toast.tone === 'error' && <Icon name="warn" size={16} />}
+      <span className="toast-text">{toast.message}</span>
     </div>
   );
 }
@@ -317,16 +318,16 @@ export function PromptDialog() {
   if (!prompt) return null;
   const ok = () => answerPrompt({ value, scope });
   const main = (
-    <button className={`ok ${prompt.danger ? 'danger' : ''}`} onClick={ok} autoFocus={kind !== 'prompt'}>
+    <Key kind="accent" className={`ok ${prompt.danger ? 'danger' : ''}`} onClick={ok} autoFocus={kind !== 'prompt'}>
       {prompt.confirmLabel ?? 'OK'}
-    </button>
+    </Key>
   );
   if (kind !== 'prompt') {
     return (
       <Modal title={prompt.title} onClose={() => answerPrompt(null)} className={`prompt ${kind}`}>
         <p className="prompt-message">{prompt.label}</p>
-        <div className="prompt-buttons">
-          {kind === 'confirm' && <button onClick={() => answerPrompt(null)}>Cancel</button>}
+        <div className="dialog-actions">
+          {kind === 'confirm' && <Key onClick={() => answerPrompt(null)}>Cancel</Key>}
           {main}
         </div>
       </Modal>
@@ -356,8 +357,8 @@ export function PromptDialog() {
           </label>
         </div>
       )}
-      <div className="prompt-buttons">
-        <button onClick={() => answerPrompt(null)}>Cancel</button>
+      <div className="dialog-actions">
+        <Key onClick={() => answerPrompt(null)}>Cancel</Key>
         {main}
       </div>
     </Modal>

@@ -70,8 +70,12 @@ const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM_
 
 // The editor, not Home (where a first visit starts).
 // (Only in the editor's own page: the player's sandboxed frame may not touch storage.)
+// The blocks view (as the e2e tests use it): this script plays with its flag and stage-size buttons.
 const inEditor = () => {
-  if (window === window.top) localStorage.setItem('amble:start', 'seen');
+  if (window !== window.top) return;
+  localStorage.setItem('amble:start', 'seen');
+  localStorage.setItem('amble:view', 'inside');
+  localStorage.setItem('amble:blocks', 'on');
 };
 const first = await browser.newPage({ ignoreHTTPSErrors: true });
 await first.addInitScript(inEditor);
@@ -113,7 +117,8 @@ async function build(id) {
       store.getState().setSettings({ apiKey: '', useChatGpt: false, model, reasoningEffort: effort, assetModel: assetModel || model, artMode: 'svg' });
       if (idea) {
         const { ideaProject } = await import('/src/project/idea.ts');
-        store.getState().setProject(ideaProject(idea.idea, idea.dial ?? 3, idea.style ?? ''));
+        // An idea's "mode" ("2d" | "3d") picks its world (default: 2D, as before).
+        store.getState().setProject(ideaProject(idea.idea, idea.dial ?? 3, idea.style ?? '', idea.mode === '3d' ? '3d' : '2d'));
       } else {
         const { EXAMPLES } = await import('/src/project/examples.ts');
         store.getState().setProject(EXAMPLES.find((e) => e.id === id).make());
