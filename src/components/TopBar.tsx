@@ -21,10 +21,13 @@ export function TopBar() {
   const codex = useStore((s) => s.codex);
   const signedIn = useStore((s) => s.settings.useChatGpt && s.codex?.auth === 'chatgpt');
   const compiling = useStore((s) => s.compile.status === 'running');
+  // Nothing to share before a game is made.
+  const built = useStore((s) => Boolean(s.project.compiled?.code.length));
   const restore = useStore((s) => s.restore);
   const setRestore = useStore((s) => s.setRestore);
   const server = useServerConfig();
-  const showSettings = DEV_TOOLS || (server !== null && !server.serverKey);
+  // Settings (keys, models) is for someone running their own copy: never on the hosted site.
+  const showSettings = DEV_TOOLS || (server !== null && !server.serverKey && !server.hosted);
   const [open, setOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
@@ -51,6 +54,8 @@ export function TopBar() {
 
   const act = (fn: () => void | Promise<void>) => async () => {
     setOpen(false);
+    // (The focus goes back to the key that opened the menu, not nowhere.)
+    moreRef.current?.querySelector<HTMLButtonElement>('.more-key')?.focus();
     try {
       await fn();
     } catch (err) {
@@ -69,9 +74,9 @@ export function TopBar() {
 
   return (
     <header className="topbar">
-      <Key small className="topbar-back" aria-label="Back to your projects" title="Back to Home: your projects, new games and the hub" onClick={() => useStore.getState().openHome(true)}>
+      <Key small className="topbar-back" aria-label="Back to your projects" onClick={() => useStore.getState().openHome(true)}>
         <Icon name="back" size={18} />
-        Your projects
+        <span className="topbar-label">Your projects</span>
       </Key>
       <label className="topbar-title">
         <input ref={titleRef} value={title} size={Math.max(8, Math.min(28, title.length + 1))} onChange={(e) => update((p) => void (p.title = e.target.value))} aria-label="Project title" placeholder="Untitled game" maxLength={60} />
@@ -81,9 +86,9 @@ export function TopBar() {
       </label>
       <span className="topbar-space" />
       <SpendMeter />
-      <Key small className="topbar-share" title="Put your game in the hub and get a link anyone can play" onClick={() => setDialog('share')}>
+      <Key small className="topbar-share" disabled={!built} onClick={() => setDialog('share')}>
         <Icon name="share" size={18} />
-        Share
+        <span className="topbar-label">Share</span>
       </Key>
       <div className="more" ref={moreRef}>
         <Key small icon className="more-key" aria-label="More" aria-haspopup="menu" aria-expanded={open} title="More" onClick={() => setOpen((o) => !o)}>
@@ -136,9 +141,12 @@ export function TopBar() {
             <button role="menuitem" onClick={act(async () => void (await exportGameHtml(await buildNow())))}>
               Export playable web page
             </button>
-            <button role="menuitem" title="Every build of this game in full, for finding out what went wrong" onClick={act(() => void downloadBuildHistory())}>
-              Download build history
-            </button>
+            {/* A developer's tool (every build in full, for finding out what went wrong): on the dev server, or with ?dev. */}
+            {DEV_TOOLS && (
+              <button role="menuitem" onClick={act(() => void downloadBuildHistory())}>
+                Download build history
+              </button>
+            )}
             <span className="more-rule" role="separator" />
             {restore && (
               <button
@@ -151,8 +159,8 @@ export function TopBar() {
                 Restore {restore.what}
               </button>
             )}
-            <button role="menuitem" disabled={compiling} title="Every part is made again, so it can come out different. It's a new version: the one before stays." onClick={act(() => void compile(undefined, { fresh: true }))}>
-              Build everything again
+            <button role="menuitem" disabled={compiling} onClick={act(() => void compile(undefined, { fresh: true }))}>
+              Make it again
             </button>
           </div>
         )}

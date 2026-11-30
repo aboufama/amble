@@ -58,7 +58,9 @@ export function ProblemsDialog() {
         {tab === 'problems' && (
           <div className="problems">
             {count === 0 && <p className="muted">No problems.</p>}
-            {errors.map((e, i) => (
+            {/* The errors themselves are a developer's reading: an author gets one plain line, and Fix. */}
+            {!DEV_TOOLS && errors.length > 0 && <p className="problem-plain">Something went wrong while playing.</p>}
+            {DEV_TOOLS && errors.map((e, i) => (
               <div key={`e${i}`} className="problem error">
                 <b>
                   {e.target ?? 'Game'}

@@ -6,8 +6,8 @@
  */
 import { create } from 'zustand';
 
-/** Show the spend counter in the menu bar. Debug only for now: set to false to hide it. */
-export const SPEND_DEBUG = true;
+/** The spend counter in the top bar is a developer's tool: it shows on the dev server, or with ?dev in the address. Never to the site's visitors. */
+export const SPEND_DEBUG = Boolean((import.meta as { env?: { DEV?: boolean } }).env?.DEV) || (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('dev'));
 
 /** US dollars per 1M tokens. */
 export interface Price {

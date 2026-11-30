@@ -279,7 +279,8 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
     useStore.getState().update((p) => void (p.asked = { idea: idea!, answers: answers ?? '' }));
     useStore.getState().setCompile({ progress: { stage: 'thinking', message: 'Thinking up your game', ...(starters?.seed ? { preview: { ...starters.seed, drawings: [...(starters.seed.drawings ?? [])] } } : {}) } });
   }
-  const picks = idea && !first ? askPlayer(idea, store.settings, controller.signal) : undefined;
+  // (The older way of asking, with choices while the game is written, is for builds that ask nothing first: a game made again keeps its answers and asks nothing.)
+  const picks = idea && !first && kept === undefined ? askPlayer(idea, store.settings, controller.signal) : undefined;
   const made = instant ? null : buildWords(building, idea);
   const done = (compiled: CompiledGame, wrote = true) => {
     // Another project was opened meanwhile: this build was for the one before.
@@ -298,10 +299,7 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
     traceEvent('built', { title: compiled.title, sprites: compiled.sprites.map((x) => x.name), assets: compiled.assets.length, warnings: compiled.warnings ?? [], revised: compiled.revised ?? [], wrote });
     if (made && wrote) for (const fn of builtListeners) fn({ words: made.words, aim: made.aim, before: made.before ?? project, beforePicture: made.picture, ...(traceId ? { trace: traceId } : {}) });
     const revised = compiled.revised ?? [];
-    if (revised.length) {
-      const n = revised.length;
-      useStore.getState().notify(`To fit your change, ${n} other block${n > 1 ? 's now work' : ' now works'} a little differently: ${revised.slice(0, 3).join('; ')}${n > 3 ? '…' : ''}`);
-    }
+    if (revised.length) useStore.getState().notify('A few other things changed to fit.');
     // A quiet build only shows the new version on the stage, unless the flag was pressed meanwhile.
     // Blocks may have changed while it ran: then the flag builds those first, instead of playing the old ones.
     flushBlocks();

@@ -13,6 +13,7 @@ import { useProblemCount } from './ProblemsDialog';
 import { Icon, Key } from './Keys';
 import { useGameMap } from './useGameMap';
 import { EngineAnimation } from './EngineAnimation';
+import { DEV_TOOLS } from './ProblemsDialog';
 import { is3d } from '../project/gameMap';
 import { answer, skipQuestions } from '../asking';
 import { onBusy } from '../compiler/openai';
@@ -273,6 +274,15 @@ function enginePops(preview: BuildPreview | undefined): Array<{ key: string; url
   return out;
 }
 
+/** Why a build didn't finish, in words for its author (the build's own error is for developers). */
+function whyNot(error: string | null | undefined): string {
+  const e = String(error ?? '');
+  if (/can't make that/i.test(e)) return "Amble can't make that. Try another idea.";
+  if (/quota|billing|credit|\b401\b|\b402\b|no api key|api key/i.test(e)) return "Amble can't build right now. Try later.";
+  if (/so many people|rate limit|\b429\b|busy/i.test(e)) return 'Lots of people are building. Press Play to try again.';
+  return "Didn't build. Press Play to try again.";
+}
+
 /** What the build is doing, in a few words. */
 function statusLine(p: CompileProgress, blocks: number, aim: string | null, newGame: boolean): string {
   if (p.stage === 'preparing' && p.message === 'Waiting for your answers') return 'Waiting for your answers…';
@@ -314,6 +324,9 @@ export function StagePanel() {
   const problems = useProblemCount();
   // New words (or a new brief) the flag will build first; exact blocks build instantly anyway.
   const needsAccount = useStore((s) => s.needsAccount);
+  // Turned away as busy (lots of games being made at once): the build waits its turn, and the console says so.
+  const [queued, setQueued] = useState(false);
+  useEffect(() => onBusy(setQueued), []);
   const dirty = useMemo(() => compileNeedsRequest(project), [project]) && !needsAccount;
 
   useEffect(() => {
@@ -430,14 +443,21 @@ export function StagePanel() {
       </Key>
       <div className="device-status" aria-live="polite">
         {compileState.status === 'error' ? (
-          <button className="device-status-text bad" title={compileState.error ?? undefined} onClick={startGame}>
+          <button className="device-status-text bad" title={DEV_TOOLS ? (compileState.error ?? undefined) : undefined} onClick={startGame}>
             <span className="live" />
-            Didn't build. Press Play to try again.
+            <span className="device-status-words">{whyNot(compileState.error)}</span>
           </button>
+        ) : needsAccount && !compiling ? (
+          <div className="device-status-text bad">
+            <span className="live" />
+            <span className="device-status-words">Amble can't build right now.</span>
+          </div>
         ) : (
           <div className="device-status-text">
             {(running || compiling) && <span className="live" />}
-            {compiling && progress ? statusLine(progress, buildingCount, wish?.aim ?? null, Boolean(makingGame)) : running ? howToPlay || 'Playing' : project.compiled ? 'Stopped' : ''}
+            <span className="device-status-words" title={!compiling && howToPlay ? howToPlay : undefined}>
+              {compiling && queued ? 'Waiting in line…' : compiling && progress ? statusLine(progress, buildingCount, wish?.aim ?? null, Boolean(makingGame)) : howToPlay && project.compiled ? howToPlay : running ? 'Playing' : project.compiled ? 'Stopped' : ''}
+            </span>
           </div>
         )}
         <div className={`device-progress ${compiling ? 'on' : ''}`}>

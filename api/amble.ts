@@ -8,8 +8,9 @@
  *
  * A hosted proxy spends the owner's money for anyone who opens the site, so in hosted mode it only
  * answers Amble's own page (same origin), only for Amble's three endpoints, only with the models
- * Amble uses, with a cap on output tokens and a per-visitor rate limit. None of that stops someone
- * determined to spoof a browser: also set a monthly budget on the key's OpenAI project.
+ * Amble uses and the providers it asks for, with the cap on output tokens each kind of request has in
+ * Amble, a per-visitor rate limit and one for the whole site. None of that stops someone determined
+ * to spoof a browser: also set a monthly budget on the key's OpenAI project.
  *
  * Self-contained on purpose (no local imports), so Vercel can bundle it as it is.
  */
@@ -38,6 +39,8 @@ export interface AmbleApiOptions {
   /** Requests per visitor (by IP) per window, hosted mode; 0 turns it off. Per server instance. */
   rateLimit: number;
   rateWindowMs: number;
+  /** Requests per hour over all visitors, hosted mode (AMBLE_SITE_LIMIT); 0 turns it off. Per server instance. */
+  siteLimit: number;
   /** The "Sign in with ChatGPT" bridge is there (dev server only). */
   codex: boolean;
   /** How often a waiting compile sends a heartbeat (ms). */
@@ -74,18 +77,21 @@ export function hostedOptions(env: Record<string, string | undefined>): AmbleApi
     allowedModels: list(env.AMBLE_MODELS, MODELS),
     allowedImageModels: list(env.AMBLE_IMAGE_MODELS, IMAGE_MODELS),
     maxOutputTokens: int(env.AMBLE_MAX_OUTPUT_TOKENS, 64_000),
-    maxBodyBytes: 2_000_000,
+    // Room for a game's whole code and the words about it, not for megabytes of someone's own prompt.
+    maxBodyBytes: 600_000,
     priority: env.AMBLE_PRIORITY === '1',
     // A classroom shares one address: 1,000 requests per 10 minutes is about 60 new games (a game is ~15 requests).
     rateLimit: int(env.AMBLE_RATE_LIMIT, 1000),
     rateWindowMs: 10 * 60_000,
+    // Everyone together: 20,000 requests an hour is over a thousand new games. Past that, something is draining the key.
+    siteLimit: int(env.AMBLE_SITE_LIMIT, 20_000),
     codex: false,
   };
 }
 
 /** Options for the dev/preview server on your computer: your own key, any model, no limits. */
 export function devOptions(env: Record<string, string | undefined>): AmbleApiOptions {
-  return { ...hostedOptions(env), hosted: false, maxBodyBytes: 20_000_000, priority: false, rateLimit: 0, codex: true };
+  return { ...hostedOptions(env), hosted: false, maxBodyBytes: 20_000_000, priority: false, rateLimit: 0, siteLimit: 0, codex: true };
 }
 
 function json(status: number, body: unknown, extra: Record<string, string> = {}): Response {
@@ -112,25 +118,40 @@ export function isOwnPage(request: Request): boolean {
 }
 
 const hits = new Map<string, number[]>();
+/** When each request of the last hour was let through, whoever sent it. */
+let siteHits: number[] = [];
+const SITE_WINDOW_MS = 60 * 60_000;
 
 function rateLimited(request: Request, opts: AmbleApiOptions): boolean {
-  if (!opts.hosted || opts.rateLimit <= 0) return false;
-  const ip = (request.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || request.headers.get('x-real-ip') || 'unknown';
+  if (!opts.hosted) return false;
   const now = (opts.now ?? Date.now)();
-  const recent = (hits.get(ip) ?? []).filter((t) => now - t < opts.rateWindowMs);
-  if (hits.size > 5000) hits.clear();
-  if (recent.length >= opts.rateLimit) {
-    hits.set(ip, recent);
-    return true;
+  // The whole site first: a crowd of addresses can't spend more than this between them.
+  if (opts.siteLimit > 0) {
+    if (siteHits.length && now - siteHits[0] >= SITE_WINDOW_MS) siteHits = siteHits.filter((t) => now - t < SITE_WINDOW_MS);
+    if (siteHits.length >= opts.siteLimit) return true;
   }
-  recent.push(now);
-  hits.set(ip, recent);
+  if (opts.rateLimit > 0) {
+    const ip = (request.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || request.headers.get('x-real-ip') || 'unknown';
+    const recent = (hits.get(ip) ?? []).filter((t) => now - t < opts.rateWindowMs);
+    // Too many addresses to remember: forget the ones with nothing recent (the others keep their counts).
+    if (hits.size > 5000) {
+      for (const [key, times] of hits) if (!times.length || now - times[times.length - 1] >= opts.rateWindowMs) hits.delete(key);
+    }
+    if (recent.length >= opts.rateLimit) {
+      hits.set(ip, recent);
+      return true;
+    }
+    recent.push(now);
+    hits.set(ip, recent);
+  }
+  if (opts.siteLimit > 0) siteHits.push(now);
   return false;
 }
 
 /** For tests: forget the rate limit's history. */
 export function resetRateLimit(): void {
   hits.clear();
+  siteHits = [];
 }
 
 const hostOf = (url: string) => {
@@ -159,6 +180,12 @@ function modelAllowed(model: unknown, allowed: string[], router = false): boolea
   return allowed.some((m) => name === m || (name.startsWith(`${m}-`) && /^\d{4}-\d{2}-\d{2}$/.test(name.slice(m.length + 1))));
 }
 
+/**
+ * The providers Amble asks OpenRouter for (src/compiler/harness.ts: providerOrder, plainProvider). They
+ * serve the site's models at the same price; a dearer endpoint of the same model isn't one of them.
+ */
+const PROVIDERS = ['azure', 'openai', 'amazon-bedrock'];
+
 /** OpenRouter's routing, as Amble sends it (src/compiler/openai.ts), and nothing else. */
 function routing(body: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -166,16 +193,44 @@ function routing(body: Record<string, unknown>): Record<string, unknown> {
   if (r && typeof r === 'object' && ['minimal', 'low', 'medium', 'high'].includes(String(r.effort))) out.reasoning = { effort: r.effort };
   const p = body.provider as Record<string, unknown> | undefined;
   if (p && typeof p === 'object') {
-    const names = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && /^[\w.\/-]{1,40}$/.test(x)).slice(0, 8) : undefined);
+    // (A list with none of Amble's providers in it is left out: OpenRouter then routes as it does by default.)
+    const names = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && PROVIDERS.includes(x)).slice(0, 8) : []);
     const provider: Record<string, unknown> = {};
     if (typeof p.require_parameters === 'boolean') provider.require_parameters = p.require_parameters;
     if (typeof p.allow_fallbacks === 'boolean') provider.allow_fallbacks = p.allow_fallbacks;
     if (p.sort === 'throughput' || p.sort === 'latency') provider.sort = p.sort;
-    if (names(p.only)) provider.only = names(p.only);
-    if (names(p.order)) provider.order = names(p.order);
+    if (names(p.only).length) provider.only = names(p.only);
+    if (names(p.order).length) provider.order = names(p.order);
     out.provider = provider;
   }
   return out;
+}
+
+/**
+ * The longest reply each kind of request may write, by its reply schema's name: what the page asks
+ * for at most (src/compiler/openai.ts OUTPUT_CAPS: three times its usual limit when the model reasons
+ * harder than "low", up to 64,000), so a script can't ask for more than Amble would.
+ */
+const USUAL_OUTPUT: Record<string, number> = {
+  amble_pieces: 24_000,
+  amble_cast: 16_000,
+  amble_code: 16_000,
+  amble_design: 8_000,
+  amble_outline: 8_000,
+  amble_ask: 1_000,
+  svg_art: 8_000,
+  svg_sheet: 12_000,
+  sound_recipe: 3_000,
+};
+/** A reply with no schema to hold it: a whole 3D game page, edits to one, a game written as text (the app asks for up to this with reasoning above "low", which counts toward it). */
+const PLAIN_OUTPUT = 64_000;
+/** A schema this table doesn't know. */
+const OTHER_OUTPUT = 16_000;
+
+function outputLimit(body: Record<string, unknown>, opts: AmbleApiOptions): number {
+  const name = (body.response_format as { json_schema?: { name?: unknown } } | null | undefined)?.json_schema?.name;
+  const most = typeof name !== 'string' ? PLAIN_OUTPUT : Object.hasOwn(USUAL_OUTPUT, name) ? Math.min(64_000, USUAL_OUTPUT[name] * 3) : OTHER_OUTPUT;
+  return Math.min(most, opts.maxOutputTokens);
 }
 
 const CHAT_KEYS = ['model', 'messages', 'response_format', 'stream', 'stream_options', 'reasoning_effort', 'max_completion_tokens'];
@@ -200,7 +255,8 @@ function guardBody(path: string, body: Record<string, unknown>, opts: AmbleApiOp
     const schema = (body.response_format as { json_schema?: { name?: unknown } } | undefined)?.json_schema?.name;
     if (opts.priority && !router && typeof schema === 'string' && schema.startsWith('amble_')) out.service_tier = 'priority';
     const asked = Number(out.max_completion_tokens);
-    out.max_completion_tokens = Number.isFinite(asked) && asked > 0 ? Math.min(asked, opts.maxOutputTokens) : opts.maxOutputTokens;
+    const most = outputLimit(body, opts);
+    out.max_completion_tokens = Number.isFinite(asked) && asked > 0 ? Math.min(asked, most) : most;
     return out;
   }
   if (path === 'images/generations') {

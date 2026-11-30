@@ -79,15 +79,20 @@ function playerRuntime(): Plugin {
 /**
  * Three.js for page games (3D games are pages the model writes: src/compiler/page.ts). A page runs in
  * a sandboxed frame with an opaque origin and imports `three` as a module, so Amble serves its own
- * copy at /lib/three/ for any origin to read: the build files, and the add-ons a game may use.
+ * copy for any origin to read: the build files, and the add-ons a game may use. Its version is in
+ * its address (THREE_PATH in src/player/pageFrame.ts says the same), so what is at an address never
+ * changes and browsers may keep it for good (vercel.json).
  */
+const THREE_VERSION = '0.187.0';
+const THREE_LIB = `lib/three@${THREE_VERSION}`;
 const THREE_ADDONS = ['postprocessing', 'shaders', 'objects', 'geometries', 'math', 'utils', 'effects', 'lines', 'environments', 'misc', 'modifiers', 'curves', 'helpers', 'lights', 'csm'];
 const THREE_BUILD = ['three.module.js', 'three.core.js'];
 function threeForPages(): Plugin {
   const from = path.join(root, 'node_modules/three');
-  /** The file a /lib/three/ address names, if it is one a page may load. */
+  /** The file a /lib/three@version/ address names, if it is one a page may load. */
   const fileFor = (url: string): string | null => {
-    const m = /^\/lib\/three\/(build|examples\/jsm)\/([\w./-]+\.js)$/.exec(url);
+    if (!url.startsWith(`/${THREE_LIB}/`)) return null;
+    const m = /^(build|examples\/jsm)\/([\w./-]+\.js)$/.exec(url.slice(THREE_LIB.length + 2));
     if (!m || m[2].includes('..')) return null;
     if (m[1] === 'build' ? !THREE_BUILD.includes(m[2]) : !THREE_ADDONS.includes(m[2].split('/')[0])) return null;
     const file = path.join(from, m[1], m[2]);
@@ -116,7 +121,10 @@ function threeForPages(): Plugin {
     closeBundle() {
       // (Only for the site's own build: `out` is where it was written.)
       if (!out || !existsSync(out)) return;
-      const to = path.join(out, 'lib/three');
+      // The address promises this version for good: a newer Three.js needs a new address (here and in pageFrame.ts).
+      const installed = (JSON.parse(readFileSync(path.join(from, 'package.json'), 'utf8')) as { version: string }).version;
+      if (installed !== THREE_VERSION) throw new Error(`Three.js ${installed} is installed, but pages load it from /${THREE_LIB}/: change THREE_VERSION in vite.config.ts and src/player/pageFrame.ts (and the path in vercel.json).`);
+      const to = path.join(out, THREE_LIB);
       mkdirSync(path.join(to, 'build'), { recursive: true });
       for (const f of THREE_BUILD) cpSync(path.join(from, 'build', f), path.join(to, 'build', f));
       for (const d of THREE_ADDONS) cpSync(path.join(from, 'examples/jsm', d), path.join(to, 'examples/jsm', d), { recursive: true });
@@ -202,15 +210,30 @@ function openaiProxy(env: Record<string, string>): Plugin {
   };
 }
 
+/**
+ * The headers the hosted site sends with its page (vercel.json), here too, so the tests run under them.
+ * The policy: the stage's frame can't take itself to another site (a frame here holds Amble's own
+ * documents and nothing else), and no other site can show Amble in a frame.
+ */
+const SITE_HEADERS = {
+  'Content-Security-Policy': "frame-src 'self' blob: data:; frame-ancestors 'self'",
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+};
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, root, '');
   return {
     // Relative asset paths, so the build works from any sub-path (e.g. GitHub Pages at /amble/).
     base: './',
     plugins: [react(), playerRuntime(), threeForPages(), openaiProxy(env)],
-    // Benchmarks serve over HTTPS (so HTTP/2, like the hosted site, without browsers' six requests at a time
-    // per site over HTTP/1.1): AMBLE_DEV_CERT and AMBLE_DEV_KEY name a certificate and its key.
-    ...(env.AMBLE_DEV_CERT && env.AMBLE_DEV_KEY ? { server: { https: { cert: readFileSync(env.AMBLE_DEV_CERT), key: readFileSync(env.AMBLE_DEV_KEY) } } } : {}),
+    server: {
+      headers: SITE_HEADERS,
+      // Benchmarks serve over HTTPS (so HTTP/2, like the hosted site, without browsers' six requests at a time
+      // per site over HTTP/1.1): AMBLE_DEV_CERT and AMBLE_DEV_KEY name a certificate and its key.
+      ...(env.AMBLE_DEV_CERT && env.AMBLE_DEV_KEY ? { https: { cert: readFileSync(env.AMBLE_DEV_CERT), key: readFileSync(env.AMBLE_DEV_KEY) } } : {}),
+    },
+    preview: { headers: SITE_HEADERS },
     build: {
       chunkSizeWarningLimit: 2500,
     },

@@ -6,6 +6,7 @@
  * longer than that anyway, so the build is no longer for it).
  */
 import { chatJson, type AiSettings, type Transport } from './openai';
+import { FOR_CHILDREN } from './kids';
 import { watchReply } from './stream';
 import { cleanStarter, MAX_STARTERS, type Starter } from './starters';
 import type { WorldMode } from '../project/types';
@@ -45,6 +46,7 @@ Ask about how it looks: the place or world it happens in, what the hero or the m
 - QUESTION_COUNT
 - Each question at most 7 words, in words a 7-year-old can read, naming the thing from their idea ("What does your dragon look like?").
 - 3 choices each: 1 to 4 words, things you can picture, clearly different from each other, every one of them fun. No "other" and no "you choose": the page adds that.
+- ${FOR_CHILDREN}
 
 Reply with JSON: { "questions": [{ "ask", "choices" }] }.`;
 
@@ -96,6 +98,8 @@ Ask about what THIS idea leaves open and what would make the game more fun and m
 - Name the things from their idea ("What is your dragon's secret power?"), never "your hero" or "your game".
 - At most 10 words each, in words a 7-year-old can read. Open questions only, with no suggested answers and no examples: the child writes their own, and every idea in the game is theirs.
 - Never about controls or buttons, and never something the idea already says.
+- Never ask about the child themself: their name, age, school, family or where they live.
+- ${FOR_CHILDREN}
 
 STARTERS
 

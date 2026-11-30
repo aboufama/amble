@@ -14,7 +14,7 @@ export function Versions() {
         <div className="versions-head">
           <span className="versions-title">Versions</span>
         </div>
-        <p className="versions-empty">Every change you make shows up here. Click one to go back to it.</p>
+        <p className="versions-empty">No versions yet.</p>
       </section>
     ) : (
       <section className="versions empty" aria-label="Versions">

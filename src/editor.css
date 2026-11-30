@@ -2453,3 +2453,101 @@ body,
   object-fit: contain;
   background: var(--surface-sunken, transparent);
 }
+
+/* The console's words: one line, cut with an ellipsis when the stage is narrow (how to play is in its tooltip, whole). */
+.device-status-words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* "Press Play.", in the console's own look (not the old editor's pill). */
+.view-map .stage-hint {
+  bottom: var(--space-3);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  font: var(--weight-medium) var(--text-sm) / var(--leading-sm) var(--font-ui);
+}
+
+/* ---------- The editor on a tablet or a phone: one column. The stage, the change bar, the map, then versions. ---------- */
+@media (max-width: 1023px) {
+  .app {
+    min-width: 0;
+  }
+
+  .view-map.gui-body,
+  .view-map.gui-body.stage-large {
+    flex-direction: column;
+    gap: var(--gutter);
+    padding: var(--gutter);
+    overflow-y: auto;
+  }
+
+  /* (The stage's column dissolves: the stage and the side panel take their own places in the one column.) */
+  .view-map.gui-body .stage-and-target,
+  .view-map.gui-body.stage-large .stage-and-target {
+    display: contents;
+  }
+
+  .view-map .stage-panel {
+    order: -2;
+    flex: none;
+    width: 100%;
+    max-width: 640px;
+    align-self: center;
+  }
+
+  .view-map .stage-panel .stage-shell {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 4 / 3;
+  }
+
+  .view-map .map-area {
+    order: -1;
+    flex: none;
+    margin: 0;
+  }
+
+  /* The change bar comes right under the stage: play, say what to change, see the map. */
+  .view-map .map-area > :not(.map-area-main) {
+    order: -1;
+  }
+
+  .view-map .map-area-main {
+    flex: none;
+    height: 62vh;
+    min-height: 360px;
+  }
+
+  .view-map .side-panel {
+    order: 1;
+    flex: none;
+    min-height: 180px;
+  }
+}
+
+/* A phone: the top bar keeps its icons and the game's name, and lets the labels go. */
+@media (max-width: 640px) {
+  .topbar {
+    gap: var(--space-1);
+    padding: 0 var(--space-2);
+  }
+
+  .topbar .topbar-label {
+    display: none;
+  }
+
+  .topbar-title {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .topbar-title input {
+    width: 100%;
+    min-width: 0;
+  }
+}

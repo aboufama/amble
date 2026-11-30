@@ -53,7 +53,6 @@ export async function openHubProject(id: string): Promise<Project> {
 }
 
 const SHARED = 'amble:shared';
-const AUTHOR = 'amble:author';
 
 /** The games this browser shared: hub id → its key (to update or remove it) and the project it came from. */
 export interface MyShare {
@@ -85,14 +84,6 @@ export function shareOf(projectId: string): { id: string; share: MyShare } | nul
   return hit ? { id: hit[0], share: hit[1] } : null;
 }
 
-export function savedAuthor(): string {
-  try {
-    return localStorage.getItem(AUTHOR) ?? '';
-  } catch {
-    return '';
-  }
-}
-
 export interface ShareDetails {
   title: string;
   author: string;
@@ -104,7 +95,11 @@ export interface ShareDetails {
 /** Shares the game (or updates the copy this browser shared before). Returns its hub id. */
 export async function shareToHub(project: Project, details: ShareDetails, update?: string): Promise<string> {
   const form = new FormData();
-  const gz = await new Response(new Blob([JSON.stringify(project)]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
+  // (The game is shared, not what its author wrote to make it: their answers to the questions and their notes stay here.)
+  const shared: Project = { ...project };
+  delete shared.asked;
+  delete (shared as { notes?: unknown }).notes;
+  const gz = await new Response(new Blob([JSON.stringify(shared)]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
   form.append('project', gz, 'game.amble.gz');
   if (details.thumb) form.append('thumb', await (await fetch(details.thumb)).blob(), 'thumb.jpg');
   form.append('title', details.title);
@@ -122,11 +117,6 @@ export async function shareToHub(project: Project, details: ShareDetails, update
   const all = myShares();
   all[body.id] = { key: body.key ?? mine!.key, projectId: project.id, title: details.title };
   saveShares(all);
-  try {
-    localStorage.setItem(AUTHOR, details.author);
-  } catch {
-    /* ignore */
-  }
   return body.id;
 }
 
@@ -159,24 +149,27 @@ export function myLikes(): Record<string, true> {
 }
 
 /**
- * Likes a game, or takes the like back. This browser remembers it either way; the hub counts it
- * when there is one (returns the game's count now, or null when the hub couldn't be told).
+ * Likes a game, or takes the like back. The hub is told first, and this browser remembers the like
+ * only once the hub has counted it (returns the game's count now). When the hub couldn't be told,
+ * or turned it down, returns null and nothing is remembered: the like is as it was.
  */
 export async function likeGame(id: string, on: boolean): Promise<number | null> {
-  const mine = myLikes();
-  if (on) mine[id] = true;
-  else delete mine[id];
-  try {
-    localStorage.setItem(LIKED, JSON.stringify(mine));
-  } catch {
-    /* private mode: the like lasts until the page closes */
-  }
   try {
     const res = await fetch(`/api/hub/like/${encodeURIComponent(id)}`, { method: on ? 'POST' : 'DELETE', headers: { 'x-amble-hub': '1' } });
     if (!res.ok) return null;
-    changedAt = Date.now();
     const body = (await res.json()) as { likes?: number };
-    return typeof body.likes === 'number' ? body.likes : null;
+    // A site without a hub may answer with a page instead of a count: that isn't a like either.
+    if (typeof body?.likes !== 'number') return null;
+    changedAt = Date.now();
+    const mine = myLikes();
+    if (on) mine[id] = true;
+    else delete mine[id];
+    try {
+      localStorage.setItem(LIKED, JSON.stringify(mine));
+    } catch {
+      /* private mode: the like lasts until the page closes */
+    }
+    return body.likes;
   } catch {
     return null;
   }

@@ -21,10 +21,15 @@ test("confirmations use Amble's dialog, never the browser's", async ({ page }) =
   await expect(deleteDialog).toBeHidden();
   await expect(amble).toBeVisible();
 
-  // Enter deletes it; Edit > Restore Sprite brings it back.
+  // Something that can't be undone starts on Cancel: Enter keeps the sprite. The Delete button deletes it; Edit > Restore Sprite brings it back.
   await amble.locator('.delete-button').click();
   await expect(deleteDialog).toBeVisible();
+  await expect(deleteDialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
   await page.keyboard.press('Enter');
+  await expect(deleteDialog).toBeHidden();
+  await expect(amble).toBeVisible();
+  await amble.locator('.delete-button').click();
+  await deleteDialog.getByRole('button', { name: 'Delete' }).click();
   await expect(page.locator('.sprite-tile')).toHaveCount(0);
   await page.getByRole('button', { name: /Edit/ }).click();
   await page.getByRole('menuitem', { name: 'Restore Sprite' }).click();

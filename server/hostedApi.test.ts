@@ -72,6 +72,18 @@ describe('hosted proxy to OpenRouter', () => {
     expect((await handleAmbleApi(own('/api/openai/chat/completions', chat('gpt-6.2-sol')), opts)).status).toBe(200);
   });
 
+  it('routes only to the providers Amble itself asks for', async () => {
+    const { opts, upstream } = router();
+    const sent = async (provider: unknown) => {
+      await handleAmbleApi(own('/api/openai/chat/completions', chat('openai/gpt-6.2-sol', { provider })), opts);
+      return JSON.parse(String(upstream.mock.calls.at(-1)![1].body)).provider;
+    };
+    // A dearer endpoint of the same model is dropped; Amble's own stay, in their order.
+    expect(await sent({ only: ['openai/ultrafast', 'openai'], order: ['openai/ultrafast', 'amazon-bedrock', 'azure', 'openai'], allow_fallbacks: false })).toEqual({ only: ['openai'], order: ['amazon-bedrock', 'azure', 'openai'], allow_fallbacks: false });
+    // None of Amble's: no list at all.
+    expect(await sent({ require_parameters: true, only: ['openai/ultrafast'], order: ['someone-else', 7, 'Azure'] })).toEqual({ require_parameters: true });
+  });
+
   it("doesn't pass routing on to OpenAI itself", async () => {
     const { opts, upstream } = hosted();
     await handleAmbleApi(own('/api/openai/chat/completions', chat('gpt-6.2-sol', { reasoning: { effort: 'low' }, provider: { only: ['azure'] } })), opts);
@@ -124,6 +136,36 @@ describe('hosted proxy', () => {
     expect(hostedOptions({}).priority).toBe(false);
   });
 
+  it('caps the output by the kind of request, at the most Amble itself asks for', async () => {
+    const schema = (name: string) => ({ response_format: { type: 'json_schema', json_schema: { name, strict: true, schema: {} } } });
+    const cap = async (site: ReturnType<typeof hosted>, extra: Record<string, unknown>) => {
+      await handleAmbleApi(own('/api/openai/chat/completions', chat('gpt-6.1-terra', extra)), site.opts);
+      return JSON.parse(String(site.upstream.mock.calls.at(-1)![1].body)).max_completion_tokens;
+    };
+    const site = hosted();
+    // Three times the request's usual limit (the room for reasoning), up to 64,000.
+    expect(await cap(site, { ...schema('amble_ask'), max_completion_tokens: 64_000 })).toBe(3000);
+    expect(await cap(site, { ...schema('svg_art'), max_completion_tokens: 64_000 })).toBe(24_000);
+    expect(await cap(site, { ...schema('svg_sheet'), max_completion_tokens: 64_000 })).toBe(36_000);
+    expect(await cap(site, { ...schema('amble_code'), max_completion_tokens: 64_000 })).toBe(48_000);
+    expect(await cap(site, { ...schema('amble_pieces'), max_completion_tokens: 999_999 })).toBe(64_000);
+    // Less than that is left as asked; nothing asked gets the cap.
+    expect(await cap(site, { ...schema('amble_pieces'), max_completion_tokens: 24_000 })).toBe(24_000);
+    expect(await cap(site, schema('sound_recipe'))).toBe(9000);
+    // No schema (a 3D game's page, edits to one, a game written as text): 40,000.
+    expect(await cap(site, { max_completion_tokens: 80_000 })).toBe(64_000);
+    expect(await cap(site, {})).toBe(64_000);
+    expect(await cap(site, { response_format: { type: 'json_object' }, max_completion_tokens: 80_000 })).toBe(64_000);
+    // A schema the table doesn't know: 16,000.
+    expect(await cap(site, { ...schema('model3d'), max_completion_tokens: 64_000 })).toBe(16_000);
+    expect(await cap(site, { ...schema('constructor'), max_completion_tokens: 64_000 })).toBe(16_000);
+    // And never above the site's own cap.
+    const small = hosted({ maxOutputTokens: 5000 });
+    expect(await cap(small, { ...schema('amble_pieces'), max_completion_tokens: 64_000 })).toBe(5000);
+    expect(await cap(small, { ...schema('amble_ask'), max_completion_tokens: 64_000 })).toBe(3000);
+    expect(await cap(small, {})).toBe(5000);
+  });
+
   it('draws one image at a time, at a moderate quality', async () => {
     const { opts, upstream } = hosted();
     await handleAmbleApi(own('/api/openai/images/generations', { model: 'gpt-image-2.5-flare', prompt: 'a fox', n: 10, size: '4096x4096', quality: 'max' }), opts);
@@ -173,6 +215,43 @@ describe('hosted proxy', () => {
     now = 1500;
     expect((await send('1.1.1.1')).status).toBe(200);
     expect(upstream).toHaveBeenCalledTimes(4);
+  });
+
+  it('limits how much the whole site can build in an hour, whoever asks', async () => {
+    let now = 0;
+    const { opts, upstream } = hosted({ siteLimit: 3, now: () => now });
+    const send = (ip: string) => handleAmbleApi(own('/api/openai/chat/completions', chat(), { 'x-forwarded-for': ip }), opts);
+    for (const ip of ['1.1.1.1', '2.2.2.2', '3.3.3.3']) expect((await send(ip)).status).toBe(200);
+    const limited = await send('4.4.4.4');
+    expect(limited.status).toBe(429);
+    expect((await limited.json()).error.code).toBe('amble_rate_limit');
+    expect(upstream).toHaveBeenCalledTimes(3);
+    // An hour after those, there is room again.
+    now = 59 * 60_000;
+    expect((await send('4.4.4.4')).status).toBe(429);
+    now = 60 * 60_000;
+    expect((await send('4.4.4.4')).status).toBe(200);
+    expect(upstream).toHaveBeenCalledTimes(4);
+    // AMBLE_SITE_LIMIT sets it (0: no limit); the visitor's own limit can be off without it.
+    expect(hostedOptions({}).siteLimit).toBe(20_000);
+    expect(hostedOptions({ AMBLE_SITE_LIMIT: '50' }).siteLimit).toBe(50);
+    resetRateLimit();
+    const alone = hosted({ siteLimit: 1, rateLimit: 0 });
+    expect((await handleAmbleApi(own('/api/openai/chat/completions', chat()), alone.opts)).status).toBe(200);
+    expect((await handleAmbleApi(own('/api/openai/chat/completions', chat()), alone.opts)).status).toBe(429);
+    resetRateLimit();
+    const open = hosted({ siteLimit: 0, rateLimit: 0 });
+    for (let i = 0; i < 5; i++) expect((await handleAmbleApi(own('/api/openai/chat/completions', chat()), open.opts)).status).toBe(200);
+  });
+
+  it("keeps a busy visitor's count when thousands of others come by", async () => {
+    const now = 0;
+    const { opts } = hosted({ rateLimit: 2, rateWindowMs: 1000, siteLimit: 0, now: () => now });
+    const send = (ip: string) => handleAmbleApi(own('/api/openai/chat/completions', chat(), { 'x-forwarded-for': ip }), opts);
+    expect((await send('1.1.1.1')).status).toBe(200);
+    expect((await send('1.1.1.1')).status).toBe(200);
+    for (let i = 0; i < 5001; i++) await send(`10.0.${i >> 8}.${i & 255}`);
+    expect((await send('1.1.1.1')).status).toBe(429);
   });
 
   it('says so when there is no key', async () => {

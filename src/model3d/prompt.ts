@@ -3,6 +3,7 @@
  * (design/3d-spec.md). The system prompt is the same for every model of a game, so it is cached;
  * the user prompt says which character to build.
  */
+import { FOR_CHILDREN } from '../compiler/kids';
 import type { ArtBrief } from '../project/styles';
 
 /** The artist's reply. */
@@ -83,6 +84,7 @@ a <clip> <joint> rx|ry|rz|x|y|z|s <amp> [alt] [x<n>]  a swing: amp degrees (rx r
 - A joint for everything that moves: legs hang from a hip joint, arms from a shoulder, the head from the neck, wings, tails and ears from their roots. Even a thing without legs (a house, a tree, a car) gets a body joint at its base to bob, sway or squash.
 - Clips: idle (gentle: breathe with s, look about, tail sway) and walk (legs rx 25 to 35 alt, arms swing alt, a bob y x2) always, plus each move asked for. 2 to 4 lines a clip.
 - Write the colours, then the parts (biggest first), then the joints, then the clips. Aim for 22 to 34 lines: a few bold parts beat many small ones. 48 is a hard limit; lines past it are lost. No comments.
+- ${FOR_CHILDREN}
 
 # Example: a plump white hen
 ${MODEL_EXAMPLE}${look ? `\n\n# The game's look\n${look}\nEvery model of the game is built in this look: let it choose the palette, the finish and the shapes (blocky round boxes for pixel or voxel art, glow on dark for neon), while every rule above still holds.` : ''}`;

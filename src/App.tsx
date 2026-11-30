@@ -39,8 +39,9 @@ function useAutosave() {
 
 export function App() {
   const loaded = useAutosave();
-  useHomeAddress(loaded);
+  // (Links first: a first visit opens Home, which then takes the address, and a #play link must be read before that.)
   usePlayLinks(loaded);
+  useHomeAddress(loaded);
   const tab = useStore((s) => s.tab);
   const setTab = useStore((s) => s.setTab);
   const dialog = useStore((s) => s.dialog);

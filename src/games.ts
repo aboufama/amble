@@ -10,7 +10,7 @@ import { uid } from './project/ids';
 import { blankProject } from './project/examples';
 import { deleteGame, gameLike, hasGame, keepGamesSafe, listGames, loadGame, saveGame, saveThumb, setOpenGameId, thumbsOf } from './project/myGames';
 import { BLANK, liveliness } from './project/liveliness';
-import { deleteTraces, gameTraces, linkTraceVersion, tracePlay } from './project/traces';
+import { deleteTraces, dropAllTraces, gameTraces, linkTraceVersion, tracePlay } from './project/traces';
 import { downloadBlob, safeFilename } from './project/persistence';
 import { addVersion, deleteVersions, listVersions, loadVersion, setVersionAt, setVersionThumb, versionAtOf } from './project/versions';
 import type { Project } from './project/types';
@@ -21,6 +21,8 @@ let dirty = false;
 let savedAs: string | null = null;
 let savedLike: string | null = null;
 let timer: number | null = null;
+/** The last save failed (the next failure tells the author). */
+let saveFailed = false;
 /** The save under way, so a switch waits for it. */
 let saving: Promise<void> = Promise.resolve();
 
@@ -55,7 +57,17 @@ export function saveNow(): Promise<void> {
         console.warn('Saving the game failed', err);
         dirty = true;
         savedAs = savedLike = null;
+        // Out of room, most likely: the build traces (a developer's record) go first, then it is tried again.
+        const again = !saveFailed;
+        saveFailed = true;
+        if (again) {
+          await dropAllTraces().catch(() => undefined);
+          clearTimer();
+          timer = window.setTimeout(() => void saveNow(), 1500);
+        } else useStore.getState().notify("Not saved: this computer is out of room. Save your game as a file (More menu).", 'error');
+        return;
       }
+      saveFailed = false;
     });
   }
   return saving;

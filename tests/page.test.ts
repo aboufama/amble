@@ -126,13 +126,47 @@ let x = 2;
   it('runs locked, with Three.js from Amble and its own lines still counted from its first', () => {
     const doc = pageDocument(PAGE, { origin: 'https://amble.example', base: 'https://amble.example/', run: true });
     expect(doc).toContain("default-src 'none'");
-    expect(doc).toContain('"three":"https://amble.example/lib/three/build/three.module.js"');
+    expect(doc).toContain('"three":"https://amble.example/lib/three@0.187.0/build/three.module.js"');
     expect(doc).toContain('let running = true;');
     expect(pageDocument(PAGE, { origin: 'https://amble.example', base: 'https://amble.example/', run: false })).toContain('let running = false;');
-    // The page's line 5 (its title) is that many lines further down in the frame.
-    expect(doc.split('\n')[4 + PAGE_LINE_OFFSET]).toBe('<title>Cluck Kart</title>');
+    // The frame's own head comes first, then the page as it is.
+    expect(doc.startsWith('<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src \'none\';')).toBe(true);
+    expect(doc.endsWith(`</script></head>${PAGE}`)).toBe(true);
+    // The page's line 5 (its title) is that many lines further down in the frame, like every line of it, from its first.
+    const lines = doc.split('\n');
+    expect(lines[4 + PAGE_LINE_OFFSET]).toBe('<title>Cluck Kart</title>');
+    expect(lines[PAGE_LINE_OFFSET].endsWith('</head><!doctype html>')).toBe(true);
+    expect(lines.slice(PAGE_LINE_OFFSET + 1)).toEqual(PAGE.split('\n').slice(1));
     expect(standalonePage(PAGE)).toContain('cdn.jsdelivr.net/npm/three@');
     expect(standalonePage(PAGE)).not.toContain('Content-Security-Policy');
+  });
+
+  it('is locked before any of it is read, whatever it says of its own <head>', () => {
+    // A page from a stranger's project: its first <head> is in a comment, and a script follows at once.
+    const crafted = '<!--<head>--><script>fetch("https://elsewhere.example/")</script>\n<html><head><title>x</title></head><body></body></html>';
+    const doc = pageDocument(crafted, { origin: 'https://amble.example', base: 'https://amble.example/', run: true });
+    const lock = doc.indexOf('<meta http-equiv="Content-Security-Policy"');
+    expect(doc.slice(0, lock)).toBe('<!doctype html><html><head>');
+    expect(doc.match(/Content-Security-Policy/g)).toHaveLength(1);
+    // All of the page comes after the frame's head has closed, and none of it has moved.
+    expect(doc.endsWith(`</script></head>${crafted}`)).toBe(true);
+    expect(doc.indexOf('<!--')).toBeGreaterThan(doc.indexOf('<script type="importmap">'));
+    // No <html>, no <head>, a <header>: the same.
+    for (const page of ['<script>alert(1)</script>', '<body><header>Hi</header><script>alert(1)</script></body>', '<html><script>alert(1)</script></html>']) {
+      const d = pageDocument(page, { origin: 'https://amble.example', base: 'https://amble.example/', run: false });
+      expect(d.startsWith('<!doctype html><html><head><meta http-equiv="Content-Security-Policy"')).toBe(true);
+      expect(d.endsWith(`</head>${page}`)).toBe(true);
+    }
+  });
+
+  it('leaves Amble with Three.js from a CDN in its own <head> (a <header> is not one)', () => {
+    const map = '<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@';
+    expect(standalonePage(PAGE)).toContain(`<html lang="en">\n<head>${map}`);
+    // A page with a <header> and no <head> gets a head of its own, before its body.
+    const page = '<!doctype html><html lang="en"><body><header class="top">Hi</header><script type="module">import * as THREE from "three";</script></body></html>';
+    const out = standalonePage(page);
+    expect(out.startsWith(`<!doctype html><html lang="en"><head>${map}`)).toBe(true);
+    expect(out.endsWith('</script></head><body><header class="top">Hi</header><script type="module">import * as THREE from "three";</script></body></html>')).toBe(true);
   });
 
   it('goes to the player as it is, and the map shows its characters by their portraits', () => {

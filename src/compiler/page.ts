@@ -13,6 +13,7 @@
  * controls Amble needs: start, stop, a picture, errors).
  */
 import { parse as parseJs } from 'acorn';
+import { FOR_CHILDREN } from './kids';
 import { sanitizeSvg } from '../project/images';
 import type { MapNote } from '../project/types';
 
@@ -71,7 +72,7 @@ ${START}
 # The play
 - Keyboard: arrows or WASD, space, at most one more key. No on-screen buttons unless the device has no keyboard (pointer: coarse).
 - It is fun in the first ten seconds, fair, and gets harder. Different every play (procedural layout, random seeds).
-- Everything the child asked for is in it, plainly, in their words: their names, their rules, their twists. Where they said nothing, you decide, boldly. Nothing scary, cruel or grown-up.
+- Everything the child asked for is in it, plainly, in their words: their names, their rules, their twists. What they named stays what it is: a cave is a cave, a farm is a farm, a hen is a hen; a creative seed, if the message has one, only seasons how those look and feel, and never swaps one for something else. Where they said nothing, you decide, boldly. ${FOR_CHILDREN}
 - 60 frames a second on a school laptop: instancing, at most a few hundred draw calls, one shadow light.
 - No errors in the console. Run it in your head: nothing undefined, nothing that only works once.
 
@@ -93,6 +94,7 @@ what they become
 # Keep the page true
 - Its start is what Amble shows of the game: the "amble-game" JSON (how to play, the world, each character with what it does and who it meets) and the "amble-icons" symbols (a portrait per character, data-name its name). Keep them in step with the game: a new character gets an entry and a symbol, one that is removed loses both, one that looks different gets a new portrait.
 ${RULES}
+- ${FOR_CHILDREN}
 - No errors in the console. Run the changed game in your head: nothing undefined, nothing left half-wired.`;
 
 /** The message for a new game: the idea, what else the author asked for, and their answers. */

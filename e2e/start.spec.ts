@@ -97,10 +97,11 @@ test('a first visit starts on Home, a page of its own, once', async ({ page }) =
   await expect(page.locator('.blocklyMainBackground')).toBeHidden();
   await expect(page.locator('.app')).toHaveAttribute('inert');
   await expect(async () => expect(await codeBlocks(page)).not.toHaveLength(0)).toPass();
-  // Its own top bar: the logo. The way back is the game in the editor, first in Your projects.
+  // Its own top bar: the logo. Your projects is there, empty on a first visit (there is no game to go back to yet).
   await expect(home.getByRole('heading', { level: 1 })).toHaveText('amble');
   await expect(home.getByRole('heading', { name: 'Your projects' })).toBeVisible();
-  await expect(home.getByRole('button', { name: /^In the editor: / })).toBeVisible();
+  await expect(home.getByRole('button', { name: /^In the editor: / })).toHaveCount(0);
+  await expect(home.getByText('No games yet.')).toBeVisible();
 
   // What to make: an empty box. No idea is put in it and none is on offer.
   const idea = home.getByLabel('What do you want to make?');
@@ -121,8 +122,8 @@ test('a first visit starts on Home, a page of its own, once', async ({ page }) =
   await expect(home.getByRole('button', { name: 'Open a saved game' })).toBeVisible();
   await expect(home.getByRole('button', { name: 'Empty project' })).toBeVisible();
 
-  // It doesn't come back by itself; File > New game opens it again.
-  await home.getByRole('button', { name: /^In the editor: / }).click();
+  // It doesn't come back by itself; File > New game opens it again. (Escape leaves Home for the editor.)
+  await page.keyboard.press('Escape');
   await expect(home).toHaveCount(0);
   await expect(page.locator('.blocklyMainBackground')).toBeVisible();
   await page.reload();

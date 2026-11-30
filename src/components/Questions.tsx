@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { submitAnswers, writeAnswer } from '../asking';
 import { cancelCompile } from '../actions';
+import { removeGame } from '../games';
 
 /**
  * Before a new game is written: open questions about the idea, one after another, each answered in
@@ -33,6 +34,16 @@ export function Questions() {
   const q = questions?.[at];
   const answer = String(ask.answers[at] ?? '');
   const last = Boolean(questions && at === questions.length - 1);
+
+  // Cancel: nothing is built. A game that was never made isn't left behind as an empty one: back to Home it goes.
+  const cancel = () => {
+    const game = useStore.getState().project;
+    cancelCompile();
+    if (game.compiled?.code.length) return;
+    void removeGame(game.id)
+      .catch(() => undefined)
+      .then(() => useStore.getState().openHome(true));
+  };
 
   const next = () => {
     if (!questions) return;
@@ -80,7 +91,7 @@ export function Questions() {
               rows={2}
               maxLength={200}
               value={answer}
-              placeholder={nudge ? 'Write something first — anything you like' : 'Write your answer'}
+              placeholder={nudge ? 'Write an answer first' : 'Write your answer'}
               onChange={(e) => {
                 writeAnswer(at, e.target.value.replace(/\n/g, ' '));
                 setNudge(false);
@@ -95,7 +106,7 @@ export function Questions() {
           </div>
         )}
         <footer className="questions-foot">
-          <button type="button" className="questions-cancel" onClick={() => cancelCompile()}>
+          <button type="button" className="questions-cancel" onClick={cancel}>
             Cancel
           </button>
           <span className="questions-space" />

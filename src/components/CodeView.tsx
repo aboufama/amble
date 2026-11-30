@@ -147,7 +147,7 @@ export function CodeView() {
                 ))}
               </ol>
             ) : (
-              <p className="codeview-empty">None yet. Type a change below with {c.name} picked, and it shows up here.</p>
+              <p className="codeview-empty">None yet.</p>
             )}
           </div>
         ) : source ? (
@@ -165,7 +165,7 @@ export function CodeView() {
             </code>
           </pre>
         ) : (
-          <p className="codeview-empty">No code yet: it is written when the game is built.</p>
+          <p className="codeview-empty">No code yet.</p>
         )}
       </div>
     </section>

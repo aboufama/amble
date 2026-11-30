@@ -29,7 +29,11 @@ export function devServerConfig(): Promise<DevServerConfig> {
       models: Array.isArray(c.models) ? c.models.filter((m): m is string => typeof m === 'string') : null,
       upstream: c.upstream === 'openrouter' || c.upstream === 'opencode' ? c.upstream : ('openai' as const),
     }))
-    .catch(() => ({ serverKey: false, codex: false, hosted: false, models: null, upstream: 'openai' as const }))
+    .catch(() => {
+      // (Asked again next time: one failed request must not make the site act keyless for the whole visit.)
+      config = null;
+      return { serverKey: false, codex: false, hosted: false, models: null, upstream: 'openai' as const };
+    })
     .then((c) => (known = c));
   return config;
 }

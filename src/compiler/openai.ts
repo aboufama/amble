@@ -351,7 +351,7 @@ export async function chatJson<T>(t: Transport, req: ChatJsonRequest): Promise<T
         attempt--;
         continue;
       }
-      if (isBusy(err)) throw new AiError('So many people are making games right now that yours couldn\'t start. Wait a minute, then press the flag again.', (err as AiError).status, 'amble_busy');
+      if (isBusy(err)) throw new AiError('So many people are making games right now that yours couldn\'t start. Wait a minute, then press Play again.', (err as AiError).status, 'amble_busy');
       if (!(err instanceof AiError) || err.status !== 400) throw err;
       traceEvent('retry', { schema: req.schemaName, why: 'rejected parameter: trying without it', error: err.message });
       const m = err.message.toLowerCase();
@@ -413,7 +413,7 @@ export async function chatText(t: Transport, req: ChatTextRequest): Promise<stri
         attempt--;
         continue;
       }
-      if (isBusy(err)) throw new AiError('So many people are making games right now that yours couldn\'t start. Wait a minute, then press the flag again.', (err as AiError).status, 'amble_busy');
+      if (isBusy(err)) throw new AiError('So many people are making games right now that yours couldn\'t start. Wait a minute, then press Play again.', (err as AiError).status, 'amble_busy');
       if (!(err instanceof AiError) || err.status !== 400) throw err;
       traceEvent('retry', { schema: req.name, why: 'rejected parameter: trying without it', error: err.message });
       const m = err.message.toLowerCase();
@@ -557,6 +557,9 @@ function traceEnd(entry: TraceEntry | null, usage: ChatUsage | null, text: strin
   }
 }
 
+/** A streamed reply with nothing arriving for this long has stalled (providers send keep-alives while they think). */
+const STALL_MS = 60_000;
+
 async function readChat(res: Response, t: Transport, req: ChatJsonRequest, opts: Options, onUsage: (u: ChatUsage) => void): Promise<string> {
   if (!opts.stream) {
     const json = (await res.json()) as {
@@ -567,7 +570,7 @@ async function readChat(res: Response, t: Transport, req: ChatJsonRequest, opts:
     if (json.error) throw bodyError(json.error, t);
     if (json.usage) onUsage(json.usage);
     const choice = json.choices?.[0];
-    if (choice?.message?.refusal) throw new AiError(`The compile request was refused: ${choice.message.refusal}`);
+    if (choice?.message?.refusal) throw new AiError("Amble can't make that. Try another idea.");
     if (choice?.finish_reason === 'length') throw new AiError('The compile ran out of room before finishing. Try fewer or shorter blocks in your own words, or a model with a larger output limit.');
     const content = choice?.message?.content ?? '';
     req.onProgress?.({ phase: 'writing', chars: content.length });
@@ -581,8 +584,17 @@ async function readChat(res: Response, t: Transport, req: ChatJsonRequest, opts:
   let content = '';
   let refusal = '';
   let finish: string | null = null;
+  let ended = false;
   for (;;) {
-    const { value, done } = await reader.read();
+    // A reply that stops arriving (the laptop slept, the network went away) would otherwise wait forever.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const next = await Promise.race([reader.read(), new Promise<'stalled'>((resolve) => (timer = setTimeout(() => resolve('stalled'), STALL_MS)))]);
+    clearTimeout(timer);
+    if (next === 'stalled') {
+      void reader.cancel().catch(() => undefined);
+      throw new AiError('network error: the reply stopped arriving');
+    }
+    const { value, done } = next;
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
     let idx: number;
@@ -591,7 +603,10 @@ async function readChat(res: Response, t: Transport, req: ChatJsonRequest, opts:
       buffer = buffer.slice(idx + 1);
       if (!line.startsWith('data:')) continue;
       const data = line.slice(5).trim();
-      if (data === '[DONE]') continue;
+      if (data === '[DONE]') {
+        ended = true;
+        continue;
+      }
       let chunk: {
         error?: BodyError;
         choices?: Array<{ delta?: { content?: string | null; refusal?: string | null }; finish_reason?: string | null }>;
@@ -614,8 +629,10 @@ async function readChat(res: Response, t: Transport, req: ChatJsonRequest, opts:
       if (choice?.finish_reason) finish = choice.finish_reason;
     }
   }
-  if (refusal) throw new AiError(`The compile request was refused: ${refusal}`);
+  if (refusal) throw new AiError("Amble can't make that. Try another idea.");
   if (finish === 'length') throw new AiError('The compile ran out of room before finishing. Try fewer or shorter blocks in your own words, or a model with a larger output limit.');
+  // The connection closed before the reply said it was done: half a reply is no reply (it is asked for again).
+  if (finish === null && !ended) throw new AiError('network error: the reply was cut short');
   return content;
 }
 

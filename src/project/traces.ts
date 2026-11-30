@@ -9,7 +9,7 @@
  * and "amble:trace:<id>" (one trace; the same prompt text is stored once per trace). At most
  * MAX_TRACES per game. In the console: `__ambleTraces.list()`, `__ambleTraces.get(id)`.
  */
-import { delMany, get, set, update } from 'idb-keyval';
+import { delMany, get, keys, set, update } from 'idb-keyval';
 import { gameStore } from './myGames';
 import { hashText } from './versions';
 
@@ -86,7 +86,7 @@ export interface TraceSummary {
 }
 
 /** At most this many traces per game: the oldest go first. */
-export const MAX_TRACES = 50;
+export const MAX_TRACES = 12;
 /** At most this many play events per trace. */
 const MAX_PLAY = 80;
 
@@ -252,6 +252,14 @@ export async function gameTraces(gameId: string): Promise<NonNullable<Awaited<Re
   const list = await listTraces(gameId);
   const all = await Promise.all(list.map((s) => loadTrace(s.id)));
   return all.filter((t): t is NonNullable<typeof t> => Boolean(t)).sort((a, b) => a.at - b.at);
+}
+
+/** Every trace of every game goes (to make room: they are a record for debugging, never the game itself). */
+export async function dropAllTraces(): Promise<void> {
+  if (!canStore()) return;
+  const all = (await keys(gameStore())).filter((k): k is string => typeof k === 'string' && (k.startsWith('amble:trace:') || k.startsWith('amble:traces:')));
+  if (all.length) await delMany(all, gameStore());
+  recent.clear();
 }
 
 export async function deleteTraces(gameId: string): Promise<void> {

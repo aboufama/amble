@@ -70,7 +70,7 @@ export async function buildPageGame(project: Project, opts: CompileOptions, b: P
       ...(info.title ? { title: info.title } : previous?.title ? { title: previous.title } : {}),
       warnings: [...new Set(b.warnings)],
       // (The page stands as the stage's code: where the editor shows a game's code, it shows the page.)
-      code: [{ targetId: project.stage.id, targetName: project.stage.name, className: 'Page', source: page, runSource: '' }],
+      code: [{ targetId: project.stage.id, targetName: project.stage.name, className: 'Page', source: '', runSource: '' }],
       sprites,
       assets,
       pieces: b.inUse.map((r) => ({ key: r.key, kind: r.kind, target: r.targetName, block: r.block, code: '' })),

@@ -1685,3 +1685,15 @@
     transition: none;
   }
 }
+
+/* A dialog holds the focus itself when nothing in it does: no ring round the whole box. */
+.modal:focus {
+  outline: none;
+}
+
+.problem-plain {
+  margin: 0;
+  color: var(--ink-1);
+  font: var(--weight-medium) var(--text-md) / var(--leading-md) var(--font-ui);
+}
+

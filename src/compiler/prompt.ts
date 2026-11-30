@@ -1,4 +1,5 @@
 import { serializeBlocks } from './serialize';
+import { FOR_CHILDREN } from './kids';
 import { projectVariables, type PieceRequest, type TargetPlan } from './codegen';
 import type { Freedom } from '../blocks/spec';
 import type { CompiledGame, CompiledPiece, CostumeAsset, Project, SoundAsset, SpriteTarget, Target, WorldMode } from '../project/types';
@@ -16,6 +17,7 @@ const INTRO = `You are the compiler inside Amble, a block-based game maker for k
 - Standalone lines hold for the whole game: the brief (game, made for, art style, you win when, you lose when), rules and checks.
 - The pieces to write are marked like ⟨p3⟩ after their block; pieces already written are marked like ⟨e2⟩ and their code is shown. Amble compiles every other block itself: read them to know what already happens (movement, gravity, scores...) and don't do it twice.
 - Read the words like a thoughtful game designer: pick concrete numbers that feel good, stay faithful to what the author wrote, and fit the brief (who it's made for, the art style). When something is ambiguous, choose the most fun reading. If the words could mean quite different games and your guess matters, also ask about it in "questions": one per piece at most, saying what you picked, in a few words a child understands. The author's answer is added after their words, so ask an open question whose answer reads well there, never a yes-or-no one ("How fast should the stars fall?", not "Should they fall faster?"). Most pieces need no question.
+- ${FOR_CHILDREN}
 
 # Pieces
 Reply with the BODY of each piece's method only (no signature, no braces around it):
@@ -509,7 +511,8 @@ Every picture of the game is drawn in its own request, by an artist who cannot s
 - ${opts.kind === 'costume' ? 'Characters and vehicles face right unless told otherwise.' : 'No characters in the foreground.'}
 - You may draw with these, unless the art style rules some of them out: path, rect, circle, ellipse, polygon, polyline, line and g; linearGradient, radialGradient, pattern, clipPath, mask and use (pointing at an id in the same picture); and, only where the style calls for them, filters made of feGaussianBlur, feDropShadow, feOffset, feMerge, feFlood, feComposite, feColorMatrix, feTurbulence and feDisplacementMap. Give colours and strokes as attributes (fill="#ffcc00" stroke-width="3"), not with <style> or class.
 - No <image>, <foreignObject>, <script>, animation, links, event handlers, external references, CSS files or fonts: they are removed. No text unless asked.
-- Keep it under 12 KB.`;
+- Keep it under 12 KB.
+- ${FOR_CHILDREN}`;
   const lines = [`Game: ${opts.gameTitle}`, `Sprite: ${opts.spriteName}`, `Draw a ${opts.kind} of ${opts.width} x ${opts.height} px${style.words ? `, in the game's art style (${style.name})` : ''}: ${opts.description}`];
   if (style.pixel) {
     const grid = pixelGrid(opts.width, opts.height, opts.kind === 'backdrop');

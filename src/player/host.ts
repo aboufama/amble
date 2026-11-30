@@ -1,5 +1,6 @@
 import { CHANNEL, type FromPlayer, type PlayerError, type RunPackage, type ToPlayer, type WorldMode } from './protocol';
 import { PAGE_LINE_OFFSET, pageDocument } from './pageFrame';
+import { hashString } from '../project/ids';
 
 export interface PlayerHandlers {
   onState?(state: 'idle' | 'running' | 'paused' | 'stopped'): void;
@@ -36,6 +37,35 @@ export function playerSrcdoc(mode: WorldMode = '2d'): string {
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><title>Amble player</title></head><body><script src="${playerScriptUrl(mode)}"></script></body></html>`;
 }
 
+/**
+ * A page game that hangs while it loads can hang the editor with it, and the editor shows the game
+ * as soon as it opens: it would hang at every start. So the page being loaded is noted in storage
+ * (a short hash of it) until its frame says it has loaded, and a note still there at the next visit
+ * means the page never got that far: it stays off the stage until Play is pressed.
+ */
+const LOADING_KEY = 'amble:loading';
+/** The pages this visit began to load itself: a note of one of them is its own, not one an earlier visit left. */
+const begun = new Set<string>();
+/** The pages an earlier visit never finished loading: they wait for Play. */
+const waiting = new Set<string>();
+
+function noted(): string | null {
+  try {
+    return localStorage.getItem(LOADING_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function note(hash: string | null): void {
+  try {
+    if (hash === null) localStorage.removeItem(LOADING_KEY);
+    else localStorage.setItem(LOADING_KEY, hash);
+  } catch {
+    /* no storage: nothing is remembered */
+  }
+}
+
 /** Owns one player iframe and speaks its message protocol. A 3D package swaps in the 3D player (and back). */
 export class PlayerHost {
   iframe: HTMLIFrameElement;
@@ -43,6 +73,8 @@ export class PlayerHost {
   mode: WorldMode = '2d';
   /** A page game is its own player: the page the frame holds now (null: one of Amble's players). */
   private page: string | null = null;
+  /** The page the frame is still loading, as noted in storage (null: none, or it has loaded). */
+  private loading: string | null = null;
   private ready = false;
   private queue: ToPlayer[] = [];
   private readonly onPointerUp = () => {
@@ -54,6 +86,11 @@ export class PlayerHost {
     if (!msg || msg.channel !== CHANNEL) return;
     this.handle(msg);
   };
+  /** The page loaded, or its frame is going before it could (a hung editor never gets here): its note goes. */
+  private readonly settle = () => {
+    if (this.loading !== null && noted() === this.loading) note(null);
+    this.loading = null;
+  };
 
   constructor(
     private readonly container: HTMLElement,
@@ -62,6 +99,7 @@ export class PlayerHost {
     this.iframe = this.makeFrame();
     window.addEventListener('message', this.onMessage);
     window.addEventListener('pointerup', this.onPointerUp, true);
+    window.addEventListener('pagehide', this.settle);
     container.append(this.iframe);
   }
 
@@ -89,6 +127,25 @@ export class PlayerHost {
   private loadPage(page: string, run: boolean): void {
     this.page = page;
     this.mode = '3d';
+    const hash = `${page.length.toString(36)}-${hashString(page)}`;
+    if (noted() === hash && !begun.has(hash)) {
+      // An earlier visit began to load this page and never saw it loaded. Not again by itself: Play tries once more.
+      waiting.add(hash);
+      note(null);
+      this.handlers.onError?.({ message: 'This game stopped responding last time. Ask for a fix, or go back to an earlier version.', phase: 'load' });
+      this.handlers.onState?.('stopped');
+      return;
+    }
+    // (Still waiting for Play: the stage doesn't show it on its own, whichever stage asks.)
+    if (waiting.has(hash) && !run) {
+      this.handlers.onState?.('stopped');
+      return;
+    }
+    waiting.delete(hash);
+    this.settle();
+    begun.add(hash);
+    note(hash);
+    this.loading = hash;
     this.handlers.onState?.('idle');
     this.swap(pageDocument(page, { origin: window.location.origin, base: base(), run }));
   }
@@ -98,6 +155,7 @@ export class PlayerHost {
     if (mode === this.mode && this.page === null) return;
     this.mode = mode;
     this.page = null;
+    this.settle();
     this.swap();
   }
 
@@ -111,6 +169,7 @@ export class PlayerHost {
         break;
       }
       case 'loaded':
+        this.settle();
         this.handlers.onLoaded?.();
         break;
       case 'status':
@@ -130,10 +189,13 @@ export class PlayerHost {
       case 'spriteMoved':
         this.handlers.onSpriteMoved?.(msg.name, msg.x, msg.y);
         break;
-      case 'snapshot':
-        this.snapshots.get(msg.id)?.(msg.dataUrl);
+      case 'snapshot': {
+        // A picture and nothing else: what a page game's frame sends here is whatever its page likes.
+        const url: unknown = msg.dataUrl;
+        this.snapshots.get(msg.id)?.(typeof url === 'string' && (url.startsWith('data:image/jpeg;base64,') || url.startsWith('data:image/png;base64,')) ? url : null);
         this.snapshots.delete(msg.id);
         break;
+      }
     }
   }
 
@@ -213,6 +275,8 @@ export class PlayerHost {
   destroy(): void {
     window.removeEventListener('message', this.onMessage);
     window.removeEventListener('pointerup', this.onPointerUp, true);
+    window.removeEventListener('pagehide', this.settle);
+    this.settle();
     this.iframe.remove();
   }
 }

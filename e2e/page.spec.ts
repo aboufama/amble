@@ -102,6 +102,117 @@ const editor = (page: Page) =>
     return { build: s.compile.status, run: s.run.state, errors: s.run.errors.length, title: s.project.title, mode: s.project.mode, page: s.project.compiled?.page ?? '', cast: s.project.compiled?.sprites.map((x) => x.name) ?? [], portraits: s.project.compiled?.assets.length ?? 0, map: s.project.compiled?.map?.map((n) => n.name) ?? [] };
   });
 
+test("a page game can't take the stage to another site", async ({ page }) => {
+  const calls: Call[] = [];
+  await mockModel(page, calls);
+  // (Nothing here reaches the real example.com: had the frame gone there, it would have got this page.)
+  const reached: string[] = [];
+  await page.route('https://example.com/**', async (route) => {
+    reached.push(route.request().url());
+    await route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Elsewhere</title><p>elsewhere</p>' });
+  });
+  const opened = await page.goto('/#home');
+  // Amble's page says which frames it may hold (its own documents only), and that no other site may frame it.
+  expect(opened!.headers()['content-security-policy']).toBe("frame-src 'self' blob: data:; frame-ancestors 'self'");
+  expect(opened!.headers()['x-content-type-options']).toBe('nosniff');
+  expect(opened!.headers()['referrer-policy']).toBe('strict-origin-when-cross-origin');
+  const home = page.getByRole('region', { name: 'Home' });
+  await home.getByLabel('What do you want to make?').fill('a box that spins in a blue room');
+  await home.getByRole('radio', { name: '3D' }).click();
+  await home.getByRole('button', { name: 'Make my game' }).click();
+  await expect.poll(async () => (await editor(page)).build, { timeout: 40_000 }).toBe('done');
+  await expect.poll(async () => (await running(page))?.frames ?? 0, { timeout: 30_000 }).toBeGreaterThan(10);
+
+  // The frame's own head comes first, with the lock at its top; the page's <html> and <head> fold into it.
+  const frame = await gameFrame(page);
+  const shape = await frame.evaluate(() => ({ url: location.href, heads: document.querySelectorAll('head').length, first: document.head.firstElementChild?.getAttribute('http-equiv') ?? '', title: document.title, lang: document.documentElement.lang }));
+  expect(shape).toEqual({ url: 'about:srcdoc', heads: 1, first: 'Content-Security-Policy', title: 'Box Parade', lang: 'en' });
+
+  // The game sends its own frame to another site: the frame doesn't get there.
+  await frame.evaluate(() => void (location.href = 'https://example.com/')).catch(() => undefined);
+  await page.waitForTimeout(1000);
+  // (Chromium puts its own "blocked" page in the frame: the game is off the stage until Play, and nothing else is on it.)
+  expect((await gameFrame(page)).url()).toMatch(/^(about:srcdoc|chrome-error:\/\/chromewebdata\/)$/);
+  expect(reached).toEqual([]);
+  expect(await (await gameFrame(page)).evaluate(() => document.title).catch(() => '')).not.toBe('Elsewhere');
+  expect(page.url()).toContain('localhost');
+
+  // The editor is as it was, and Play puts the game back on the stage from its start.
+  expect(await editor(page)).toMatchObject({ build: 'done', title: 'Box Parade' });
+  await page.getByRole('button', { name: /^(Restart|Play)$/ }).click();
+  await expect.poll(async () => (await running(page))?.frames ?? 0, { timeout: 30_000 }).toBeGreaterThan(10);
+  expect((await gameFrame(page)).url()).toBe('about:srcdoc');
+});
+
+/** The player on its own (dev/engine3d-test.html keeps what it reports in __events), to hand it pages no model would write. */
+type Lab = { __host: { load(pkg: unknown, start: boolean): void; greenFlag(): void; snapshot(): Promise<string | null> }; __events: Array<{ state?: string; loaded?: boolean; error?: { message: string; phase: string } }> };
+async function openPlayer(page: Page) {
+  await page.goto('/dev/engine3d-test.html');
+  await page.waitForFunction(() => (window as unknown as Lab).__host);
+}
+/** Loads a page game there, and says what is noted in storage right then. */
+const loadPage = (page: Page, html: string, start: boolean) =>
+  page.evaluate(
+    ([p, s]) => {
+      (window as unknown as Lab).__host.load({ mode: '3d', title: 'Box Parade', targets: [], page: p }, s);
+      return localStorage.getItem('amble:loading');
+    },
+    [html, start] as const,
+  );
+const reported = (page: Page) => page.evaluate(() => (window as unknown as Lab).__events);
+const loads = async (page: Page) => (await reported(page)).filter((e) => e.loaded).length;
+
+test('a page game that never finished loading last time waits for Play', async ({ page }) => {
+  const noted = () => page.evaluate(() => localStorage.getItem('amble:loading'));
+  // While the page loads it is noted in storage; once it has loaded, the note is gone.
+  await openPlayer(page);
+  const note = await loadPage(page, PAGE, false);
+  expect(note).toBeTruthy();
+  await expect.poll(() => loads(page), { timeout: 30_000 }).toBe(1);
+  expect(await noted()).toBeNull();
+  expect((await reported(page)).filter((e) => e.error)).toEqual([]);
+
+  // A visit that never got that far (the page hung the editor) leaves its note. The next visit doesn't load the page.
+  await page.evaluate((n) => localStorage.setItem('amble:loading', n), note!);
+  await openPlayer(page);
+  expect(await loadPage(page, PAGE, false)).toBeNull();
+  expect((await reported(page)).filter((e) => e.error).map((e) => e.error)).toEqual([{ message: 'This game stopped responding last time. Ask for a fix, or go back to an earlier version.', phase: 'load' }]);
+  expect((await reported(page)).filter((e) => e.state).at(-1)).toEqual({ state: 'stopped' });
+  expect(await page.locator('iframe.player-frame').getAttribute('srcdoc')).not.toContain('Box Parade');
+  // The stage showing it again by itself changes nothing.
+  await loadPage(page, PAGE, false);
+  expect(await page.locator('iframe.player-frame').getAttribute('srcdoc')).not.toContain('Box Parade');
+  expect((await reported(page)).filter((e) => e.error)).toHaveLength(1);
+  // Play tries once more.
+  await page.evaluate(() => (window as unknown as Lab).__host.greenFlag());
+  await expect.poll(() => loads(page), { timeout: 30_000 }).toBe(1);
+  await expect.poll(async () => (await running(page))?.frames ?? 0, { timeout: 30_000 }).toBeGreaterThan(3);
+  expect(await noted()).toBeNull();
+});
+
+test("a stranger's page game is locked from its first character, and only a picture comes back as its picture", async ({ page }) => {
+  // (Nothing here reaches the real example.com: a request that got out of the frame would be answered here, and counted.)
+  const reached: string[] = [];
+  await page.route('https://example.com/**', async (route) => {
+    reached.push(route.request().url());
+    await route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'text/plain', body: 'elsewhere' });
+  });
+  await openPlayer(page);
+  // Its first <head> is in a comment, and a script follows at once: the lock is there before either.
+  await loadPage(page, `<!--<head>--><script>window.__early = fetch('https://example.com/').then(() => 'reached', () => 'blocked');</script>\n${PAGE}`, true);
+  await expect.poll(() => loads(page), { timeout: 30_000 }).toBe(1);
+  expect(await (await gameFrame(page)).evaluate(() => (window as unknown as { __early: Promise<string> }).__early)).toBe('blocked');
+  expect(reached).toEqual([]);
+  // (And the game under it plays as ever.)
+  await expect.poll(async () => (await running(page))?.frames ?? 0, { timeout: 30_000 }).toBeGreaterThan(3);
+
+  // Its picture is a JPEG the frame drew. A page that answers with an address instead gets nothing shown.
+  expect(await page.evaluate(() => (window as unknown as Lab).__host.snapshot())).toMatch(/^data:image\/jpeg;base64,/);
+  await loadPage(page, PAGE.replace('const speed = 1;', "const speed = 1;\nHTMLCanvasElement.prototype.toDataURL = () => 'https://example.com/picture.jpg';"), true);
+  await expect.poll(() => loads(page), { timeout: 30_000 }).toBe(2);
+  expect(await page.evaluate(() => (window as unknown as Lab).__host.snapshot())).toBeNull();
+});
+
 test('a 3D game is one page the model writes: it plays in the locked frame, its characters are on the map, and a change edits it', async ({ page }) => {
   const calls: Call[] = [];
   await mockModel(page, calls);
@@ -143,6 +254,8 @@ test('a 3D game is one page the model writes: it plays in the locked frame, its 
   // Stop holds it still; Play starts it over from its first frame.
   await page.getByRole('button', { name: 'Stop' }).click();
   await expect.poll(async () => (await editor(page)).run).toBe('stopped');
+  // (A page stopped while it plays draws the few frames it is let, about a tenth of a second, and then holds.)
+  await page.waitForTimeout(400);
   const held = (await running(page))!.frames;
   await page.waitForTimeout(500);
   expect((await running(page))!.frames - held).toBeLessThan(3);

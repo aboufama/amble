@@ -62,8 +62,8 @@ test('the 3D player runs a game: the hero walks while an arrow is held, and touc
   await expect.poll(async () => (await hen(frame)).eggs).toBeGreaterThan(0);
 
   // It drew a world (not a blank canvas): the sky, ground and characters differ.
-  const shot = await page.locator('#stage').screenshot();
-  expect(shot.length).toBeGreaterThan(20_000);
+  // (Software WebGL shares one machine with the other tests' stages: a frame can be caught before it is drawn, so look again.)
+  await expect.poll(async () => (await page.locator('#stage').screenshot()).length, { timeout: 20_000 }).toBeGreaterThan(20_000);
 
   const errors = await page.evaluate(() => (window as unknown as { __events: Array<{ error?: unknown }> }).__events.filter((e) => e.error));
   expect(errors).toEqual([]);

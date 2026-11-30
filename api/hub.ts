@@ -26,9 +26,9 @@ import { gunzipSync } from 'node:zlib';
 export interface HubEntry {
   id: string;
   title: string;
-  /** A first name or nickname, or "". */
+  /** A nickname, or "". */
   author: string;
-  /** How to play, or what it is, in a line. */
+  /** Always "": the hub no longer publishes this line. */
   about: string;
   createdAt: number;
   updatedAt: number;
@@ -64,7 +64,7 @@ export interface HubOptions {
   /** Largest gzipped game, in bytes (Vercel takes request bodies up to 4.5 MB). */
   maxProjectBytes: number;
   maxThumbBytes: number;
-  /** Shares and reports per visitor (by IP) per hour, hosted mode; 0 turns it off. */
+  /** Shares per visitor (by IP) per hour, and as many reports (counted on their own), hosted mode; 0 turns it off. */
   shareLimit: number;
   /** Likes and un-likes per visitor per hour, hosted mode; 0 or missing turns it off. */
   likeLimit?: number;
@@ -166,8 +166,9 @@ export function hubOptions(env: Record<string, string | undefined>, hosted: bool
     hosted,
     maxProjectBytes: 4_000_000,
     maxThumbBytes: 200_000,
-    shareLimit: hosted ? 12 : 0,
-    likeLimit: hosted ? 90 : 0,
+    // A whole classroom can be behind one IP.
+    shareLimit: hosted ? 60 : 0,
+    likeLimit: hosted ? 600 : 0,
     adminKey: (env.AMBLE_HUB_ADMIN_KEY ?? '').trim(),
   };
 }
@@ -197,10 +198,11 @@ function isOwnPage(request: Request): boolean {
 const visitorOf = (request: Request) => (request.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || request.headers.get('x-real-ip') || 'unknown';
 const hits = new Map<string, number[]>();
 
-function limited(request: Request, opts: HubOptions, kind: 'share' | 'like' = 'share'): boolean {
+/** Too many of this kind from this visitor in the last hour? Shares, likes and reports are each counted on their own. */
+function limited(request: Request, opts: HubOptions, kind: 'share' | 'like' | 'report' = 'share'): boolean {
   const max = kind === 'like' ? (opts.likeLimit ?? 0) : opts.shareLimit;
   if (max <= 0) return false;
-  const who = `${kind === 'like' ? 'like:' : ''}${visitorOf(request)}`;
+  const who = `${kind === 'share' ? '' : `${kind}:`}${visitorOf(request)}`;
   const now = (opts.now ?? Date.now)();
   const recent = (hits.get(who) ?? []).filter((t) => now - t < 3_600_000);
   if (hits.size > 5000) hits.clear();
@@ -226,12 +228,10 @@ function line(v: FormDataEntryValue | null, max: number): string {
 async function readIndex(store: HubStore): Promise<{ index: HubIndex; etag?: string }> {
   const r = await store.read(INDEX);
   if (!r) return { index: { projects: [] } };
-  try {
-    const index = JSON.parse(new TextDecoder().decode(r.body)) as HubIndex;
-    return { index: Array.isArray(index.projects) ? index : { projects: [] }, etag: r.etag };
-  } catch {
-    return { index: { projects: [] }, etag: r.etag };
-  }
+  // (An index that is there but can't be read is an error, never an empty hub: the next write would replace every game with none.)
+  const index = JSON.parse(new TextDecoder().decode(r.body)) as HubIndex;
+  if (!index || !Array.isArray(index.projects)) throw new Error("the hub's list can't be read");
+  return { index, etag: r.etag };
 }
 
 /** Changes the index, again on a fresh copy if someone else changed it meanwhile. */
@@ -243,13 +243,27 @@ async function updateIndex<T>(store: HubStore, change: (index: HubIndex) => T): 
       await store.write(INDEX, new TextEncoder().encode(JSON.stringify(index)), 'application/json', etag);
       return out;
     } catch (err) {
-      if (!(err instanceof StaleError) || attempt >= 6) throw err;
-      await new Promise((r) => setTimeout(r, 40 + Math.random() * 160));
+      // (A class sharing and liking in the same seconds: every writer gets through, a little later each time.)
+      if (!(err instanceof StaleError) || attempt >= 19) throw err;
+      await new Promise((r) => setTimeout(r, 30 + Math.random() * (120 + attempt * 60)));
     }
   }
 }
 
-const listed = (e: IndexEntry): HubEntry => ({ id: e.id, title: e.title, author: e.author, about: e.about, createdAt: e.createdAt, updatedAt: e.updatedAt });
+// Games shared before may still have an "about" line in the index: it isn't sent either.
+const listed = (e: IndexEntry): HubEntry => ({ id: e.id, title: e.title, author: e.author, about: '', createdAt: e.createdAt, updatedAt: e.updatedAt });
+
+/** What a title or a nickname can't have, since everyone sees them: a long number (a phone), an address, a link. */
+const PERSONAL = /\d{5,}|@|https?:|www\./i;
+/** Swear words and slurs. A short list on purpose: what gets past it, people report. */
+const RUDE_WORDS = [
+  'fuck', 'fucker', 'fucking', 'fucked', 'motherfucker', 'shit', 'shitty', 'bullshit', 'bitch', 'ass', 'arse', 'asshole', 'arsehole', 'bastard', 'cunt',
+  'dick', 'dickhead', 'cock', 'prick', 'piss', 'pussy', 'slut', 'whore', 'wank', 'wanker', 'twat', 'bollocks', 'crap', 'damn',
+  'nigger', 'nigga', 'faggot', 'fag', 'retard', 'retarded', 'spic', 'chink', 'kike', 'dyke', 'tranny', 'paki', 'gook', 'wetback',
+];
+/** Whole words only (and their plurals), in any case: "class" and "Scunthorpe" are fine. */
+const RUDE = new RegExp(`(?<![a-z])(?:${RUDE_WORDS.join('|')})(?:e?s)?(?![a-z])`, 'i');
+const unfit = (s: string) => PERSONAL.test(s) || RUDE.test(s);
 
 /** Reads and checks a shared game: a gzipped .amble file. */
 async function readForm(request: Request, opts: HubOptions): Promise<{ project: Uint8Array; thumb: Uint8Array | null; title: string; author: string; about: string } | Response> {
@@ -278,7 +292,10 @@ async function readForm(request: Request, opts: HubOptions): Promise<{ project: 
     if (thumb[0] !== 0xff || thumb[1] !== 0xd8) return fail(400, 'The picture must be a JPEG.');
   }
   const title = line(form.get('title'), 60) || line(typeof parsed.title === 'string' ? parsed.title : null, 60) || 'Untitled game';
-  return { project, thumb, title, author: line(form.get('author'), 24), about: line(form.get('about'), 200) };
+  const author = line(form.get('author'), 24);
+  if (unfit(title) || unfit(author)) return fail(400, 'Take out numbers, links and rude words.');
+  // The form's "about" line is no longer kept (pages loaded before this still send it).
+  return { project, thumb, title, author, about: '' };
 }
 
 async function share(request: Request, opts: HubOptions, store: HubStore): Promise<Response> {
@@ -289,9 +306,15 @@ async function share(request: Request, opts: HubOptions, store: HubStore): Promi
   await store.write(projectFile(id), form.project, 'application/gzip');
   if (form.thumb) await store.write(thumbFile(id), form.thumb, 'image/jpeg');
   const now = (opts.now ?? Date.now)();
-  await updateIndex(store, (index) => {
-    index.projects.unshift({ id, title: form.title, author: form.author, about: form.about, createdAt: now, updatedAt: now, keyHash: hash(key), reports: [], hidden: false });
-  });
+  try {
+    await updateIndex(store, (index) => {
+      index.projects.unshift({ id, title: form.title, author: form.author, about: form.about, createdAt: now, updatedAt: now, keyHash: hash(key), reports: [], hidden: false });
+    });
+  } catch (err) {
+    // It isn't listed: its files don't stay behind.
+    await store.remove([projectFile(id), thumbFile(id)]).catch(() => undefined);
+    throw err;
+  }
   return json(201, { id, key });
 }
 
@@ -333,6 +356,7 @@ async function report(request: Request, id: string, opts: HubOptions, store: Hub
   const hidden = await updateIndex(store, (ix) => {
     const e = ix.projects.find((p) => p.id === id);
     if (!e) return false;
+    if (e.hidden) return true;
     if (!e.reports.includes(who)) e.reports.push(who);
     if (e.reports.length >= REPORTS_TO_HIDE) e.hidden = true;
     return e.hidden;
@@ -412,7 +436,7 @@ export async function handleHubApi(request: Request, opts: HubOptions): Promise<
       return new Response(Buffer.from(r.body), { headers: { 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=60, s-maxage=300' } });
     }
     if (part === 'report' && method === 'POST') {
-      if (limited(request, opts)) return fail(429, 'Lots of reports from here in the last hour. Try again later.');
+      if (limited(request, opts, 'report')) return fail(429, 'Lots of reports from here in the last hour. Try again later.');
       return await report(request, id, opts, store);
     }
     if (part) return fail(404, 'Not found.');
@@ -423,7 +447,10 @@ export async function handleHubApi(request: Request, opts: HubOptions): Promise<
       if (!r) return fail(404, 'That game is no longer in the hub.');
       return new Response(Buffer.from(r.body), { headers: { 'content-type': 'application/gzip', 'cache-control': 'public, max-age=0, s-maxage=30' } });
     }
-    if (method === 'PUT') return await update(request, id, opts, store);
+    if (method === 'PUT') {
+      if (limited(request, opts)) return fail(429, 'Lots of games shared from here in the last hour. Try again later.');
+      return await update(request, id, opts, store);
+    }
     if (method === 'DELETE') return await remove(request, id, opts, store);
     return fail(405, 'Use GET, PUT or DELETE.');
   } catch (err) {

@@ -6,7 +6,7 @@
 > plays far better than games written against the engine below, for less. A change is a few edits to
 > the page. The page starts with what the editor shows of it: its `<title>`, a JSON manifest
 > (`#amble-game`: how to play, the world, each character) and a portrait per character
-> (`#amble-icons`). Three.js is served to pages from `/lib/three/`. What follows describes the
+> (`#amble-icons`). Three.js is served to pages from `/lib/three@<version>/`. What follows describes the
 > engine and model recipes that 3D games made before then still run on (`compiled.code` without
 > `compiled.page`); the next build of such a game makes it a page.
 

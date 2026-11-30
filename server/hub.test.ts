@@ -28,7 +28,7 @@ beforeEach(() => resetHubLimits());
 
 describe('the hub', () => {
   it('shares a game, lists it, and hands it and its picture back', async () => {
-    const { opts } = options();
+    const { store, opts } = options();
     const res = await handleHubApi(own('', { method: 'POST', body: form({ project: game(), thumb: JPEG, title: '  Slime\nTowers ', author: 'Andre', about: 'Place towers, stop slimes' }) }), opts);
     expect(res.status).toBe(201);
     const { id, key } = await res.json();
@@ -36,7 +36,9 @@ describe('the hub', () => {
     expect(key.length).toBeGreaterThan(16);
 
     const list = await (await handleHubApi(new Request(`${SITE}/api/hub`), opts)).json();
-    expect(list.projects).toEqual([expect.objectContaining({ id, title: 'Slime Towers', author: 'Andre', about: 'Place towers, stop slimes' })]);
+    // The "about" line is taken (older pages send it) and not kept.
+    expect(list.projects).toEqual([expect.objectContaining({ id, title: 'Slime Towers', author: 'Andre', about: '' })]);
+    expect(new TextDecoder().decode(store.files.get('hub/index.json'))).not.toContain('Place towers');
     // The key's hash stays on the server.
     expect(JSON.stringify(list)).not.toMatch(/keyHash|reports/);
 
@@ -97,6 +99,56 @@ describe('the hub', () => {
     expect((await post(form({ project: game() }))).status).toBe(201);
     expect((await post(form({ project: game() }))).status).toBe(429);
     expect((await handleHubApi(own('', { method: 'POST', body: form({ project: game() }) }), { ...options({ maxProjectBytes: 10 }).opts })).status).toBe(413);
+  });
+
+  it('turns down a title or a nickname with a long number, an address, a link or a rude word', async () => {
+    const { opts } = options({ shareLimit: 0 });
+    const post = (fields: Record<string, string>, title?: string) => handleHubApi(own('', { method: 'POST', body: form({ project: game(title), ...fields }) }), opts);
+    const turnedDown = async (fields: Record<string, string>, title?: string) => {
+      const res = await post(fields, title);
+      expect(res.status, JSON.stringify(fields)).toBe(400);
+      expect((await res.json()).error.message).toBe('Take out numbers, links and rude words.');
+    };
+    await turnedDown({ title: 'Call me 5551234567' });
+    await turnedDown({ author: '07700 900123' });
+    await turnedDown({ author: 'sam@school.org' });
+    await turnedDown({ title: 'More at https://games.example' });
+    await turnedDown({ title: 'WWW.games.example' });
+    await turnedDown({ title: 'My SHIT game' });
+    await turnedDown({ title: 'Slime Towers', author: 'xX_Bitches_Xx' });
+    // The game's own name, when the form gives none.
+    await turnedDown({}, 'Damn slimes');
+    // Whole words only, and short numbers are fine.
+    expect((await post({ title: 'Grass Assassin 2026', author: 'Scunthorpe Class 4' })).status).toBe(201);
+    expect((await post({ title: 'Slime Towers', author: '' })).status).toBe(201);
+
+    // Changing a shared game is checked the same way.
+    const { id, key } = await (await post({ title: 'Slime Towers' })).json();
+    const put = await handleHubApi(own(`/${id}`, { method: 'PUT', headers: { 'x-amble-key': key }, body: form({ project: game(), title: 'Slime Towers', author: 'sam@school.org' }) }), opts);
+    expect(put.status).toBe(400);
+  });
+
+  it('no longer sends the "about" line of a game shared before', async () => {
+    const { store, opts } = options();
+    const { id } = await (await handleHubApi(own('', { method: 'POST', body: form({ project: game() }) }), opts)).json();
+    const index = JSON.parse(new TextDecoder().decode(store.files.get('hub/index.json')));
+    index.projects[0].about = 'I am Sam from Hill Road School';
+    await store.write('hub/index.json', new TextEncoder().encode(JSON.stringify(index)), 'application/json');
+    const list = await (await handleHubApi(new Request(`${SITE}/api/hub`), opts)).json();
+    expect(list.projects).toEqual([expect.objectContaining({ id, about: '' })]);
+  });
+
+  it('counts reports apart from shares, each up to the share limit', async () => {
+    const { opts } = options({ shareLimit: 2 });
+    const share = () => handleHubApi(own('', { method: 'POST', body: form({ project: game() }) }), opts);
+    const { id } = await (await share()).json();
+    expect((await share()).status).toBe(201);
+    expect((await share()).status).toBe(429);
+    // The same visitor can still report, as often as they could share.
+    const report = () => handleHubApi(own(`/${id}/report`, { method: 'POST' }), opts);
+    expect((await report()).status).toBe(200);
+    expect((await report()).status).toBe(200);
+    expect((await report()).status).toBe(429);
   });
 
   it('counts likes for a shared game and for a demo, and takes one back', async () => {

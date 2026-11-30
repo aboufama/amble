@@ -132,7 +132,6 @@ export function GameMap() {
   const aim = useStore((s) => s.aim);
   const setAim = useStore((s) => s.setAim);
   const projectLoads = useStore((s) => s.projectLoads);
-  const [, setHover] = useState<string | null>(null);
   const wish = useStore((s) => s.wish);
   const versions = useStore((s) => s.versions);
   const versionAt = useStore((s) => s.versionAt);
@@ -364,10 +363,6 @@ export function GameMap() {
                 aria-label={`${c.name}${c.role ? `, ${c.role}` : ''}${c.does.length ? `: ${c.does.join(', ')}` : ''}${c.meets.length ? `. ${c.meets.map((m) => `Meets ${m.who}${m.then ? `: ${m.then}` : ''}`).join('. ')}` : ''}`}
                 title={c.description || undefined}
                 onClick={() => setAim(isPicked ? null : c.name)}
-                onPointerEnter={() => setHover(c.name)}
-                onPointerLeave={() => setHover((h) => (h === c.name ? null : h))}
-                onFocus={() => setHover(c.name)}
-                onBlur={() => setHover((h) => (h === c.name ? null : h))}
                 onKeyDown={(e) => moveFocus(c.name, e)}
               >
                 <span className="map-node-figure">{c.picture ? <img src={c.picture} alt="" draggable={false} /> : null}</span>

@@ -3,6 +3,7 @@ import { useStore } from '../store';
 import { getPlayer, pickSavedProject } from '../actions';
 import type { Dial } from '../blocks/spec';
 import { resolveTransport } from '../compiler/openai';
+import { knownServerConfig } from '../compiler/devServer';
 import { DEFAULT_DIAL } from '../project/controls';
 import { EXAMPLES, blankProject, loadExample, type Example } from '../project/examples';
 import { guessMode, ideaProject } from '../project/idea';
@@ -115,6 +116,8 @@ export function HomePage() {
   const notify = useStore((s) => s.notify);
   const openId = useStore((s) => s.project.id);
   const openTitle = useStore((s) => s.project.title);
+  // Home was opened from the editor (not a first visit): there is a game there to go back to.
+  const fromEditor = useStore((s) => s.homeFromEditor);
   const [idea, setIdea] = useState('');
   const [dial, setDial] = useState<Dial>(DEFAULT_DIAL);
   const [style, setStyle] = useState('');
@@ -220,8 +223,9 @@ export function HomePage() {
   const makeGame = () => {
     if (!words) return;
     if (makes && account === false) {
-      // Nothing to build with here (a copy of Amble with no key of its own): Settings is where a key goes.
-      notify('Making a game from an idea needs an OpenAI API key here. Add one in Settings, then try again.', 'error');
+      // Nothing to build with. On the site that is not the visitor's to fix; on a copy of one's own, Settings is where a key goes.
+      if (knownServerConfig()?.hosted) return notify("Amble can't make games right now. Try later.", 'error');
+      notify('Making a game from an idea needs an API key here. Add one in Settings, then try again.', 'error');
       setDialog('settings');
       return;
     }
@@ -276,7 +280,10 @@ export function HomePage() {
     });
     setLikes((n) => ({ ...n, [id]: Math.max(0, (n[id] ?? 0) + (on ? 1 : -1)) }));
     const count = await likeGame(id, on);
-    if (count !== null) setLikes((n) => ({ ...n, [id]: count }));
+    if (count !== null) return setLikes((n) => ({ ...n, [id]: count }));
+    // It didn't count (no hub, or too many at once): the heart goes back to what it was.
+    setLiked(myLikes());
+    setLikes((n) => ({ ...n, [id]: Math.max(0, (n[id] ?? 0) + (on ? -1 : 1)) }));
   };
   /** A game's Like and Share, as on any gallery. */
   const cardActions = (id: string, title: string) => (
@@ -304,7 +311,9 @@ export function HomePage() {
     if (!(await confirmUser({ title: 'Report a game', message: `Report “${entry.title}” as something that shouldn't be in the hub (mean, scary, or someone's private details)? Games a few people report are hidden.`, confirmLabel: 'Report it', danger: true }))) return;
     try {
       await reportHub(entry.id);
-      notify('Thanks. Someone will take a look.', 'info');
+      // It leaves the reporter's page at once.
+      setHub((h) => (h?.ok ? { ...h, projects: h.projects.filter((p) => p.id !== entry.id) } : h));
+      notify('Reported.', 'info');
     } catch (err) {
       notify((err as Error).message, 'error');
     }
@@ -374,7 +383,7 @@ export function HomePage() {
               </Key>
             </div>
           </div>
-          {makes && account === false && <p className="home-note">Needs an OpenAI API key (Settings).</p>}
+          {makes && account === false && <p className="home-note">{knownServerConfig()?.hosted ? "Amble can't make games right now." : 'Needs an API key (Settings).'}</p>}
         </div>
 
         {/* Your projects: always here, the one in the editor first. It is the way back to the editor. */}
@@ -392,7 +401,7 @@ export function HomePage() {
           </div>
         </div>
         <div className="home-demos">
-          {games && !games.some((g) => g.id === openId) && (
+          {games && fromEditor && !games.some((g) => g.id === openId) && (
             <div className="home-demo hub-card in-editor">
               <button className="hub-open" onClick={closeHome} disabled={busy} aria-label={`In the editor: ${openTitle || 'Untitled game'}`}>
                 <span className="home-thumb">
@@ -413,16 +422,17 @@ export function HomePage() {
                 <span className="home-demo-desc">Changed {whenChanged(game.updatedAt)}</span>
               </button>
               <div className="hub-actions">
-                <Key small className="hub-action" onClick={() => void copyMine(game)}>
+                <Key small className="hub-action" aria-label={`Make a copy of ${game.title}`} onClick={() => void copyMine(game)}>
                   <LineIcon name="copy" /> Make a copy
                 </Key>
-                <Key small className="hub-action quiet" onClick={() => void deleteMine(game)}>
+                <Key small className="hub-action quiet" aria-label={`Delete ${game.title}`} onClick={() => void deleteMine(game)}>
                   Delete
                 </Key>
               </div>
             </div>
           ))}
         </div>
+        {games && !mineFirst.length && !fromEditor && <p className="home-hub-empty">No games yet.</p>}
         {mineFirst.length > MY_GAMES_SHOWN && (
           <Key small className="home-more" onClick={() => setAllGames((a) => !a)}>
             {allGames ? 'Show fewer' : `Show all ${mineFirst.length}`}
@@ -437,7 +447,8 @@ export function HomePage() {
             <div key={ex.id} className="home-demo hub-card">
               <button className="hub-open" onClick={() => openDemo(ex)} disabled={busy} aria-label={`Demo: ${ex.title}`}>
                 <span className="home-thumb" data-demo={ex.id}>
-                  <img src={`demos/${ex.id}.jpg`} alt="" loading="lazy" onError={(e) => (e.currentTarget.style.display = 'none')} />
+                  {/* (Only the demos built ahead have a picture: the others show their name.) */}
+                  {ex.prebuilt ? <img src={`demos/${ex.id}.jpg`} alt="" loading="lazy" onError={(e) => (e.currentTarget.style.display = 'none')} /> : <span className="my-game-tile">{ex.title}</span>}
                 </span>
                 <span className="home-demo-title">{ex.title}</span>
               </button>
@@ -446,13 +457,13 @@ export function HomePage() {
           ))}
         </div>
 
-        <h3 className="home-subheading">Shared by players</h3>
+        {!(hub && !hub.ok && hub.reason === 'off') && <h3 className="home-subheading">Shared by players</h3>}
         {hub === null ? (
           <p className="home-hub-empty">Looking for games…</p>
         ) : !hub.ok ? (
-          <p className="home-hub-empty">{hub.reason === 'off' ? "Sharing isn't switched on for this copy of Amble yet." : "The hub can't be reached right now."}</p>
+          hub.reason === 'off' ? null : <p className="home-hub-empty">The hub can't be reached right now.</p>
         ) : hub.projects.length === 0 ? (
-          <p className="home-hub-empty">Nothing here yet. Make a game and press Share to be the first!</p>
+          <p className="home-hub-empty">No shared games yet.</p>
         ) : (
           <div className="home-demos">
             {hub.projects.map((entry) => (
@@ -467,11 +478,11 @@ export function HomePage() {
                 <div className="hub-actions">
                   {cardActions(entry.id, entry.title)}
                   {mine[entry.id] ? (
-                    <Key small className="hub-action quiet" onClick={() => void remove(entry)}>
+                    <Key small className="hub-action quiet" aria-label={`Take ${entry.title} out of the hub`} onClick={() => void remove(entry)}>
                       Take it out
                     </Key>
                   ) : (
-                    <Key small className="hub-action quiet" onClick={() => void report(entry)}>
+                    <Key small className="hub-action quiet" aria-label={`Report ${entry.title}`} onClick={() => void report(entry)}>
                       Report
                     </Key>
                   )}

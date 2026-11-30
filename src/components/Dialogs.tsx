@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useStore } from '../store';
 import { CHATGPT_MODEL_NAME, hasServerKey, listModels, resolveTransport, type ReasoningEffort } from '../compiler/openai';
 import { MODES, modeOf, modeSettings, SUGGESTED_MODELS, type ModeId } from '../compiler/models';
@@ -8,14 +8,44 @@ import { Icon, Key } from './Keys';
 import { DEV_TOOLS } from './ProblemsDialog';
 
 export function Modal({ title, onClose, children, wide, className = '' }: { title: string; onClose(): void; children: ReactNode; wide?: boolean; className?: string }) {
+  const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
+  // The dialog takes the focus, keeps Tab inside itself, and gives the focus back where it was.
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    const el = box.current;
+    if (el && !el.contains(document.activeElement)) el.focus();
+    const onTab = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || !el) return;
+      const stops = [...el.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter((x) => !x.hasAttribute('disabled') && x.offsetParent !== null);
+      if (!stops.length) return e.preventDefault();
+      const first = stops[0];
+      const last = stops[stops.length - 1];
+      const at = document.activeElement;
+      if (e.shiftKey && (at === first || at === el)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && at === last) {
+        e.preventDefault();
+        first.focus();
+      } else if (!el.contains(at)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener('keydown', onTab);
+    return () => {
+      window.removeEventListener('keydown', onTab);
+      if (before?.isConnected) before.focus();
+    };
+  }, []);
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`modal ${wide ? 'wide' : ''} ${className}`} role="dialog" aria-modal="true" aria-label={title}>
+      <div ref={box} tabIndex={-1} className={`modal ${wide ? 'wide' : ''} ${className}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
           <h2>{title}</h2>
           <Key small icon className="modal-close" onClick={onClose} aria-label="Close">
@@ -305,20 +335,10 @@ export function PromptDialog() {
     setScope('global');
   }, [prompt]);
   const kind = prompt?.kind ?? 'prompt';
-  useEffect(() => {
-    if (!prompt || kind === 'prompt') return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Enter') return;
-      e.preventDefault();
-      answerPrompt({ value: '', scope: 'global' });
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [prompt, kind]);
   if (!prompt) return null;
   const ok = () => answerPrompt({ value, scope });
   const main = (
-    <Key kind="accent" className={`ok ${prompt.danger ? 'danger' : ''}`} onClick={ok} autoFocus={kind !== 'prompt'}>
+    <Key kind="accent" className={`ok ${prompt.danger ? 'danger' : ''}`} onClick={ok} autoFocus={kind !== 'prompt' && !prompt.danger}>
       {prompt.confirmLabel ?? 'OK'}
     </Key>
   );
@@ -327,7 +347,12 @@ export function PromptDialog() {
       <Modal title={prompt.title} onClose={() => answerPrompt(null)} className={`prompt ${kind}`}>
         <p className="prompt-message">{prompt.label}</p>
         <div className="dialog-actions">
-          {kind === 'confirm' && <Key onClick={() => answerPrompt(null)}>Cancel</Key>}
+          {/* (Something that can't be undone starts on Cancel: Enter then cancels.) */}
+          {kind === 'confirm' && (
+            <Key onClick={() => answerPrompt(null)} autoFocus={Boolean(prompt.danger)}>
+              Cancel
+            </Key>
+          )}
           {main}
         </div>
       </Modal>
