@@ -87,7 +87,45 @@ const paletteBlocks = (page: Page) =>
       .map((b) => b.type);
   });
 
-test('a first visit starts on Home, a page of its own, once', async ({ page }) => {
+test('a visit starts on Home, whatever game was open last; a reload in the editor stays in the editor', async ({ page, context }) => {
+  await page.goto('/');
+  const home = homePage(page);
+  await home.getByRole('button', { name: 'Empty project' }).click();
+  await expect(home).toHaveCount(0);
+  const title = page.getByLabel('Project title');
+  await title.fill("Someone else's game");
+  await title.blur();
+  // Saved, and still there after a reload: the same tab keeps its place.
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('amble:open'))).not.toBeNull();
+  await page.reload();
+  await expect(title).toHaveValue("Someone else's game");
+  await expect(home).toHaveCount(0);
+
+  // The next visit (a new tab, on the same computer) starts on Home. The game is in Your projects, not on the screen.
+  const next = await context.newPage();
+  await next.addInitScript(() => {
+    if (!localStorage.getItem('amble:view')) localStorage.setItem('amble:view', 'inside');
+    localStorage.setItem('amble:blocks', 'on');
+  });
+  await next.goto('/');
+  const nextHome = homePage(next);
+  await expect(nextHome).toBeVisible();
+  await expect(next).toHaveURL(/#home$/);
+  await expect(next.locator('.app')).toHaveAttribute('inert');
+  await expect(nextHome.getByLabel('What do you want to make?')).toHaveValue('');
+  await expect(nextHome.locator('.my-game .home-demo-title')).toHaveText(["Someone else's game"]);
+  await expect(nextHome.locator('.my-game-open')).toHaveCount(0);
+  // It opens from there, and a reload then stays in it.
+  await nextHome.getByRole('button', { name: "My game: Someone else's game" }).click();
+  await expect(nextHome).toHaveCount(0);
+  await expect(next).not.toHaveURL(/#home$/);
+  await expect(next.getByLabel('Project title')).toHaveValue("Someone else's game");
+  await next.reload();
+  await expect(next.getByLabel('Project title')).toHaveValue("Someone else's game");
+  await expect(nextHome).toHaveCount(0);
+});
+
+test('a first visit starts on Home, a page of its own', async ({ page }) => {
   await page.goto('/');
   const home = homePage(page);
   await expect(home).toBeVisible();
@@ -122,7 +160,7 @@ test('a first visit starts on Home, a page of its own, once', async ({ page }) =
   await expect(home.getByRole('button', { name: 'Open a saved game' })).toBeVisible();
   await expect(home.getByRole('button', { name: 'Empty project' })).toBeVisible();
 
-  // It doesn't come back by itself; File > New game opens it again. (Escape leaves Home for the editor.)
+  // It doesn't come back by itself in this tab; File > New game opens it again. (Escape leaves Home for the editor.)
   await page.keyboard.press('Escape');
   await expect(home).toHaveCount(0);
   await expect(page.locator('.blocklyMainBackground')).toBeVisible();

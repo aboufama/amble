@@ -135,7 +135,7 @@ export interface EditorState {
   addLog(level: LogEntry['level'], message: string): void;
   clearRunOutput(): void;
   setDialog(dialog: EditorState['dialog']): void;
-  /** Shows Home: on the first visit, or from the editor. */
+  /** Shows Home: when a visit starts, or from the editor. */
   openHome(fromEditor: boolean): void;
   /** Back to the editor, as it was. */
   closeHome(): void;

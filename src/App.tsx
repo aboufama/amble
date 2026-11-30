@@ -13,7 +13,7 @@ import { PromptDialog, SettingsDialog, Toast } from './components/Dialogs';
 import { ShareDialog } from './components/ShareDialog';
 import { usePlayLinks } from './hub/links';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { HomePage, atHome, homeSeen, useHomeAddress } from './components/HomePage';
+import { HomePage, atHome, newVisit, useHomeAddress } from './components/HomePage';
 import { BlocksTabIcon, BrushTabIcon, SpeakerTabIcon } from './components/icons';
 import { GameMap } from './components/GameMap';
 import { SidePanel } from './components/SidePanel';
@@ -26,8 +26,9 @@ function useAutosave() {
   useEffect(() => {
     void loadStartingGame().then((p) => {
       if (p) useStore.getState().setProject(p);
-      // The first visit starts on Home ("What do you want to make?" and the demos); so does a page loaded at Home's address.
-      if (!p && !homeSeen()) useStore.getState().openHome(false);
+      // A new visit starts on Home ("What do you want to make?", Your projects, the demos), whatever game was open
+      // here last; so does a page loaded at Home's address. A reload in the editor stays in the editor.
+      if (newVisit()) useStore.getState().openHome(false);
       else if (atHome()) useStore.getState().openHome(Boolean(p));
       setLoaded(true);
     });
@@ -39,7 +40,7 @@ function useAutosave() {
 
 export function App() {
   const loaded = useAutosave();
-  // (Links first: a first visit opens Home, which then takes the address, and a #play link must be read before that.)
+  // (Links first: a new visit opens Home, which then takes the address, and a #play link must be read before that.)
   usePlayLinks(loaded);
   useHomeAddress(loaded);
   const tab = useStore((s) => s.tab);

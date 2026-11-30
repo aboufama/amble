@@ -18,22 +18,33 @@ import { LineIcon } from './LineIcons';
 import { StyleKnob } from './StyleKnob';
 import { likeGame, listHub, myLikes, myShares, openHubProject, playLink, removeFromHub, reportHub, shareLink, thumbUrl, type HubEntry, type HubList } from '../hub/hub';
 
-const HOME_SEEN = 'amble:start';
+/** Where a visit starts. 'editor' starts it in the editor (no switch for it in the app: the browser tests set it). */
+const START = 'amble:start';
+/** Set in a tab once Amble has loaded in it. It lasts through a reload and goes with the tab. */
+const TAB = 'amble:tab';
 
-/** Has this browser seen Home? (It shows by itself once, on the first visit.) */
-export function homeSeen(): boolean {
-  try {
-    return localStorage.getItem(HOME_SEEN) === 'seen';
-  } catch {
-    return true;
-  }
+/**
+ * Is this a new visit: a tab that has not had Amble in it yet? A new visit starts on Home, so on a
+ * shared computer the next person gets their own start and not the last person's game (which is in
+ * Your projects, one click away). A reload, or coming back to the page, stays where it was.
+ */
+export function newVisit(): boolean {
+  // Asked once per page load: the first answer marks the tab, and a second ask must not read that mark.
+  visit ??= readVisit();
+  return visit;
 }
 
-function markHomeSeen(): void {
+let visit: boolean | undefined;
+
+function readVisit(): boolean {
   try {
-    localStorage.setItem(HOME_SEEN, 'seen');
+    if (localStorage.getItem(START) === 'editor') return false;
+    if (sessionStorage.getItem(TAB)) return false;
+    sessionStorage.setItem(TAB, '1');
+    return true;
   } catch {
-    /* ignore */
+    // Nothing can be kept in this browser: there is no game to come back to.
+    return true;
   }
 }
 
@@ -58,7 +69,7 @@ export function atHome(): boolean {
  * Keeps Home and the address in step, once the page has loaded. Opening Home from the editor adds
  * a history entry (#home), so the browser's Back button returns to the editor and Forward comes
  * back. Leaving Home any other way steps back over that entry, so Back never lands on a Home that
- * was left. The first visit starts on Home with nothing under it to go back to: only the address changes.
+ * was left. A visit starts on Home with no entry under it to go back to: only the address changes.
  */
 export function useHomeAddress(loaded: boolean): void {
   useEffect(() => {
@@ -107,8 +118,8 @@ export function useHomeAddress(loaded: boolean): void {
 /**
  * Home: a page of its own, in place of the editor (which stays as it is underneath). Say what you
  * want to make, set the dial (how much of the game Amble makes) and the art style, and Amble makes
- * the game; or open a demo, a saved game, or an empty project. It shows by itself on the first
- * visit, and from the logo in the editor's top bar and File > New game.
+ * the game; or open a demo, a saved game, or an empty project. It shows by itself when a visit
+ * starts, and from the back key in the editor's top bar.
  */
 export function HomePage() {
   const closeHome = useStore((s) => s.closeHome);
@@ -116,7 +127,7 @@ export function HomePage() {
   const notify = useStore((s) => s.notify);
   const openId = useStore((s) => s.project.id);
   const openTitle = useStore((s) => s.project.title);
-  // Home was opened from the editor (not a first visit): there is a game there to go back to.
+  // Home was opened from the editor (not at the start of a visit): there is a game there to go back to.
   const fromEditor = useStore((s) => s.homeFromEditor);
   const [idea, setIdea] = useState('');
   const [dial, setDial] = useState<Dial>(DEFAULT_DIAL);
@@ -159,7 +170,6 @@ export function HomePage() {
   }, []);
 
   useEffect(() => {
-    markHomeSeen();
     // Ready to type (on a phone that would raise the keyboard over the page: there, a tap does it).
     if (!window.matchMedia('(pointer: coarse)').matches) input.current?.focus();
     resolveTransport(useStore.getState().settings).then(
@@ -214,8 +224,10 @@ export function HomePage() {
     }
   };
 
-  // The game in the editor comes first.
-  const mineFirst = games ? [...games.filter((g) => g.id === openId), ...games.filter((g) => g.id !== openId)] : [];
+  // The game in the editor comes first, marked as that. At the start of a visit nobody has opened one yet:
+  // the game loaded underneath is one of Your projects like the rest.
+  const inEditor = fromEditor ? openId : null;
+  const mineFirst = games ? [...games.filter((g) => g.id === inEditor), ...games.filter((g) => g.id !== inEditor)] : [];
 
   const words = idea.trim();
   // On "My blocks" Amble makes nothing: the sentence goes on the stage, and the blocks are the game.
@@ -413,10 +425,10 @@ export function HomePage() {
           )}
           {(allGames ? mineFirst : mineFirst.slice(0, MY_GAMES_SHOWN)).map((game) => (
             <div key={game.id} className="home-demo hub-card my-game">
-              <button className="hub-open" onClick={() => void openMine(game)} disabled={busy} aria-label={`${game.id === openId ? 'In the editor' : 'My game'}: ${game.title}`}>
+              <button className="hub-open" onClick={() => void openMine(game)} disabled={busy} aria-label={`${game.id === inEditor ? 'In the editor' : 'My game'}: ${game.title}`}>
                 <span className="home-thumb">
                   {thumbs[game.id] ? <img src={thumbs[game.id]!} alt="" /> : <span className="my-game-tile">{game.title}</span>}
-                  {game.id === openId && <span className="my-game-open">In the editor</span>}
+                  {game.id === inEditor && <span className="my-game-open">In the editor</span>}
                 </span>
                 <span className="home-demo-title">{game.title}</span>
                 <span className="home-demo-desc">Changed {whenChanged(game.updatedAt)}</span>
