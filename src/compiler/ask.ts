@@ -106,9 +106,9 @@ STARTERS
 Reply with JSON: { "questions": [{ "ask", "choices" }], "starters": [...] }, the questions first, with "choices" always [].`;
 
 const STARTERS_ON = `# Starters
-While they answer, the first drawings are started, so their game is ready sooner. In "starters", name 1 to 3 things that will be in the game whatever they answer, because the idea itself says so: its main character, the thing it collects or dodges, the place it happens.
+While they answer, the first FIRST are started, so their game is ready sooner. In "starters", name 1 to 3 things that will be in the game whatever they answer, because the idea itself says so: WHICH.
 - Only what the idea already settles. Never something one of your questions asks about (if you ask what the dragon looks like, the dragon is not a starter). None is fine: [].
-- "kind": "character" (anything that moves, or is picked up) or "scenery" (SCENERY).
+- "kind": KIND
 - "name": one or two words, as it would be named in the game ("Hen", "Golden Egg").
 - "looks": one sentence saying its shapes, colours and face, plainly, adding nothing the idea doesn't say or imply.
 - "size": SIZE
@@ -158,9 +158,11 @@ export function writeSystem(max: number, mode: WorldMode = '2d', starters = fals
   const count = most === 1 ? 'one.' : `between 1 and ${most}, as many as this idea needs. A few bare words leave a lot open: ask more. An idea that already says a lot needs one or two. Never pad: every question has to change the game.`;
   const block = !starters
     ? STARTERS_OFF
-    : STARTERS_ON.replace('SCENERY', mode === '3d' ? 'something the world is dressed with: a tree, a rock, a house' : 'the backdrop: the whole place, as the picture behind the game')
-        .replace('SIZE', mode === '3d' ? 'meters tall (a character 0.4 to 3; scenery 0.3 to 12).' : 'a character: pixels tall on a 480 x 360 stage (24 to 140); scenery: 0.')
-        .replace('MOVES', mode === '3d' ? 'a character: the moves its game needs besides idle and walk, from run, jump, attack, hurt, flap, spin, wave (often none); scenery: [].' : 'always [].');
+    : STARTERS_ON.replace('FIRST', mode === '3d' ? '3D models' : 'drawings')
+        .replace('WHICH', mode === '3d' ? 'its main character, who chases or helps it, the thing it collects or dodges' : 'its main character, the thing it collects or dodges, the place it happens')
+        .replace('KIND', mode === '3d' ? 'always "character": someone or something that moves or is picked up (its 3D model is made now; the place itself is built with the game).' : '"character" (anything that moves, or is picked up) or "scenery" (the backdrop: the whole place, as the picture behind the game).')
+        .replace('SIZE', mode === '3d' ? 'meters tall in the game (0.3 to 4).' : 'a character: pixels tall on a 480 x 360 stage (24 to 140); scenery: 0.')
+        .replace('MOVES', 'always [].');
   return WRITE_SYSTEM.replace('QUESTION_COUNT', count).replace('STARTERS', block);
 }
 

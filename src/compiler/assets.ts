@@ -49,6 +49,8 @@ export interface Sketch {
   kind: 'costume' | 'backdrop';
   svg: string;
   done: boolean;
+  /** A finished picture to show as it is, in place of the SVG (a 3D model, drawn: earlyModels.ts). */
+  url?: string;
 }
 
 /** onText for an art request: each of `jobs` (its nth "svg" in the reply) as it is drawn, a few times a second. */

@@ -78,7 +78,7 @@ interface Call {
   user: string;
 }
 
-async function mockModel(page: Page, calls: Call[]) {
+async function mockModel(page: Page, calls: Call[], editReply: (call: Call) => string = () => EDIT) {
   await page.route('https://api.openai.com/v1/**', async (route) => {
     const body = JSON.parse(route.request().postData() ?? '{}');
     const name: string = body.response_format?.json_schema?.name ?? '';
@@ -86,7 +86,7 @@ async function mockModel(page: Page, calls: Call[]) {
     const user: string = body.messages?.[1]?.content ?? '';
     const kind: Call['kind'] = name === 'amble_ask' ? 'ask' : name ? 'other' : /^You change a 3D game/.test(system) ? 'edit' : 'page';
     calls.push({ kind, system, user });
-    const reply = kind === 'ask' ? JSON.stringify({ questions: [], starters: [] }) : kind === 'page' ? PAGE : kind === 'edit' ? EDIT : '{}';
+    const reply = kind === 'ask' ? JSON.stringify({ questions: [], starters: [] }) : kind === 'page' ? PAGE : kind === 'edit' ? editReply({ kind, system, user }) : '{}';
     await route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream', 'access-control-allow-origin': '*' }, body: sse(reply) });
   });
 }
@@ -100,9 +100,9 @@ type Running = { frames: number; speed: number; three: string; best: string | nu
 const running = async (page: Page): Promise<Running> => (await gameFrame(page)).evaluate(() => (window as unknown as { __page?: Running }).__page).catch(() => undefined);
 const editor = (page: Page) =>
   page.evaluate(() => {
-    type S = { __ambleStore: { getState(): { compile: { status: string }; run: { state: string; errors: unknown[] }; project: { title: string; mode: string; compiled: { page?: string; sprites: Array<{ name: string }>; assets: unknown[]; map?: Array<{ name: string }> } | null } } } };
+    type S = { __ambleStore: { getState(): { compile: { status: string; error: string | null }; run: { state: string; errors: unknown[] }; project: { title: string; mode: string; compiled: { page?: string; sprites: Array<{ name: string }>; assets: unknown[]; map?: Array<{ name: string }> } | null } } } };
     const s = (window as unknown as S).__ambleStore.getState();
-    return { build: s.compile.status, run: s.run.state, errors: s.run.errors.length, title: s.project.title, mode: s.project.mode, page: s.project.compiled?.page ?? '', cast: s.project.compiled?.sprites.map((x) => x.name) ?? [], portraits: s.project.compiled?.assets.length ?? 0, map: s.project.compiled?.map?.map((n) => n.name) ?? [] };
+    return { build: s.compile.status, why: s.compile.error ?? '', run: s.run.state, errors: s.run.errors.length, title: s.project.title, mode: s.project.mode, page: s.project.compiled?.page ?? '', cast: s.project.compiled?.sprites.map((x) => x.name) ?? [], portraits: s.project.compiled?.assets.length ?? 0, map: s.project.compiled?.map?.map((n) => n.name) ?? [] };
   });
 
 test("a page game can't take the stage to another site", async ({ page }) => {
@@ -296,4 +296,69 @@ test('a 3D game is one page the model writes: it plays in the locked frame, its 
   expect(calls[2].user).toContain('const speed = 1;');
   await expect.poll(async () => (await running(page))?.speed, { timeout: 30_000 }).toBe(5);
   expect((await editor(page)).errors).toBe(0);
+});
+
+// A change that leaves the game unable to run: it calls something that isn't there.
+const BREAKS = `<<<<<<< FIND
+const speed = 1;
+=======
+const speed = 5;
+explode();
+>>>>>>> END`;
+
+const MENDS = `<<<<<<< FIND
+explode();
+=======
+>>>>>>> END`;
+
+/** Makes the box game from Home and waits until it is built and playing. */
+async function makeBoxGame(page: Page) {
+  await page.goto('/#home');
+  const home = page.getByRole('region', { name: 'Home' });
+  await home.getByLabel('What do you want to make?').fill('a box that spins in a blue room');
+  await home.getByRole('radio', { name: '3D' }).click();
+  await home.getByRole('button', { name: 'Make my game' }).click();
+  await expect.poll(async () => (await editor(page)).build, { timeout: 40_000 }).toBe('done');
+  await expect.poll(async () => (await running(page))?.frames ?? 0, { timeout: 30_000 }).toBeGreaterThan(10);
+}
+
+test('a game is not handed over with an error in it: what goes wrong when it is tried is put right first', async ({ page }) => {
+  const calls: Call[] = [];
+  // The change breaks the game; told what went wrong, the model takes the bad line out.
+  await mockModel(page, calls, (call) => (/goes wrong/.test(call.user) ? MENDS : BREAKS));
+  await makeBoxGame(page);
+  const change = page.getByPlaceholder(/Change something/);
+  await change.fill('make it spin much faster');
+  await change.press('Enter');
+  await expect.poll(async () => (await editor(page)).page.includes('const speed = 5;'), { timeout: 60_000 }).toBe(true);
+  // Tried out of sight, it failed; the fix was asked for with what went wrong and the line it happened on.
+  const edits = calls.filter((c) => c.kind === 'edit');
+  expect(edits).toHaveLength(2);
+  expect(edits[1].user).toContain('explode is not defined');
+  expect(edits[1].user).toContain('(at: explode();)');
+  // The game that reached the stage is the mended one: it plays, and nothing went wrong on the way.
+  const built = await editor(page);
+  expect(built.page).not.toContain('explode()');
+  await expect.poll(async () => (await running(page))?.speed, { timeout: 30_000 }).toBe(5);
+  expect((await editor(page)).errors).toBe(0);
+});
+
+test("a change that can't be made to work is not kept: the game stays as it was", async ({ page }) => {
+  const calls: Call[] = [];
+  // The change breaks the game, and nothing that comes back for the fix can be used.
+  await mockModel(page, calls, (call) => (/goes wrong/.test(call.user) ? 'I am not sure how to fix that.' : BREAKS));
+  await makeBoxGame(page);
+  const change = page.getByPlaceholder(/Change something/);
+  await change.fill('make it spin much faster');
+  await change.press('Enter');
+  await expect.poll(async () => (await editor(page)).build, { timeout: 90_000 }).toBe('error');
+  const after = await editor(page);
+  expect(after.why).toBe("That change broke the game, so it wasn't kept. Try saying it another way.");
+  // Asked to be put right three times over (each asked twice, as no edits came back), then given up on.
+  expect(calls.filter((c) => c.kind === 'edit')).toHaveLength(7);
+  // The game is the one from before, still playing, with nothing wrong.
+  expect(after.page).toContain('const speed = 1;');
+  expect(after.page).not.toContain('explode()');
+  expect((await running(page))?.speed).toBe(1);
+  expect(after.errors).toBe(0);
 });

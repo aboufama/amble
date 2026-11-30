@@ -74,7 +74,7 @@ export function shownCharacters(game: MapCharacter[], preview: BuildPreview | un
     // While the game engine works, only finished drawings show (it hands them over whole).
     const d = machine ? drawn.get(c.name) : drawings.get(c.name);
     const n = notes.get(c.name);
-    const picture = d && (!c.picture || c.drawing) ? sketchUrl(d.svg) : c.picture;
+    const picture = d && (!c.picture || c.drawing) ? (d.url ?? sketchUrl(d.svg)) : c.picture;
     const drawing = d ? !d.done : c.drawing && !c.picture;
     return { ...c, picture, drawing, ...(n ? { role: n.role, does: n.does, meets: n.meets, changing: true } : {}) };
   });

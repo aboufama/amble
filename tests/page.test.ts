@@ -100,6 +100,25 @@ let x = 2;
     expect(checkPage(page)).toEqual([]);
   });
 
+  it("never lets an edit's own punctuation into the page", () => {
+    const small = '<!doctype html>\n<html><head><title>T</title></head><body><canvas></canvas>\n<script type="module">\nlet speed = 9;\nlet lives = 3;\n</script>\n</body></html>';
+    // A second ======= written just before END is punctuation, not code.
+    const doubled = '<<<<<<< FIND\nlet speed = 9;\n=======\nlet speed = 3;\n=======\n>>>>>>> END';
+    expect(parseEdits(doubled)).toEqual([{ find: 'let speed = 9;', replace: 'let speed = 3;' }]);
+    expect(applyEdits(small, parseEdits(doubled)).page).toContain('\nlet speed = 3;\nlet lives = 3;');
+    // A block left open runs into the next one: it is not placed (and is asked for again), and the page stays as it was.
+    const open = '<<<<<<< FIND\nlet speed = 9;\n=======\nlet speed = 3;\n<<<<<<< FIND\nlet lives = 3;\n=======\nlet lives = 5;\n>>>>>>> END';
+    const { page, failed } = applyEdits(small, parseEdits(open));
+    expect(page).toBe(small);
+    expect(failed).toHaveLength(1);
+    // Left in a page all the same, it is named as what is wrong with it.
+    const left = small.replace('let speed = 9;', 'let speed = 9;\n=======');
+    expect(checkPage(left).join(' ')).toMatch(/doesn't parse/);
+    expect(checkPage(left).join(' ')).toMatch(/edit punctuation/);
+    // (A row of ===== in a comment of a page that runs is nobody's problem.)
+    expect(checkPage(small.replace('let speed = 9;', '/*\n=======\n*/\nlet speed = 9;'))).toEqual([]);
+  });
+
   it('keeps what the editor reads of it whole: a portrait or a manifest an edit broke is put back as it was', () => {
     // An edit cut the Hen's portrait in half, and added a character with a portrait of its own.
     const cut = PAGE.replace('<symbol data-name="Hen" viewBox="0 0 64 64">', ' viewBox="0 0 64 64">')

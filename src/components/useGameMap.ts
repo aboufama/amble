@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { gameMap, is3d } from '../project/gameMap';
 import type { MapCharacter } from '../project/gameMap';
-import { modelKey } from '../player/host';
+import { modelKey } from '../player/pageFrame';
 import { useStore } from '../store';
 
 const NONE: Record<string, string> = {};

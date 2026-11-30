@@ -1,5 +1,7 @@
 import { compileNeedsRequest, compileProject, inputHash, NO_ACCOUNT, piecesToWrite, WORLD_AIM, type CompileOptions } from './compiler/compile';
 import { startersGuide } from './compiler/starters';
+import { isPageGame } from './compiler/pageBuild';
+import { modelKey } from './player/pageFrame';
 import { projectFreedom } from './compiler/codegen';
 import { isDisabled, oneLine, topBlocks } from './compiler/serialize';
 import { AiError } from './compiler/openai';
@@ -244,6 +246,7 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
       const asked = await askFirst(idea!, store.settings, controller.signal, {
         mode,
         style: projectStyle(project),
+        models: isPageGame(project),
         onSketches: (names, sketches) => {
           const place = names.find((s) => s.kind === 'scenery');
           seed = {
@@ -251,10 +254,18 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
             drawings: sketches,
             ...(place ? { notes: [{ name: 'World', role: 'the world', does: [], meets: [] }] } : {}),
           };
-          if (useStore.getState().compile.status === 'running' && useStore.getState().projectLoads === loads) useStore.getState().setCompile({ progress: { ...waiting, preview: { ...seed, drawings: [...sketches] } } });
+          if (useStore.getState().compile.status !== 'running' || useStore.getState().projectLoads !== loads) return;
+          useStore.getState().setCompile({ progress: { ...waiting, preview: { ...seed, drawings: [...sketches] } } });
+          // A 3D game's early models are its characters' own: the map keeps showing them once the game is built, until its page has drawn them all.
+          const drawn = sketches.filter((s) => s.url);
+          if (drawn.length) useStore.getState().setModels(project.id, Object.fromEntries(drawn.map((s) => [modelKey(s.target), s.url!])));
         },
       });
       answers = asked.answers || undefined;
+      if (asked.models) {
+        starters = { guide: '', take: () => null, seed, models: asked.models };
+        traceEvent('models', asked.models.list.map((s) => s.name));
+      }
       if (asked.starters) {
         const drawn = asked.starters;
         starters = { guide: startersGuide(drawn.list, mode), take: (job) => drawn.take(job), seed };

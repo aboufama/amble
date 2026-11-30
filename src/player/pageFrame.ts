@@ -175,6 +175,18 @@ const SHIM = `(() => {
   window.addEventListener('load', () => { post({ type: 'loaded' }); post({ type: 'status', state: running ? 'running' : 'idle' }); if (running) window.focus(); if (wantModels) setTimeout(() => askModels(0), 0); });
 })();`;
 
+/** The name a character's model picture goes by. */
+export const modelKey = (name: string): string => name.trim().toLowerCase();
+
+/** The pictures a frame sent of its models, made safe: PNGs and nothing else, a few of them, by name in lower case. (What a page game's frame sends is whatever its page likes.) */
+export function modelPictures(given: unknown): Record<string, string> {
+  const pictures: Record<string, string> = {};
+  for (const [name, url] of given && typeof given === 'object' ? Object.entries(given as Record<string, unknown>).slice(0, 12) : []) {
+    if (typeof url === 'string' && url.startsWith('data:image/png;base64,') && url.length < 600_000) pictures[modelKey(name).slice(0, 80)] = url;
+  }
+  return pictures;
+}
+
 /** How many lines the script above puts before the page's own (errors say lines of the page as it was written). */
 export const PAGE_LINE_OFFSET = SHIM.split('\n').length - 1;
 

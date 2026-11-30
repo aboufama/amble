@@ -57,7 +57,7 @@ const START = `# What the page starts with (Amble reads these as you write them,
    Every kind of thing that acts in the game is a character: the player first, at most 8. Scenery is not. Each meeting is told once, by the one that does it.
 3. First in the <body>: <svg id="amble-icons" width="0" height="0" style="position:absolute" aria-hidden="true"> with one <symbol data-name="the character's name" viewBox="0 0 64 64"> per character: its portrait, flat, in the same shapes and colours as its 3D model, bold and simple, filling the box.
 Then the rest: the styles, the HUD, the game.
-4. In the game's script, each character is built by a function of its own. It takes nothing, returns a new THREE.Group with the whole character in it (standing on y = 0, its face and front toward +Z, at the size it has in the game) and touches nothing else: no scene.add, no game state. The game makes its characters by calling these same functions. Right after them, when the script first runs (not when the game starts): window.ambleModels = { "the character's name": itsFunction, ... } with every name in "characters". Amble calls each one and draws what it returns on the map, so the map shows the game's real models.`;
+4. In the game's script, each character is built by a function of its own. It takes nothing, returns a new THREE.Group with the whole character in it (standing on y = 0, its face and front toward +Z, at the size it has in the game) and touches nothing else: no scene.add, no game state. The game makes its characters by calling these same functions. Right after them, when the script first runs (not when the game starts): Object.assign((window.ambleModels ||= {}), { "the character's name": itsFunction, ... }) with every name in "characters". Amble calls each one and draws what it returns on the map, so the map shows the game's real models.`;
 
 export const PAGE_SYSTEM = `You make complete, polished, original 3D browser games for Amble, a game maker for kids. A child gave you their idea; you write the game they pictured as ONE self-contained HTML page with Three.js. It should look and feel like a real game someone would want to keep playing, not a tech demo.
 
@@ -250,6 +250,8 @@ export function checkPage(page: string): string[] {
     }
   }
   if (!scripts) problems.push('The page has no script: nothing runs.');
+  // (Only when something else is wrong too: a page may well have a row of ===== in a comment.)
+  if (problems.length && /^(?:<{7}[ \t]*FIND|={7}|>{7}[ \t]*END)[ \t]*$/m.test(page)) problems.push('A line of edit punctuation (<<<<<<< FIND, ======= or >>>>>>> END) was left in the page: take it out.');
   return problems;
 }
 
@@ -260,11 +262,21 @@ export interface PageEdit {
   replace: string;
 }
 
+/** A line of an edit's own punctuation: the start of a FIND, the line between the two halves, the END. */
+const MARKER = /^(?:<{5,}.*|={5,}|>{5,}.*)[ \t]*$/m;
+
+/** Has this text one of the edit markers on a line of its own? (Left in a page, it is code that can't run.) */
+export const hasEditMarker = (text: string): boolean => MARKER.test(text);
+
 /** The edits in a reply (none when it is something else, such as a whole page). */
 export function parseEdits(reply: string): PageEdit[] {
   const edits: PageEdit[] = [];
   const block = /^<{5,}[ \t]*FIND[ \t]*\r?\n([\s\S]*?)\r?\n?^={5,}[ \t]*\r?\n([\s\S]*?)\r?\n?^>{5,}[ \t]*END[ \t]*$/gm;
-  for (const m of reply.matchAll(block)) if (m[1].trim()) edits.push({ find: m[1], replace: m[2] });
+  for (const m of reply.matchAll(block)) {
+    if (!m[1].trim()) continue;
+    // A second ======= written just before END (some write the line twice) is punctuation, not code.
+    edits.push({ find: m[1], replace: m[2].replace(/(?:\r?\n|^)={5,}[ \t]*$/, '') });
+  }
   return edits;
 }
 
@@ -305,6 +317,11 @@ export function applyEdits(page: string, edits: PageEdit[]): { page: string; fai
   const failed: PageEdit[] = [];
   let out = page;
   for (const e of edits) {
+    // An edit with a marker inside it was written wrong (a block left open, two run together): placing it would put the marker in the page.
+    if (hasEditMarker(e.replace) || hasEditMarker(e.find)) {
+      failed.push(e);
+      continue;
+    }
     const first = out.indexOf(e.find);
     if (first >= 0 && out.indexOf(e.find, first + 1) < 0) {
       out = out.slice(0, first) + e.replace + out.slice(first + e.find.length);

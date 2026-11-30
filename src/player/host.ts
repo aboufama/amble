@@ -1,5 +1,5 @@
 import { CHANNEL, type FromPlayer, type PlayerError, type RunPackage, type ToPlayer, type WorldMode } from './protocol';
-import { PAGE_LINE_OFFSET, pageDocument } from './pageFrame';
+import { modelPictures, PAGE_LINE_OFFSET, pageDocument } from './pageFrame';
 import { hashString } from '../project/ids';
 
 export interface PlayerHandlers {
@@ -16,8 +16,6 @@ export interface PlayerHandlers {
 const modelsOf = new Map<string, Record<string, string>>();
 const MODELS_KEPT = 24;
 
-/** The name a character's model picture goes by. */
-export const modelKey = (name: string): string => name.trim().toLowerCase();
 
 const base = (): string => new URL(import.meta.env?.BASE_URL ?? '/', window.location.href).href;
 
@@ -214,12 +212,7 @@ export class PlayerHost {
       }
       case 'models': {
         if (this.pageHash === null) break;
-        // Pictures and nothing else, a few of them: what a page game's frame sends here is whatever its page likes.
-        const given: unknown = msg.pictures;
-        const pictures: Record<string, string> = {};
-        for (const [name, url] of given && typeof given === 'object' ? Object.entries(given as Record<string, unknown>).slice(0, 12) : []) {
-          if (typeof url === 'string' && url.startsWith('data:image/png;base64,') && url.length < 600_000) pictures[modelKey(name).slice(0, 80)] = url;
-        }
+        const pictures = modelPictures(msg.pictures);
         modelsOf.delete(this.pageHash);
         modelsOf.set(this.pageHash, pictures);
         for (const old of modelsOf.keys()) {
