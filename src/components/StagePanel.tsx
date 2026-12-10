@@ -18,6 +18,7 @@ import { is3d } from '../project/gameMap';
 import { answer, skipQuestions } from '../asking';
 import { onBusy } from '../compiler/openai';
 import { makeGameHere } from '../games';
+import { useNewProject } from './NewProjectStart';
 import { guessMode, ideaProject, worldAsked } from '../project/idea';
 
 function isEditable(el: EventTarget | null): boolean {
@@ -309,6 +310,9 @@ export function MapChangeBar() {
   const busy = useStore((s) => s.compile.status === 'running');
   const fromIdea = useMemo(() => hasGameLine(project), [project]);
   const make = !fromIdea && !project.compiled?.code.length;
+  // (A new project has its own page over the map, with Home's idea box: no second box under it.)
+  const fresh = useNewProject();
+  if (fresh) return null;
   return <WishBox busy={busy} make={make} />;
 }
 
