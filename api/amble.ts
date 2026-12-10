@@ -314,11 +314,6 @@ async function proxy(request: Request, path: string, opts: AmbleApiOptions): Pro
   if (!opts.key) return fail(401, 'There is no API key on the server: set OPENAI_API_KEY (or OPENCODE_API_KEY).');
   if (opts.hosted && !isOwnPage(request)) return fail(403, 'Not allowed.');
   if (request.method === 'POST' && !(request.headers.get('content-type') ?? '').includes('application/json')) return fail(415, 'Send JSON.');
-  const refused = rateLimited(request, opts);
-  if (refused) {
-    opts.log?.({ amble: 'proxy', path, kind: 'refused', status: 429, refused, ms: 0, inFlight });
-    return fail(429, 'Lots of builds from here in the last few minutes. Wait a little, then try again.', 'amble_rate_limit');
-  }
 
   let body: string | undefined;
   if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -336,6 +331,14 @@ async function proxy(request: Request, path: string, opts: AmbleApiOptions): Pro
       if (guarded instanceof Response) return guarded;
       body = JSON.stringify(guarded);
     }
+  }
+
+  // Counted here, after the checks: only a request that would reach the model uses up the limit. (Junk
+  // sent in a loop from one desk would otherwise spend the whole classroom's allowance, at no cost to the sender.)
+  const refused = rateLimited(request, opts);
+  if (refused) {
+    opts.log?.({ amble: 'proxy', path, kind: 'refused', status: 429, refused, ms: 0, inFlight });
+    return fail(429, 'Lots of builds from here in the last few minutes. Wait a little, then try again.', 'amble_rate_limit');
   }
 
   const send = () =>

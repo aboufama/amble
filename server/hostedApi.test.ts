@@ -241,6 +241,14 @@ describe('hosted proxy', () => {
     expect(JSON.stringify(lines)).not.toContain('hi');
   });
 
+  it("doesn't count requests it turns away itself, so junk from one desk can't use up the class's limit", async () => {
+    const { opts, upstream } = hosted({ rateLimit: 2 });
+    const junk = () => handleAmbleApi(own('/api/openai/chat/completions', { model: 'someone-elses-model', messages: [] }, { 'x-forwarded-for': '203.0.113.7' }), opts);
+    for (let i = 0; i < 20; i++) expect((await junk()).status).toBe(403);
+    expect((await handleAmbleApi(own('/api/openai/chat/completions', chat(), { 'x-forwarded-for': '203.0.113.7' }), opts)).status).toBe(200);
+    expect(upstream).toHaveBeenCalledTimes(1);
+  });
+
   it('limits how much the whole site can build in an hour, whoever asks', async () => {
     let now = 0;
     const { opts, upstream } = hosted({ siteLimit: 3, now: () => now });

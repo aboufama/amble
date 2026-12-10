@@ -50,12 +50,17 @@ interface HubIndex {
 /** Where the hub keeps its files. */
 export interface HubStore {
   read(name: string): Promise<{ body: Uint8Array; etag: string } | null>;
-  /** With `ifMatch`, writes only if the file is still that version (else throws a StaleError). */
-  write(name: string, body: Uint8Array, contentType: string, ifMatch?: string): Promise<void>;
+  /**
+   * With `ifMatch`, writes only if the file is still that version (else throws a StaleError); with
+   * `ifMatch` "new", only if there is no such file yet. Answers with the file's new version when the store says.
+   */
+  write(name: string, body: Uint8Array, contentType: string, ifMatch?: string): Promise<string | void>;
   remove(names: string[]): Promise<void>;
 }
 
 export class StaleError extends Error {}
+/** `ifMatch` for a file that must not be there yet. */
+const NEW = 'new';
 
 export interface HubOptions {
   store: HubStore | null;
@@ -94,10 +99,14 @@ export function blobStore(token: string, access: 'public' | 'private' = 'public'
     },
     async write(name, body, contentType, ifMatch) {
       const { put, BlobPreconditionFailedError } = await blob();
+      const fresh = ifMatch === NEW;
       try {
-        await put(name, Buffer.from(body), { access, token, contentType, addRandomSuffix: false, allowOverwrite: true, cacheControlMaxAge: 60, ...(ifMatch ? { ifMatch } : {}) });
+        const made = await put(name, Buffer.from(body), { access, token, contentType, addRandomSuffix: false, allowOverwrite: !fresh, cacheControlMaxAge: 60, ...(ifMatch && !fresh ? { ifMatch } : {}) });
+        return made.etag;
       } catch (err) {
         if (err instanceof BlobPreconditionFailedError) throw new StaleError(name);
+        // (A file that must be new and is there already: someone else made it first.)
+        if (fresh && /already exists/i.test(String((err as Error)?.message))) throw new StaleError(name);
         throw err;
       }
     },
@@ -128,6 +137,7 @@ export function folderStore(dir: string): HubStore {
       }
       await mkdir(path.dirname(file(name)), { recursive: true });
       await writeFile(file(name), body);
+      return tag(body);
     },
     async remove(names) {
       await Promise.all(names.map((n) => rm(file(n), { force: true })));
@@ -150,6 +160,7 @@ export function memoryStore(): HubStore & { files: Map<string, Uint8Array> } {
       if (ifMatch && files.has(name) && tags.get(name) !== ifMatch) throw new StaleError(name);
       files.set(name, body);
       tags.set(name, `v${++version}`);
+      return tags.get(name);
     },
     async remove(names) {
       for (const n of names) files.delete(n);
@@ -235,20 +246,44 @@ async function readIndex(store: HubStore): Promise<{ index: HubIndex; etag?: str
   return { index, etag: r.etag };
 }
 
+/**
+ * The list as this server last wrote it, for a while after. Storage may hand back an older copy for
+ * up to a minute after a write (its cache): read just then, the list would be a version behind, and
+ * every write based on it refused. So this server's next change starts from its own last write.
+ */
+const lastWritten = new WeakMap<HubStore, { json: string; etag: string; at: number }>();
+const TRUST_OWN_MS = 90_000;
+
+/** The list as it is now, as far as this server can tell: its own last write if that is recent, else what storage holds. */
+async function latestIndex(store: HubStore, now = Date.now()): Promise<{ index: HubIndex; etag?: string }> {
+  const own = lastWritten.get(store);
+  if (own && now - own.at < TRUST_OWN_MS) return { index: JSON.parse(own.json) as HubIndex, etag: own.etag };
+  return readIndex(store);
+}
+
 /** Reads the index, changes it and writes it, again on a fresh copy if another server changed it meanwhile. */
 async function writeIndex<T>(store: HubStore, change: (index: HubIndex) => T): Promise<T> {
   for (let attempt = 0; ; attempt++) {
-    const { index, etag } = await readIndex(store);
+    const { index, etag } = await latestIndex(store);
     const out = change(index);
+    const json = JSON.stringify(index);
     try {
-      await store.write(INDEX, new TextEncoder().encode(JSON.stringify(index)), 'application/json', etag);
+      // (No list yet: it is made only if there is still none. A list that merely couldn't be found must never be replaced by a new, empty one.)
+      const made = await store.write(INDEX, new TextEncoder().encode(json), 'application/json', etag ?? NEW);
+      if (typeof made === 'string') lastWritten.set(store, { json, etag: made, at: Date.now() });
+      else lastWritten.delete(store);
       return out;
     } catch (err) {
+      // (Whatever went wrong, this server's own copy is no longer to be trusted.)
+      lastWritten.delete(store);
       if (!(err instanceof StaleError) || attempt >= 19) throw err;
       await new Promise((r) => setTimeout(r, 30 + Math.random() * (120 + attempt * 60)));
     }
   }
 }
+
+/** How long one batch of changes may take before those waiting on it are told it failed (storage that hangs would hold every later change behind it). */
+const BATCH_MS = 12_000;
 
 interface IndexJob {
   change: (index: HubIndex) => unknown;
@@ -278,15 +313,19 @@ function updateIndex<T>(store: HubStore, change: (index: HubIndex) => T): Promis
         mine.jobs = [];
         try {
           // (On a fresh copy every change is made again: the results of the last try are the ones that count.)
-          const outs = await writeIndex(store, (index) =>
-            jobs.map((job) => {
-              try {
-                return { out: job.change(index) };
-              } catch (err) {
-                return { err };
-              }
-            }),
-          );
+          let late: ReturnType<typeof setTimeout> | undefined;
+          const outs = await Promise.race([
+            writeIndex(store, (index) =>
+              jobs.map((job) => {
+                try {
+                  return { out: job.change(index) };
+                } catch (err) {
+                  return { err };
+                }
+              }),
+            ),
+            new Promise<never>((_resolve, reject) => (late = setTimeout(() => reject(new Error('it took too long')), BATCH_MS))),
+          ]).finally(() => clearTimeout(late));
           jobs.forEach((job, i) => ('err' in outs[i] ? job.reject(outs[i].err) : job.resolve(outs[i].out)));
         } catch (err) {
           for (const job of jobs) job.reject(err);
@@ -310,7 +349,33 @@ const RUDE_WORDS = [
 ];
 /** Whole words only (and their plurals), in any case: "class" and "Scunthorpe" are fine. */
 const RUDE = new RegExp(`(?<![a-z])(?:${RUDE_WORDS.join('|')})(?:e?s)?(?![a-z])`, 'i');
-const unfit = (s: string) => PERSONAL.test(s) || RUDE.test(s);
+/** Words that are never part of an innocent one: found anywhere, however they are joined to others ("fuckface", "bullshit"). */
+const RUDE_ANYWHERE = /fuck|shit|bitch|nigg|faggot|porn|whore|slut|dumbass|jackass|badass|asshat/i;
+/** More whole words children's titles don't need. */
+const MORE_RUDE = /(?<![a-z])(?:sex|sexy|rape|rapist|nazi|hitler|kys|kill ?yourself|suicide|nude|nudes|boob|boobs|penis|vagina)(?![a-z])/i;
+/** A web address without its "www" ("bit.ly/x", "site.com"), or a handle to be found by ("snap: name", "insta name"). */
+const ADDRESS = /[a-z0-9]\.(?:com|net|org|io|ly|gg|tv|me|co|uk|app|xyz)(?![a-z])|(?<![a-z])(?:snap|snapchat|insta|instagram|tiktok|discord|whatsapp|telegram)(?![a-z])/i;
+/**
+ * A name as a filter should read it: look-alike letters made plain (full-width, accents), invisible
+ * characters gone, the digits and signs that stand in for letters turned back ("sh1t", "@ss"), and
+ * letters spaced or dotted apart joined up ("f u c k", "f.u.c.k").
+ */
+function plain(s: string): string {
+  const t = s
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\u00ad\u200b-\u200f\u2060\ufeff]/g, '')
+    .toLowerCase();
+  const leet = t.replace(/[1!|]/g, 'i').replace(/3/g, 'e').replace(/4/g, 'a').replace(/0/g, 'o').replace(/5|\$/g, 's').replace(/7/g, 't').replace(/@/g, 'a');
+  // Single letters set apart ("f u c k"): joined, so the word shows.
+  return leet.replace(/(?<![a-z])([a-z])(?:[\s._*-]+(?=[a-z](?![a-z])))/g, '$1');
+}
+/** Seven digits or more in all, however they are spaced ("555 1234"): a phone number. */
+const manyDigits = (s: string) => (s.match(/\d/g) ?? []).length >= 7;
+const unfit = (s: string) => {
+  const p = plain(s);
+  return PERSONAL.test(s) || manyDigits(s) || ADDRESS.test(s) || RUDE.test(s) || RUDE.test(p) || RUDE_ANYWHERE.test(p) || MORE_RUDE.test(p);
+};
 
 /** Reads and checks a shared game: a gzipped .amble file. */
 async function readForm(request: Request, opts: HubOptions): Promise<{ project: Uint8Array; thumb: Uint8Array | null; title: string; author: string; about: string } | Response> {
@@ -367,7 +432,7 @@ async function share(request: Request, opts: HubOptions, store: HubStore): Promi
 
 async function update(request: Request, id: string, opts: HubOptions, store: HubStore): Promise<Response> {
   const key = request.headers.get('x-amble-key') ?? '';
-  const { index } = await readIndex(store);
+  const { index } = await latestIndex(store);
   const entry = index.projects.find((p) => p.id === id);
   if (!entry) return fail(404, 'That game is no longer in the hub.');
   if (!key || hash(key) !== entry.keyHash) return fail(403, 'Only the browser that shared this game can change it.');
@@ -386,7 +451,7 @@ async function update(request: Request, id: string, opts: HubOptions, store: Hub
 async function remove(request: Request, id: string, opts: HubOptions, store: HubStore): Promise<Response> {
   const key = request.headers.get('x-amble-key') ?? '';
   const admin = Boolean(opts.adminKey) && request.headers.get('x-amble-admin') === opts.adminKey;
-  const { index } = await readIndex(store);
+  const { index } = await latestIndex(store);
   const entry = index.projects.find((p) => p.id === id);
   if (!entry) return json(200, { removed: false });
   if (!admin && (!key || hash(key) !== entry.keyHash)) return fail(403, 'Only the browser that shared this game can remove it.');
@@ -399,7 +464,10 @@ async function remove(request: Request, id: string, opts: HubOptions, store: Hub
 }
 
 async function report(request: Request, id: string, opts: HubOptions, store: HubStore): Promise<Response> {
-  const who = hash(`report:${visitorOf(request)}`).slice(0, 16);
+  // Who reports: a browser at an address. (By address alone, a whole class behind one school address was a single
+  // reporter, and could never hide anything.) How many reports an address may send in an hour is limited above.
+  const browser = (request.headers.get('x-amble-who') ?? '').replace(/[^\w-]/g, '').slice(0, 64);
+  const who = hash(`report:${visitorOf(request)}:${browser}`).slice(0, 16);
   const hidden = await updateIndex(store, (ix) => {
     const e = ix.projects.find((p) => p.id === id);
     if (!e) return false;
@@ -464,7 +532,7 @@ export async function handleHubApi(request: Request, opts: HubOptions): Promise<
     }
     if (!id) {
       if (method === 'GET') {
-        const { index } = await readIndex(store);
+        const { index } = await latestIndex(store);
         const projects = index.projects.filter((p) => !p.hidden).slice(0, MAX_LISTED).map(listed);
         // Likes for the games listed, and for Amble's own demos.
         const shown = new Set(projects.map((p) => p.id));
@@ -488,7 +556,7 @@ export async function handleHubApi(request: Request, opts: HubOptions): Promise<
     }
     if (part) return fail(404, 'Not found.');
     if (method === 'GET') {
-      const { index } = await readIndex(store);
+      const { index } = await latestIndex(store);
       if (!index.projects.some((p) => p.id === id && !p.hidden)) return fail(404, 'That game is no longer in the hub.');
       const r = await store.read(projectFile(id));
       if (!r) return fail(404, 'That game is no longer in the hub.');

@@ -195,7 +195,7 @@ export function onBuilt(fn: (b: Built) => void): () => void {
 }
 
 /** The last change typed: its rule's words, the author's words, the character it was aimed at, and the game before it. */
-let lastWish: { rule: string; words: string; aim?: string; aimAt?: string; before: Project; picture?: Promise<string | null> } | null = null;
+let lastWish: { rule: string; words: string; aim?: string; aimAt?: string; before: Project; picture?: Promise<string | null>; /** A change typed in the change bar: if it doesn't build, its rule is taken back out. */ undo?: boolean } | null = null;
 
 /** What made this build, in a few words: the change typed, the idea, or the blocks' words. */
 function buildWords(building: Array<{ targetId: string; words: string }>, idea: string | null): { words: string; aim?: string; aimAt?: string; before?: Project; picture?: Promise<string | null> } {
@@ -419,8 +419,11 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
     );
   } catch (err) {
     const s = useStore.getState();
-    endTrace(controller?.signal.aborted ? 'cancelled' : 'error', controller?.signal.aborted ? 'Stopped' : err instanceof Error ? `${err.message}${err instanceof AiError && err.code ? ` [${err.code}]` : ''}` : String(err));
-    if (controller?.signal.aborted) {
+    const stopped = Boolean(controller?.signal.aborted);
+    endTrace(stopped ? 'cancelled' : 'error', stopped ? 'Stopped' : err instanceof Error ? `${err.message}${err instanceof AiError && err.code ? ` [${err.code}]` : ''}` : String(err));
+    // The build is over: whatever of it is still being asked for (drawings begun early) is stopped with it.
+    if (!stopped) controller?.abort();
+    if (stopped) {
       s.setCompile({ status: 'idle', progress: null, building: [], forPlay: false });
     } else if (err instanceof AiError && err.code === NO_ACCOUNT) {
       // Words wait for an account (their blocks say so); the flag still plays everything else.
@@ -433,8 +436,14 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
       s.setCompile({ status: 'idle', progress: null, building: [], forPlay: false });
     } else {
       // The failure shows on the blocks that were building, and next to the flag; nothing pops open.
-      const message = err instanceof Error ? err.message : String(err);
+      // (Without any address in it: a provider's message may point at its own settings pages.)
+      const message = (err instanceof Error ? err.message : String(err)).replace(/\s*(?:Manage it using\s*)?https?:\/\/\S+/gi, '').trim();
       s.setCompile({ status: 'error', progress: null, error: message, building: [], forPlay: false, failed: building });
+      // A change that didn't build is taken back out, so the game that was there still plays (the flag would otherwise build the change again, every time).
+      const undone = lastWish;
+      if (undone?.undo && building.some((b) => b.words.includes(undone.rule)) && s.projectLoads === loads && s.project.compiled?.code.length && live?.targetId() !== s.project.stage.id) {
+        s.update((p) => void (p.stage.blocks = undone.before.stage.blocks));
+      }
     }
   } finally {
     endTrace('done');
@@ -741,7 +750,7 @@ export function addWish(words: string, aim: string | null = useStore.getState().
   const text = aim ? `${world ? 'The world' : aim}: ${said}` : said;
   // The stage as it is now pictures the game before the change (its first version, if it has none yet).
   const picture = store.versions.length ? undefined : (player?.snapshot() ?? undefined);
-  lastWish = { rule: text, words: said, ...(aim ? { aim, aimAt: world ? WORLD_AIM : aim } : {}), before: store.project, picture };
+  lastWish = { rule: text, words: said, ...(aim ? { aim, aimAt: world ? WORLD_AIM : aim } : {}), before: store.project, picture, undo: true };
   store.setWish({ words: said, aim });
   const stageId = store.project.stage.id;
   const rule = block('ga_rule', { RULE: text });

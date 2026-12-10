@@ -1750,8 +1750,6 @@
   overflow: hidden;
   pointer-events: none;
   z-index: 0;
-  /* It thins out toward the games below, so the page under it stays plain. */
-  mask-image: linear-gradient(to bottom, #000 70%, transparent);
 }
 
 :root[data-theme='dark'] .home-doodles {
@@ -1902,7 +1900,10 @@
   stroke-linecap: round;
   stroke-dasharray: 0.1 9;
   opacity: 0;
-  animation: doodle-trail 28s linear 1.6s infinite;
+}
+
+.home-doodles.flying .doodle-trail {
+  animation: doodle-trail 11s linear both;
 }
 
 .doodle-flown {
@@ -1911,14 +1912,20 @@
   stroke-width: 10;
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
-  animation: doodle-flown 28s linear 1.6s infinite;
+}
+
+.home-doodles.flying .doodle-flown {
+  animation: doodle-flown 6.7s linear both;
 }
 
 .doodle-plane {
   offset-rotate: auto;
   offset-distance: 0%;
   opacity: 0;
-  animation: doodle-fly 28s linear 1.6s infinite;
+}
+
+.home-doodles.flying .doodle-plane {
+  animation: doodle-fly 6.7s linear both;
 }
 
 .doodle-plane svg {
@@ -1927,38 +1934,35 @@
   translate: -50% -50%;
 }
 
+/* One flight: across in 6.7 s, the dotted path showing behind it, then the path fades. Between flights none of this runs. */
 @keyframes doodle-fly {
-  0% {
+  from {
     offset-distance: 0%;
     opacity: 1;
   }
-  24% {
-    offset-distance: 100%;
+  99% {
     opacity: 1;
   }
-  24.1%,
-  100% {
+  to {
     offset-distance: 100%;
     opacity: 0;
   }
 }
 
 @keyframes doodle-flown {
-  0% {
+  from {
     stroke-dashoffset: 1;
   }
-  24%,
-  100% {
+  to {
     stroke-dashoffset: 0;
   }
 }
 
 @keyframes doodle-trail {
   0%,
-  26% {
+  66% {
     opacity: 0.8;
   }
-  40%,
   100% {
     opacity: 0;
   }
@@ -2180,5 +2184,22 @@
 }
 
 :root[data-motion='reduce'] .dial-burst {
+  display: none;
+}
+
+/* Out of sight (the page is scrolled to the games below): nothing in the band moves. */
+.home-doodles[data-paused] * {
+  animation-play-state: paused !important;
+}
+
+/* A computer with little memory: the drawings drift, but the line holds still and no plane flies. */
+.home-doodles.lite .doodle-frame {
+  animation: none;
+}
+.home-doodles.lite .doodle-frame--0 {
+  visibility: visible;
+}
+.home-doodles.lite .doodle-flight,
+.home-doodles.lite .doodle-plane {
   display: none;
 }

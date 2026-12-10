@@ -197,6 +197,42 @@ describe('the hub', () => {
     expect(listWrites).toBeLessThan(12);
   });
 
+  it('reads names the way a child would write around a filter', async () => {
+    const { opts } = options({ shareLimit: 100 });
+    const post = (title: string, author = '') => handleHubApi(own('', { method: 'POST', body: form({ project: game(), title, author }) }), opts);
+    for (const title of ['fuckface run', 'sh1t storm', 'f u c k', 'f.u.c.k', 'B\u200bitch quest', 'ｆｕｃｋ', 'call 555 123 4567', 'bit.ly/abc', 'snap: coolkid', 'kill yourself', 'sexy dance']) {
+      expect([title, (await post(title)).status]).toEqual([title, 400]);
+    }
+    for (const title of ['Grass Assassin 2026', 'Class 4 Space Race', 'Essex Grape Escape', 'Peacock Cockpit', 'Level 3 Boss', 'Dr. Dog saves 100 cats']) {
+      expect([title, (await post(title, 'Scunthorpe Class 4')).status]).toEqual([title, 201]);
+    }
+  });
+
+  it('counts reports by browser, so a class behind one address can hide a game', async () => {
+    const { opts } = options();
+    const { id } = await (await handleHubApi(own('', { method: 'POST', body: form({ project: game() }) }), opts)).json();
+    const report = (who: string) => handleHubApi(own(`/${id}/report`, { method: 'POST', headers: { 'x-amble-who': who } }), opts);
+    expect(await (await report('browser-a')).json()).toEqual({ hidden: false });
+    // The same browser again counts once.
+    expect(await (await report('browser-a')).json()).toEqual({ hidden: false });
+    expect(await (await report('browser-b')).json()).toEqual({ hidden: false });
+    expect(await (await report('browser-c')).json()).toEqual({ hidden: true });
+  });
+
+  it('never replaces a list it could not find with a new one', async () => {
+    const { store, opts } = options();
+    await handleHubApi(own('', { method: 'POST', body: form({ project: game(), title: 'First' }) }), opts);
+    // Storage that says "no list" although there is one (a read that failed, a stale answer), from a server that has not written yet.
+    const blind: typeof store = { ...store, read: async (name) => (name === 'hub/index.json' ? null : store.read(name)), write: async (name, body, type, ifMatch) => {
+      if (ifMatch === 'new' && store.files.has(name)) throw new (await import('../api/hub.ts')).StaleError(name);
+      return store.write(name, body, type, ifMatch === 'new' ? undefined : ifMatch);
+    } };
+    const res = await handleHubApi(own('', { method: 'POST', body: form({ project: game(), title: 'Second' }) }), { ...opts, store: blind });
+    expect(res.status).toBe(502);
+    const list = await (await handleHubApi(new Request(`${SITE}/api/hub`), opts)).json();
+    expect(list.projects.map((p: { title: string }) => p.title)).toEqual(['First']);
+  }, 30_000);
+
   it('says when the site has no hub', async () => {
     const res = await handleHubApi(new Request(`${SITE}/api/hub`), { ...options().opts, store: null });
     expect(res.status).toBe(503);

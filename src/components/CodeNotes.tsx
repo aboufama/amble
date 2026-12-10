@@ -28,6 +28,7 @@ export interface CodeNote {
 function failure(error: string | null): Pick<CodeNote, 'text' | 'action'> {
   const message = (error ?? '').trim();
   if (/\b401\b|api key|incorrect key|unauthori[sz]ed/i.test(message)) return { text: "This didn't build: the key in Settings didn't work.", action: 'settings' };
+  if (/quota|billing|credit|key limit|limit exceeded|forbidden|\b402\b|\b403\b/i.test(message)) return { text: "This didn't build: Amble can't build right now. Tell a grown-up.", action: 'retry' };
   return { text: `This didn't build${message ? `: ${message.length > 140 ? `${message.slice(0, 140)}…` : message}` : '.'}`, action: 'retry' };
 }
 

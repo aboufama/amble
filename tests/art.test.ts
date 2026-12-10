@@ -203,7 +203,8 @@ describe('costumes of one character', () => {
     const stage = (p.stage.blocks!.blocks as { blocks: unknown[] }).blocks;
     const withRule: Project = { ...p, compiled: first, stage: { ...p.stage, blocks: workspace(...(stage as never[]), block('ga_rule', { RULE: 'Rex can jump' })) } };
     const second = await compileProject(withRule, { settings });
-    expect(second.assets.map(isPlaceholder)).toEqual([true, false]);
+    // (The box is asked for again, as a drawing that failed should be; here it fails again, and is still a box.)
+    expect(Object.fromEntries(second.assets.map((a) => [a.name, isPlaceholder(a)]))).toEqual({ 'rex-step1': true, 'rex-jump': false });
     expect(artist.request('rex-jump').user).not.toContain('already has the costume');
   });
 

@@ -174,7 +174,8 @@ export function WishBox({ busy, make = false }: { busy: boolean; make?: boolean 
   const inputRef = useRef<HTMLInputElement>(null);
   const world = useMemo(() => Boolean(aim && map.some((c) => c.world && c.name === aim)), [aim, map]);
   const building = useStore((s) => s.wish);
-  const answering = useStore((s) => Boolean(s.ask?.first && !s.ask.done));
+  // Questions about a new game are open (what it looks like, then the rest): changes wait for the answers.
+  const answering = useStore((s) => Boolean(s.look || (s.ask?.first && !s.ask.done)));
   const [nudge, setNudge] = useState(false);
   const [pickedMode, setPickedMode] = useState<'2d' | '3d' | null>(null);
   // Talking instead of typing: what is said goes in the box.
@@ -185,7 +186,7 @@ export function WishBox({ busy, make = false }: { busy: boolean; make?: boolean 
     return () => window.clearTimeout(t);
   }, [nudge]);
   const send = (words = wish) => {
-    if (busy) return;
+    if (busy || answering) return;
     talk.stop();
     if (!words.trim()) {
       setNudge(false);
@@ -257,10 +258,10 @@ export function WishBox({ busy, make = false }: { busy: boolean; make?: boolean 
           aria-label={make ? 'What do you want to make?' : aim ? `Change ${aim}` : 'Change something in the game'}
           className="composer-input"
           maxLength={300}
-          disabled={busy}
+          disabled={busy || answering}
         />
         {!busy && !answering && <MicKey dictation={talk} what={make ? 'your game idea' : 'your change'} />}
-        <button className="composer-send" type="submit" disabled={busy}>
+        <button className="composer-send" type="submit" disabled={busy || answering}>
           {make && !busy ? 'Make it' : 'Change'}
         </button>
       </form>
@@ -284,7 +285,8 @@ function enginePops(preview: BuildPreview | undefined): Array<{ key: string; url
 function whyNot(error: string | null | undefined): string {
   const e = String(error ?? '');
   if (/can't make that/i.test(e)) return "Amble can't make that. Try another idea.";
-  if (/quota|billing|credit|\b401\b|\b402\b|no api key|api key/i.test(e)) return "Amble can't build right now. Try later.";
+  // (Out of credit, a key at its limit, a key refused: nothing the player can fix by pressing Play again.)
+  if (/quota|billing|credit|key limit|limit exceeded|forbidden|\b401\b|\b402\b|\b403\b|no api key|api key/i.test(e)) return "Amble can't build right now. Tell a grown-up.";
   if (/so many people|rate limit|\b429\b|busy/i.test(e)) return 'Lots of people are building. Press Play to try again.';
   return "Didn't build. Press Play to try again.";
 }

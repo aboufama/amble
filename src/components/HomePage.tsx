@@ -342,7 +342,7 @@ export function HomePage() {
   const example: Example | undefined = EXAMPLES.find((ex) => ex.prebuilt) ?? EXAMPLES[0];
   // Everyone's games, narrowed by the search: a game's name or its maker's, in any case.
   const wanted = search.trim().toLowerCase();
-  const found = hub?.ok ? (wanted ? hub.projects.filter((p) => p.title.toLowerCase().includes(wanted) || p.author.toLowerCase().includes(wanted)) : hub.projects) : [];
+  const found = hub?.ok ? (wanted ? hub.projects.filter((p) => String(p.title ?? '').toLowerCase().includes(wanted) || String(p.author ?? '').toLowerCase().includes(wanted)) : hub.projects) : [];
 
   return (
     <section className="home" aria-label="Home" tabIndex={-1}>
@@ -476,7 +476,7 @@ export function HomePage() {
           <>
             <div className="home-section-head">
               <h2 className="home-heading">Everyone's games</h2>
-              <input type="search" className="home-search" value={search} placeholder="Search games" aria-label="Search everyone's games" onChange={(e) => setSearch(e.target.value)} />
+              <input type="search" className="home-search" value={search} maxLength={40} placeholder="Search games" aria-label="Search everyone's games" onChange={(e) => setSearch(e.target.value)} />
             </div>
             {hub === null ? (
               <p className="home-hub-empty">Looking for games…</p>

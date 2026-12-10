@@ -18,8 +18,12 @@ export function LookQuestion() {
   const box = useRef<HTMLInputElement>(null);
   const talk = useDictation(own, setOwn, 200);
 
+  const first = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (open) setOwn('');
+    if (!open) return;
+    setOwn('');
+    // The question has the keys: the first look is a press of Enter away, and Escape cancels.
+    first.current?.focus({ preventScroll: true });
   }, [open]);
 
   if (!open) return null;
@@ -44,7 +48,18 @@ export function LookQuestion() {
   };
 
   return (
-    <section className="questions" role="dialog" aria-modal="false" aria-label="What your game looks like">
+    <section
+      className="questions"
+      role="dialog"
+      aria-modal="false"
+      aria-label="What your game looks like"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          cancel();
+        }
+      }}
+    >
       <form
         className="questions-card"
         onSubmit={(e) => {
@@ -58,8 +73,8 @@ export function LookQuestion() {
             What should it look like?
           </span>
           <div className="look-styles" role="group" aria-labelledby="look-ask">
-            {STYLE_PRESETS.map((p) => (
-              <button key={p.id} type="button" className="look-style" title={p.words} onClick={() => choose(p.words)}>
+            {STYLE_PRESETS.map((p, i) => (
+              <button key={p.id} ref={i === 0 ? first : undefined} type="button" className="look-style" title={p.words} onClick={() => choose(p.words)}>
                 <span className="style-swatch" data-style={p.id} aria-hidden="true" />
                 <span className="look-style-name">{p.label}</span>
               </button>

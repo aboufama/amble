@@ -43,9 +43,34 @@ export function soundSwitch(on: boolean): (on: boolean) => void {
   } catch (e) {
     /* no sound to switch */
   }
+  // Sound that doesn't go through an audio context: <audio> and <video>, and the browser's speaking voice.
+  const played: HTMLMediaElement[] = [];
+  try {
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
+      if (played.indexOf(this) < 0) played.push(this);
+      this.muted = !sound;
+      return play.call(this);
+    };
+    const voice = window.speechSynthesis;
+    if (voice) {
+      const speak = voice.speak.bind(voice);
+      voice.speak = function (words: SpeechSynthesisUtterance) {
+        if (sound) speak(words);
+      };
+    }
+  } catch (e) {
+    /* none of that here */
+  }
   return function (next: boolean) {
     sound = next;
     for (let i = 0; i < outs.length; i++) outs[i].gain.value = next ? 1 : 0;
+    for (let i = 0; i < played.length; i++) played[i].muted = !next;
+    try {
+      if (!next && window.speechSynthesis) window.speechSynthesis.cancel();
+    } catch (e) {
+      /* no voice here */
+    }
   };
 }
 

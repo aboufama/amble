@@ -15,6 +15,8 @@ import type { WorldMode } from './project/types';
 
 /** How long the art waits for the picks, from the moment the build starts. */
 export const PICKS_WAIT_MS = 10000;
+/** How long "Thinking of questions…" may last before the game is made without any. */
+const QUESTIONS_WAIT_MS = 25_000;
 
 let finish: ((picks: string) => void) | null = null;
 
@@ -102,6 +104,12 @@ export function askFirst(idea: string, settings: AiSettings, signal: AbortSignal
     });
     /** The questions are written: the author can start answering (the starters are still being named). */
     let shown = false;
+    // Questions that haven't come after a while (a busy service) are done without: the game is made from the idea.
+    window.setTimeout(() => {
+      if (settled || shown) return;
+      useStore.getState().setAsk(null);
+      end('');
+    }, QUESTIONS_WAIT_MS);
     const show = (questions: Question[]) => {
       if (settled || shown || !questions.length) return;
       shown = true;

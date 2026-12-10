@@ -625,6 +625,8 @@ function planAssets(
   warnings: string[],
   restyle: boolean,
   remake: CompiledGame['remake'] = [],
+  /** Pictures of `previous` that are only the box left by a drawing that failed: drawn again. */
+  redo: CompiledAsset[] = [],
 ): { kept: CompiledAsset[]; jobs: AssetJob[] } {
   const owners = new Map<string, { id: string; name: string; user: Project['stage'] | Project['sprites'][number] | null }>();
   owners.set(project.stage.id, { id: project.stage.id, name: project.stage.name, user: project.stage });
@@ -665,6 +667,15 @@ function planAssets(
     if (owner.user && (group === 'sound' ? owner.user.sounds : owner.user.costumes).some((x) => x.name === r.name)) continue;
     replaced.add(key);
     jobs.push({ targetId: owner.id, targetName: owner.name, kind: r.kind, name: r.name, description: r.description || r.name, width: r.width, height: r.height });
+  }
+  // Boxes left by drawings that failed last time (the service was out, the lid was shut): this build draws them.
+  for (const p of redo) {
+    const owner = owners.get(p.targetId);
+    const key = `${p.targetId}|${assetGroup('costume')}|${p.name}`;
+    if (p.kind === 'sound' || !owner || replaced.has(key)) continue;
+    if (owner.user && owner.user.costumes.some((x) => x.name === p.name)) continue;
+    replaced.add(key);
+    jobs.push({ targetId: owner.id, targetName: owner.name, kind: p.targetId === project.stage.id ? 'backdrop' : 'costume', name: p.name, description: p.request, ...assetSize(p) });
   }
   if (restyle) {
     for (const p of previous) {
@@ -1198,7 +1209,9 @@ export async function compileProject(project: Project, options: CompileOptions):
   const restyle = !fresh && !opts.offline && previous?.style !== undefined && previous.style !== style;
   // Deleted compiled art waits for an account, like the words do.
   const remake = fresh ? [] : (previous?.remake ?? []);
-  const { kept, jobs } = planAssets(project, reply?.assets ?? [], sprites, [...(fresh ? [] : (previous?.assets ?? [])), ...standIns], warnings, restyle, opts.offline ? [] : remake);
+  // (A box left in the game by a drawing that failed last time is drawn again by this build.)
+  const boxes = fresh || opts.offline ? [] : (previous?.assets ?? []).filter(isPlaceholder);
+  const { kept, jobs } = planAssets(project, reply?.assets ?? [], sprites, [...(fresh ? [] : (previous?.assets ?? [])), ...standIns], warnings, restyle, opts.offline ? [] : remake, boxes);
   let made: Promise<CompiledAsset[]> = Promise.resolve([]);
   if (jobs.length && opts.offline && !transport) {
     made = Promise.resolve(jobs.map((j) => placeholderAsset(j)));

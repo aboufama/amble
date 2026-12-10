@@ -131,8 +131,20 @@ export async function removeFromHub(id: string): Promise<void> {
   saveShares(all);
 }
 
+/** A name for this browser that says nothing about who uses it: reports are counted by it (a class shares one address). */
+function browserId(): string {
+  const KEY = 'amble:who';
+  try {
+    let id = localStorage.getItem(KEY);
+    if (!id) localStorage.setItem(KEY, (id = crypto.randomUUID()));
+    return id;
+  } catch {
+    return '';
+  }
+}
+
 export async function reportHub(id: string): Promise<void> {
-  const res = await fetch(`/api/hub/${encodeURIComponent(id)}/report`, { method: 'POST', headers: { 'x-amble-hub': '1' } });
+  const res = await fetch(`/api/hub/${encodeURIComponent(id)}/report`, { method: 'POST', headers: { 'x-amble-hub': '1', 'x-amble-who': browserId() } });
   if (!res.ok) throw await errorOf(res, "The report didn't go through.");
 }
 

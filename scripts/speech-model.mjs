@@ -7,7 +7,7 @@
  * If the download fails the build goes on: a browser that finds no model on the site fetches it
  * from Hugging Face itself (src/speech/whisper.worker.ts).
  */
-import { copyFile, mkdir, rename, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -38,6 +38,8 @@ async function main() {
   console.log(`speech model: ${MODEL} is in public/models (${fetched} file${fetched === 1 ? '' : 's'} fetched)`);
 }
 
-main().catch((err) => {
+main().catch(async (err) => {
+  // All of it or none: half a model on the site would be found, trusted and fail in every browser.
+  await rm(path.join(root, 'public/models', MODEL.split('/')[0]), { recursive: true, force: true }).catch(() => undefined);
   console.warn(`speech model: not fetched (${err.message}). Browsers will get it from Hugging Face instead.`);
 });

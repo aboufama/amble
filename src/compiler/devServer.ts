@@ -21,7 +21,11 @@ export function knownServerConfig(): DevServerConfig | null {
 
 export function devServerConfig(): Promise<DevServerConfig> {
   config ??= fetch('/api/config')
-    .then((r) => (r.ok && (r.headers.get('content-type') ?? '').includes('json') ? r.json() : {}))
+    .then((r) => {
+      // (A bad answer is like none: asked again next time, never remembered as "no key here".)
+      if (!r.ok || !(r.headers.get('content-type') ?? '').includes('json')) throw new Error('no config');
+      return r.json();
+    })
     .then((c: Partial<DevServerConfig>) => ({
       serverKey: Boolean(c.serverKey),
       codex: Boolean(c.codex),

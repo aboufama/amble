@@ -159,6 +159,8 @@ export async function buildPageGame(project: Project, opts: CompileOptions, b: P
         now = await change(now, { changes: [], problems });
       } catch (err) {
         if (opts.signal?.aborted) throw err;
+        // The service turned it down (out of credit, busy past waiting): more rounds would only be turned down too.
+        if (err instanceof AiError && (err.status !== undefined || err.code === 'amble_busy')) throw err;
         // (A fix that couldn't be placed: asked for again on the next round, if there is one.)
       }
     }
@@ -194,6 +196,7 @@ export async function buildPageGame(project: Project, opts: CompileOptions, b: P
             page = await change(base, { changes: [answersChange(opts.answers)] });
           } catch (err) {
             if (opts.signal?.aborted) throw err;
+            if (err instanceof AiError && (err.status !== undefined || err.code === 'amble_busy')) throw err;
             // The answers couldn't be added as edits: the game is written again with them in (below).
             traceEvent('written ahead', 'the answers could not be added: written again');
             page = '';

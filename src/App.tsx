@@ -138,7 +138,11 @@ export function App() {
         </main>
         <ProblemsDialog />
       </div>
-      {home && <HomePage />}
+      {home && (
+        <ErrorBoundary label="home">
+          <HomePage />
+        </ErrorBoundary>
+      )}
       {dialog === 'settings' && <SettingsDialog />}
       {dialog === 'share' && <ShareDialog />}
       <PromptDialog />

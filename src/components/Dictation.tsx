@@ -66,6 +66,8 @@ const serviceFailed = (error: string) => error === 'network' || error === 'servi
 /** How long it keeps listening with nothing new heard: before the first word, and after the last. */
 const WAIT_FOR_FIRST_MS = 9000;
 const WAIT_AFTER_LAST_MS = 3500;
+/** The longest one turn of listening lasts, whatever is heard: in a room full of voices there is never a quiet moment. */
+const LONGEST_MS = 30_000;
 
 /** The one box being talked to: starting another stops it. */
 let stopOther: (() => void) | null = null;
@@ -119,8 +121,12 @@ export function useDictation(value: string, onChange: (text: string) => void, ma
     tape.current?.cancel();
     tape.current = null;
     setWriting(false);
+    // The key goes back up now: the listener's own end comes later, and for a turn that is over.
+    setListening(false);
+    if (stopOther === stop) stopOther = null;
     const r = rec.current;
-    if (!r) return setListening(false);
+    rec.current = null;
+    if (!r) return;
     r.onresult = null;
     try {
       r.abort();
@@ -154,9 +160,12 @@ export function useDictation(value: string, onChange: (text: string) => void, ma
         },
         onError: (why) => {
           if (!done()) return;
-          useStore.getState().notify(why === 'microphone' ? whyNotHeard('not-allowed')! : "Talking isn't working on this computer. You can type instead.", 'error');
+          if (why === 'quiet') useStore.getState().notify("I didn't hear anything. Press the microphone and try again.", 'info');
+          else useStore.getState().notify(why === 'microphone' ? whyNotHeard('not-allowed')! : "Talking isn't working on this computer. You can type instead.", 'error');
         },
       }).then((recording) => {
+        // (No recording: the microphone was refused, and the key is up again.)
+        if (!recording) return;
         // (Stopped while the browser was still asking for the microphone.)
         if (turn.current !== mine) recording.cancel();
         else tape.current = recording;
@@ -183,6 +192,7 @@ export function useDictation(value: string, onChange: (text: string) => void, ma
       clearWait();
       timer.current = window.setTimeout(finish, ms);
     };
+    const longest = window.setTimeout(() => rec.current === r && finish(), LONGEST_MS);
     r.onresult = (event) => {
       let said = '';
       for (let i = 0; i < event.results.length; i++) said += `${event.results[i][0].transcript} `;
@@ -204,7 +214,8 @@ export function useDictation(value: string, onChange: (text: string) => void, ma
       if (why) useStore.getState().notify(why, 'error');
     };
     r.onend = () => {
-      clearWait();
+      window.clearTimeout(longest);
+      if (rec.current === r) clearWait();
       if (rec.current === r) rec.current = null;
       if (turn.current !== mine) return;
       // The key was pressed and the author is waiting to talk: the model takes over without another press.
@@ -215,6 +226,7 @@ export function useDictation(value: string, onChange: (text: string) => void, ma
     try {
       r.start();
     } catch {
+      window.clearTimeout(longest);
       return;
     }
     rec.current = r;

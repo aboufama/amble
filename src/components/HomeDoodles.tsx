@@ -9,7 +9,7 @@
  * page, takes no clicks, means nothing to a screen reader, and holds still for anyone who asked
  * for less motion (the CSS is in surfaces.css: .home-doodles).
  */
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 type P = [number, number];
 
@@ -181,14 +181,52 @@ const PLANE: Stroke[] = [
   { how: 'line', pts: [[11, 15], [42, 15]] },
 ];
 
+/** A flight of the paper plane: this long from the first frame to the trail's last, and this often. */
+const FLIGHT_MS = 11_000;
+const FLIGHT_EVERY_MS = 28_000;
+
+/** A computer with little memory (a school laptop): the drawings still drift, but the line doesn't boil and no plane flies. */
+const lite = (): boolean => typeof navigator !== 'undefined' && ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 4;
+
 export function HomeDoodles() {
+  const band = useRef<HTMLDivElement>(null);
+  const [flying, setFlying] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const quiet = useMemo(lite, []);
+
+  // Nothing moves while the band is scrolled out of sight (the games below it are being looked at).
+  useEffect(() => {
+    if (!band.current || typeof IntersectionObserver === 'undefined') return;
+    const seen = new IntersectionObserver(([entry]) => setPaused(!entry.isIntersecting));
+    seen.observe(band.current);
+    return () => seen.disconnect();
+  }, []);
+
+  // The plane flies now and then, and between flights nothing of it is animated at all.
+  useEffect(() => {
+    if (quiet || paused) return;
+    let land: number | undefined;
+    const fly = () => {
+      setFlying(true);
+      land = window.setTimeout(() => setFlying(false), FLIGHT_MS);
+    };
+    const first = window.setTimeout(fly, 1600);
+    const again = window.setInterval(fly, FLIGHT_EVERY_MS);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(again);
+      window.clearTimeout(land);
+      setFlying(false);
+    };
+  }, [quiet, paused]);
+
   const drawn = useMemo(() => PAGE.map((d, i) => ({ ...d, ...drawing(d.shape, i + 1) })), []);
   const plane = useMemo(() => {
     const r = random(77);
     return PLANE.map((s) => strokes(shaky(s.pts, r, 0.5), Boolean(s.closed), r));
   }, []);
   return (
-    <div className="home-doodles" aria-hidden="true">
+    <div ref={band} className={`home-doodles ${flying ? 'flying' : ''} ${quiet ? 'lite' : ''}`} data-paused={paused || undefined} aria-hidden="true">
       {drawn.map((d, i) => (
         <div
           key={i}

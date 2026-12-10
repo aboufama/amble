@@ -165,7 +165,9 @@ interface BodyError {
 function bodyError(e: BodyError, t: Transport): AiError {
   const message = e.message || 'The compile request stopped partway.';
   const code = e.code === undefined || e.code === null ? undefined : String(e.code);
-  return typeof e.status === 'number' ? errorFrom(e.status, message, code, t) : new AiError(message, undefined, code);
+  // (OpenRouter's errors inside a stream carry their status as the code: 429, 502.)
+  const status = typeof e.status === 'number' ? e.status : code && /^[45]\d\d$/.test(code) ? Number(code) : undefined;
+  return status !== undefined ? errorFrom(status, message, code, t) : new AiError(message, undefined, code);
 }
 
 function errorFrom(status: number, message: string, code: string | undefined, t: Transport): AiError {
@@ -232,16 +234,27 @@ interface Options {
   effort: boolean;
   /** Ask for the harness's service tier (priority processing), straight to OpenAI. */
   tier: boolean;
-  /** OpenRouter: how many places the providers' order is turned (a request that was slow to start goes to the next one first). */
-  rotate?: number;
-  /** Stop the request if its first word hasn't come after this many milliseconds (0 or missing: wait). */
+  /** Stop the request if nothing of its reply has come after about this many milliseconds (0 or missing: wait). */
   slowMs?: number;
 }
 
-/** The providers' order, turned `by` places: the second first, the first last. */
-export function turned<T>(order: T[], by: number): T[] {
-  const n = order.length ? ((by % order.length) + order.length) % order.length : 0;
-  return n ? [...order.slice(n), ...order.slice(0, n)] : order;
+/** Providers that were slow to start a moment ago, and until when each is asked last. */
+const slowProviders = new Map<string, number>();
+const SLOW_FOR_MS = 60_000;
+
+/**
+ * The providers' order with those that were just slow to start at the end. Every request made in
+ * the next minute goes to the others first, so a class of games doesn't each find out for itself
+ * (ten seconds at a time) that one provider has a queue.
+ */
+export function byHealth(order: string[], now = Date.now()): string[] {
+  const slow = (p: string) => (slowProviders.get(p) ?? 0) > now;
+  return order.some(slow) ? [...order.filter((p) => !slow(p)), ...order.filter(slow)] : order;
+}
+
+/** For tests: no provider is remembered as slow. */
+export function forgetSlowProviders(): void {
+  slowProviders.clear();
 }
 
 /** A request stopped because its first word was too long coming (chatOnce): it is sent again, to the next provider first. */
@@ -348,11 +361,11 @@ export async function chatJson<T>(t: Transport, req: ChatJsonRequest): Promise<T
       const text = await chatOnce(t, asked, opts);
       return (opts.format === 'text' && req.parse ? req.parse(text) : parseJsonReply<T>(text)) as T;
     } catch (err) {
-      // Slow to start (one provider's line): again, to the next provider first. The third try waits it out.
-      if (isSlowStart(err) && !req.signal?.aborted) {
+      // Slow to start (one provider's line): once more, to the next provider first, and that one is waited for.
+      if (isSlowStart(err) && !slows && !req.signal?.aborted) {
         traceEvent('retry', { schema: req.schemaName, why: 'slow to start: the next provider first' });
-        opts.rotate = ++slows;
-        if (slows >= 2) opts.slowMs = 0;
+        slows++;
+        opts.slowMs = 0;
         attempt--;
         continue;
       }
@@ -426,10 +439,10 @@ export async function chatText(t: Transport, req: ChatTextRequest): Promise<stri
     try {
       return await chatOnce(t, asked, opts);
     } catch (err) {
-      if (isSlowStart(err) && !req.signal?.aborted) {
+      if (isSlowStart(err) && !slows && !req.signal?.aborted) {
         traceEvent('retry', { schema: req.name, why: 'slow to start: the next provider first' });
-        opts.rotate = ++slows;
-        if (slows >= 2) opts.slowMs = 0;
+        slows++;
+        opts.slowMs = 0;
         attempt--;
         continue;
       }
@@ -494,8 +507,8 @@ async function chatOnce(t: Transport, req: ChatJsonRequest, opts: Options): Prom
     const { providerSort: sort, providerOrder, codeProvider } = harness();
     const maker = req.model.split('/')[0];
     const order = (opts.format === 'text' || opts.format === 'plain' ? harness().plainProvider?.[maker] : undefined) ?? req.provider?.[maker] ?? ((req.kind ?? 'code') === 'code' ? codeProvider?.[maker] : undefined) ?? providerOrder?.[maker];
-    // (A request that was slow to start goes to the same providers, the next one first.)
-    const tried = order?.length ? turned(order, opts.rotate ?? 0) : order;
+    // (A provider that was just slow to start is asked last for a minute.)
+    const tried = order?.length ? byHealth(order) : order;
     body.provider = { require_parameters: true, ...(sort ? { sort } : {}), ...(tried?.length ? { only: order, order: tried, allow_fallbacks: false } : {}) };
   } else {
     if (opts.effort && isReasoningModel(req.model)) body.reasoning_effort = req.reasoningEffort;
@@ -524,15 +537,24 @@ async function chatOnce(t: Transport, req: ChatJsonRequest, opts: Options): Prom
   const got: { usage: ChatUsage | null; rejected: boolean } = { usage: null, rejected: false };
   let text = '';
   // The wait for a first word, when it has a limit: past it the request is stopped (and its caller sends it elsewhere).
-  const patience = opts.slowMs && (body.provider as { order?: unknown[] } | undefined)?.order?.length ? new AbortController() : null;
+  // (Only with another provider to go to. Each request's limit is a little different, so a class's requests don't all move at the same instant.)
+  const asked = (body.provider as { order?: string[] } | undefined)?.order ?? [];
+  const patience = opts.slowMs && asked.length > 1 ? new AbortController() : null;
   let slow = false;
   const outer = () => patience?.abort();
-  if (patience) req.signal?.addEventListener('abort', outer, { once: true });
+  if (patience) {
+    if (req.signal?.aborted) patience.abort();
+    else req.signal?.addEventListener('abort', outer, { once: true });
+  }
   let slowTimer: ReturnType<typeof setTimeout> | undefined = patience
-    ? setTimeout(() => {
-        slow = true;
-        patience.abort();
-      }, opts.slowMs)
+    ? setTimeout(
+        () => {
+          slow = true;
+          slowProviders.set(asked[0], Date.now() + SLOW_FOR_MS);
+          patience.abort();
+        },
+        (opts.slowMs ?? 0) * (0.85 + Math.random() * 0.4),
+      )
     : undefined;
   const started1 = () => {
     clearTimeout(slowTimer);
@@ -551,7 +573,7 @@ async function chatOnce(t: Transport, req: ChatJsonRequest, opts: Options): Prom
     }
     // The request is billed from here on: the spend counter hears about it however it ends.
     const firstChars = req.onProgress;
-    text = await readChat(res, t, { ...req, onProgress: (p) => (p.phase === 'writing' ? started1() : 0, firstAt === undefined && p.phase === 'writing' ? (firstAt = performance.now()) : 0, trace?.first === undefined && p.phase === 'writing' && trace ? (trace.first = performance.now() - trace.t0) : 0, firstChars?.(p)) }, opts, (u) => (got.usage = u));
+    text = await readChat(res, t, { ...req, onStart: started1, onProgress: (p) => (p.phase === 'writing' ? started1() : 0, firstAt === undefined && p.phase === 'writing' ? (firstAt = performance.now()) : 0, trace?.first === undefined && p.phase === 'writing' && trace ? (trace.first = performance.now() - trace.t0) : 0, firstChars?.(p)) }, opts, (u) => (got.usage = u));
     return text;
   } catch (thrown) {
     // Stopped for being slow to start (not by the author): its caller sends it to the next provider.
@@ -619,7 +641,10 @@ function traceEnd(entry: TraceEntry | null, usage: ChatUsage | null, text: strin
 /** A streamed reply with nothing arriving for this long has stalled (providers send keep-alives while they think). */
 const STALL_MS = 60_000;
 
-async function readChat(res: Response, t: Transport, req: ChatJsonRequest, opts: Options, onUsage: (u: ChatUsage) => void): Promise<string> {
+/** The longest a reply that thinks little may stay silent before its first piece, keep-alives aside. */
+const FIRST_PIECE_MS = 150_000;
+
+async function readChat(res: Response, t: Transport, req: ChatJsonRequest & { onStart?(): void }, opts: Options, onUsage: (u: ChatUsage) => void): Promise<string> {
   if (!opts.stream) {
     const json = (await res.json()) as {
       choices?: Array<{ message?: { content?: string | null; refusal?: string | null }; finish_reason?: string }>;
@@ -628,6 +653,7 @@ async function readChat(res: Response, t: Transport, req: ChatJsonRequest, opts:
     };
     if (json.error) throw bodyError(json.error, t);
     if (json.usage) onUsage(json.usage);
+    req.onStart?.();
     const choice = json.choices?.[0];
     if (choice?.message?.refusal) throw new AiError("Amble can't make that. Try another idea.");
     if (choice?.finish_reason === 'length') throw new AiError('The compile ran out of room before finishing. Try fewer or shorter blocks in your own words, or a model with a larger output limit.');
@@ -644,6 +670,10 @@ async function readChat(res: Response, t: Transport, req: ChatJsonRequest, opts:
   let refusal = '';
   let finish: string | null = null;
   let ended = false;
+  // The model's own pieces, as opposed to the server's keep-alives (which arrive whatever the model does).
+  const began = Date.now();
+  let lastPiece = 0;
+  const quick = ['none', 'minimal', 'low'].includes(req.reasoningEffort ?? 'default');
   for (;;) {
     // A reply that stops arriving (the laptop slept, the network went away) would otherwise wait forever.
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -655,6 +685,11 @@ async function readChat(res: Response, t: Transport, req: ChatJsonRequest, opts:
     }
     const { value, done } = next;
     if (done) break;
+    // Bytes keep coming (keep-alives) but the model has gone quiet: mid-reply for a minute, or never started.
+    if (lastPiece ? Date.now() - lastPiece > STALL_MS : quick && Date.now() - began > FIRST_PIECE_MS) {
+      void reader.cancel().catch(() => undefined);
+      throw new AiError('network error: the reply stopped arriving');
+    }
     buffer += decoder.decode(value, { stream: true });
     let idx: number;
     while ((idx = buffer.indexOf('\n')) >= 0) {
@@ -679,6 +714,11 @@ async function readChat(res: Response, t: Transport, req: ChatJsonRequest, opts:
       if (chunk.usage) onUsage(chunk.usage);
       if (chunk.error) throw bodyError(chunk.error, t);
       const choice = chunk.choices?.[0];
+      // Anything from the model (its thinking too) means it has started.
+      if (choice) {
+        lastPiece = Date.now();
+        req.onStart?.();
+      }
       if (choice?.delta?.content) {
         content += choice.delta.content;
         req.onProgress?.({ phase: 'writing', chars: content.length });

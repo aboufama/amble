@@ -87,18 +87,16 @@ describe('many games at once', () => {
 });
 
 describe('a request that is slow to start', () => {
-  it('goes to the same providers again, the next one first', async () => {
-    const { turned } = await import('../src/compiler/openai');
+  it('puts a provider that was just slow at the end of the order, for a minute', async () => {
+    const { byHealth, forgetSlowProviders } = await import('../src/compiler/openai');
+    forgetSlowProviders();
     const order = ['amazon-bedrock', 'azure', 'openai'];
-    expect(turned(order, 0)).toEqual(order);
-    expect(turned(order, 1)).toEqual(['azure', 'openai', 'amazon-bedrock']);
-    expect(turned(order, 2)).toEqual(['openai', 'amazon-bedrock', 'azure']);
-    expect(turned(order, 3)).toEqual(order);
-    expect(turned([], 2)).toEqual([]);
+    expect(byHealth(order)).toEqual(order);
   });
 
   it('is stopped when its first word takes too long, and answered by the next provider', async () => {
-    const { chatText } = await import('../src/compiler/openai');
+    const { chatText, byHealth, forgetSlowProviders } = await import('../src/compiler/openai');
+    forgetSlowProviders();
     const orders: string[][] = [];
     const stream = (text: string) => new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: text }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`, { status: 200, headers: { 'content-type': 'text/event-stream' } });
     const realFetch = globalThis.fetch;
@@ -118,7 +116,11 @@ describe('a request that is slow to start', () => {
       expect(orders.length).toBe(2);
       expect(orders[1][0]).toBe(orders[0][1]);
       expect([...orders[1]].sort()).toEqual([...orders[0]].sort());
+      // The next request doesn't find out again: the slow provider is last for a minute.
+      expect(byHealth(orders[0])).toEqual(orders[1]);
+      expect(byHealth(orders[0], Date.now() + 61_000)).toEqual(orders[0]);
     } finally {
+      forgetSlowProviders();
       globalThis.fetch = realFetch;
       g.__ambleHarness = before;
     }

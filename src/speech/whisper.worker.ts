@@ -33,7 +33,9 @@ let ready: Promise<Hear> | null = null;
 
 function load(): Promise<Hear> {
   ready ??= (async () => {
-    const [model, runtime] = await Promise.all([ours(`${MODEL}/config.json`, /json/), ours('ort/ort-wasm-simd-threaded.wasm', /wasm/)]);
+    // (The model is ours only if its weights are there too, not just its description.)
+    const [described, weights, runtime] = await Promise.all([ours(`${MODEL}/config.json`, /json/), ours(`${MODEL}/onnx/decoder_model_merged_quantized.onnx`, /^(?!.*html)/), ours('ort/ort-wasm-simd-threaded.wasm', /wasm/)]);
+    const model = described && weights;
     env.allowLocalModels = model;
     // (A path, not a whole address: the library only looks for a model's files "locally" at a path.)
     env.localModelPath = `${new URL(base).pathname}models/`;
