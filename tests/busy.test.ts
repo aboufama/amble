@@ -85,3 +85,42 @@ describe('many games at once', () => {
     expect(err.message).toMatch(/So many people are making games right now/);
   });
 });
+
+describe('a request that is slow to start', () => {
+  it('goes to the same providers again, the next one first', async () => {
+    const { turned } = await import('../src/compiler/openai');
+    const order = ['amazon-bedrock', 'azure', 'openai'];
+    expect(turned(order, 0)).toEqual(order);
+    expect(turned(order, 1)).toEqual(['azure', 'openai', 'amazon-bedrock']);
+    expect(turned(order, 2)).toEqual(['openai', 'amazon-bedrock', 'azure']);
+    expect(turned(order, 3)).toEqual(order);
+    expect(turned([], 2)).toEqual([]);
+  });
+
+  it('is stopped when its first word takes too long, and answered by the next provider', async () => {
+    const { chatText } = await import('../src/compiler/openai');
+    const orders: string[][] = [];
+    const stream = (text: string) => new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: text }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    const realFetch = globalThis.fetch;
+    const g = globalThis as { __ambleHarness?: Record<string, unknown> };
+    const before = g.__ambleHarness;
+    g.__ambleHarness = { ...(before ?? {}), slowStart: 0.05 };
+    globalThis.fetch = ((_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as { provider: { order: string[] } };
+      orders.push(body.provider.order);
+      // The first provider never says a word: the request hangs until it is stopped.
+      if (orders.length === 1) return new Promise((_resolve, reject) => init.signal!.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))));
+      return Promise.resolve(stream('hello'));
+    }) as typeof fetch;
+    try {
+      const text = await chatText({ baseUrl: '/api/openai', headers: {}, via: 'server', router: 'openrouter' }, { model: 'openai/gpt-6.2-sol', system: 's', user: 'u', name: 'amble_page', reasoningEffort: 'low' });
+      expect(text).toBe('hello');
+      expect(orders.length).toBe(2);
+      expect(orders[1][0]).toBe(orders[0][1]);
+      expect([...orders[1]].sort()).toEqual([...orders[0]].sort());
+    } finally {
+      globalThis.fetch = realFetch;
+      g.__ambleHarness = before;
+    }
+  });
+});

@@ -232,6 +232,26 @@ interface Options {
   effort: boolean;
   /** Ask for the harness's service tier (priority processing), straight to OpenAI. */
   tier: boolean;
+  /** OpenRouter: how many places the providers' order is turned (a request that was slow to start goes to the next one first). */
+  rotate?: number;
+  /** Stop the request if its first word hasn't come after this many milliseconds (0 or missing: wait). */
+  slowMs?: number;
+}
+
+/** The providers' order, turned `by` places: the second first, the first last. */
+export function turned<T>(order: T[], by: number): T[] {
+  const n = order.length ? ((by % order.length) + order.length) % order.length : 0;
+  return n ? [...order.slice(n), ...order.slice(0, n)] : order;
+}
+
+/** A request stopped because its first word was too long coming (chatOnce): it is sent again, to the next provider first. */
+const SLOW_START = 'amble_slow_start';
+const isSlowStart = (err: unknown): boolean => err instanceof AiError && err.code === SLOW_START;
+
+/** How long a request waits for its first word before it moves to the next provider (0: it waits). Only through OpenRouter, and only when it thinks little. */
+function slowStartMs(req: Pick<ChatJsonRequest, 'model' | 'reasoningEffort'>): number {
+  const quick = ['none', 'minimal', 'low'].includes(req.reasoningEffort ?? 'default');
+  return quick && isRoutedModel(req.model) ? Math.max(0, harness().slowStart) * 1000 : 0;
 }
 
 /** How long to wait (ms) before each retry of a request turned away as busy: about a minute and a half in all. */
@@ -318,15 +338,24 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 export async function chatJson<T>(t: Transport, req: ChatJsonRequest): Promise<T> {
   if (t.via === 'chatgpt') return parseJsonReply<T>(await codexOnce(req));
   const plain = Boolean(harness().plainOutput && isRoutedModel(req.model) && (harness().plainArt || (req.kind ?? 'code') === 'code'));
-  const opts: Options = { stream: true, usage: true, format: plain ? 'text' : 'json_schema', effort: Boolean(req.reasoningEffort && req.reasoningEffort !== 'default'), tier: true };
+  const opts: Options = { stream: true, usage: true, format: plain ? 'text' : 'json_schema', effort: Boolean(req.reasoningEffort && req.reasoningEffort !== 'default'), tier: true, slowMs: slowStartMs(req) };
   let waits = 0;
   let drops = 0;
+  let slows = 0;
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
       const asked = opts.format === 'text' || !req.fallback ? req : { ...req, schema: req.fallback.schema, user: req.fallback.user, onText: undefined };
       const text = await chatOnce(t, asked, opts);
       return (opts.format === 'text' && req.parse ? req.parse(text) : parseJsonReply<T>(text)) as T;
     } catch (err) {
+      // Slow to start (one provider's line): again, to the next provider first. The third try waits it out.
+      if (isSlowStart(err) && !req.signal?.aborted) {
+        traceEvent('retry', { schema: req.schemaName, why: 'slow to start: the next provider first' });
+        opts.rotate = ++slows;
+        if (slows >= 2) opts.slowMs = 0;
+        attempt--;
+        continue;
+      }
       // A reply written without a schema to hold it that can't be read: once more, held to the schema.
       if (opts.format === 'text' && err instanceof AiError && err.status === undefined && /valid JSON|couldn't be read/i.test(err.message) && !req.signal?.aborted) {
         traceEvent('retry', { schema: req.schemaName, why: 'unreadable reply: again with the schema', error: err.message });
@@ -389,13 +418,21 @@ export async function chatText(t: Transport, req: ChatTextRequest): Promise<stri
     const wrapped = parseJsonReply<{ text?: string }>(await codexOnce({ ...asked, system: `${req.system}\n\nReply with JSON: { "text": the whole reply, exactly as described above }.`, schema: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string' } } } }));
     return String(wrapped.text ?? '');
   }
-  const opts: Options = { stream: true, usage: true, format: 'plain', effort: Boolean(req.reasoningEffort && req.reasoningEffort !== 'default'), tier: true };
+  const opts: Options = { stream: true, usage: true, format: 'plain', effort: Boolean(req.reasoningEffort && req.reasoningEffort !== 'default'), tier: true, slowMs: slowStartMs(req) };
   let waits = 0;
   let drops = 0;
+  let slows = 0;
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
       return await chatOnce(t, asked, opts);
     } catch (err) {
+      if (isSlowStart(err) && !req.signal?.aborted) {
+        traceEvent('retry', { schema: req.name, why: 'slow to start: the next provider first' });
+        opts.rotate = ++slows;
+        if (slows >= 2) opts.slowMs = 0;
+        attempt--;
+        continue;
+      }
       if (isBusy(err) && waits < RATE_LIMIT_WAITS.length && !req.signal?.aborted) {
         traceEvent('retry', { schema: req.name, why: 'busy: waiting', error: (err as Error).message });
         setWaiting(1);
@@ -457,7 +494,9 @@ async function chatOnce(t: Transport, req: ChatJsonRequest, opts: Options): Prom
     const { providerSort: sort, providerOrder, codeProvider } = harness();
     const maker = req.model.split('/')[0];
     const order = (opts.format === 'text' || opts.format === 'plain' ? harness().plainProvider?.[maker] : undefined) ?? req.provider?.[maker] ?? ((req.kind ?? 'code') === 'code' ? codeProvider?.[maker] : undefined) ?? providerOrder?.[maker];
-    body.provider = { require_parameters: true, ...(sort ? { sort } : {}), ...(order?.length ? { only: order, order, allow_fallbacks: false } : {}) };
+    // (A request that was slow to start goes to the same providers, the next one first.)
+    const tried = order?.length ? turned(order, opts.rotate ?? 0) : order;
+    body.provider = { require_parameters: true, ...(sort ? { sort } : {}), ...(tried?.length ? { only: order, order: tried, allow_fallbacks: false } : {}) };
   } else {
     if (opts.effort && isReasoningModel(req.model)) body.reasoning_effort = req.reasoningEffort;
     const tier = (req.kind ?? 'code') === 'code' ? harness().codeTier : harness().artTier;
@@ -484,12 +523,27 @@ async function chatOnce(t: Transport, req: ChatJsonRequest, opts: Options): Prom
   const started = performance.now();
   const got: { usage: ChatUsage | null; rejected: boolean } = { usage: null, rejected: false };
   let text = '';
+  // The wait for a first word, when it has a limit: past it the request is stopped (and its caller sends it elsewhere).
+  const patience = opts.slowMs && (body.provider as { order?: unknown[] } | undefined)?.order?.length ? new AbortController() : null;
+  let slow = false;
+  const outer = () => patience?.abort();
+  if (patience) req.signal?.addEventListener('abort', outer, { once: true });
+  let slowTimer: ReturnType<typeof setTimeout> | undefined = patience
+    ? setTimeout(() => {
+        slow = true;
+        patience.abort();
+      }, opts.slowMs)
+    : undefined;
+  const started1 = () => {
+    clearTimeout(slowTimer);
+    slowTimer = undefined;
+  };
   try {
     const res = await fetch(`${t.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...t.headers },
       body: JSON.stringify(body),
-      signal: req.signal,
+      signal: patience ? patience.signal : req.signal,
     });
     if (!res.ok) {
       got.rejected = true;
@@ -497,15 +551,19 @@ async function chatOnce(t: Transport, req: ChatJsonRequest, opts: Options): Prom
     }
     // The request is billed from here on: the spend counter hears about it however it ends.
     const firstChars = req.onProgress;
-    text = await readChat(res, t, { ...req, onProgress: (p) => (firstAt === undefined && p.phase === 'writing' ? (firstAt = performance.now()) : 0, trace?.first === undefined && p.phase === 'writing' && trace ? (trace.first = performance.now() - trace.t0) : 0, firstChars?.(p)) }, opts, (u) => (got.usage = u));
+    text = await readChat(res, t, { ...req, onProgress: (p) => (p.phase === 'writing' ? started1() : 0, firstAt === undefined && p.phase === 'writing' ? (firstAt = performance.now()) : 0, trace?.first === undefined && p.phase === 'writing' && trace ? (trace.first = performance.now() - trace.t0) : 0, firstChars?.(p)) }, opts, (u) => (got.usage = u));
     return text;
-  } catch (err) {
+  } catch (thrown) {
+    // Stopped for being slow to start (not by the author): its caller sends it to the next provider.
+    const err = slow && !req.signal?.aborted ? new AiError('The model was slow to start.', undefined, SLOW_START) : thrown;
     // OpenAI turned the request down (an error with a status): nothing was billed.
     if (err instanceof AiError && err.status !== undefined) got.rejected = true;
     if (trace) trace.error = (err as Error).message;
     if (rec) rec.entry.error = `${(err as Error).name === 'AbortError' ? 'stopped' : (err as Error).message}${err instanceof AiError && err.status !== undefined ? ` (${err.status})` : ''}`;
     throw err;
   } finally {
+    clearTimeout(slowTimer);
+    req.signal?.removeEventListener('abort', outer);
     if (!got.rejected) recordUsage(req.model, req.kind ?? 'code', got.usage ? chatTokens(got.usage) : null, got.usage?.cost);
     traceEnd(trace, got.usage, text);
     const tk = got.usage ? chatTokens(got.usage) : null;

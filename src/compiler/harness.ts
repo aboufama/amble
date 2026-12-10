@@ -44,6 +44,14 @@ export interface Harness {
   /** Art and sound requests running at once. */
   concurrency: number;
   /**
+   * OpenRouter: seconds a request may go without its first word before it is stopped and sent again
+   * with the next provider first (0: it waits). One provider's shared capacity sometimes queues a
+   * burst (a class starting together waited 18 to 42 seconds for a first word on one provider, and
+   * about 1 on another the same minute): the request moves on instead of waiting in that line. Only
+   * for requests that think little ("low" or less): harder thinking is quiet for longer by design.
+   */
+  slowStart: number;
+  /**
    * How a sprite's costumes are drawn. chain: its first costume is drawn, then the others from that
    * drawing (they wait for it). sheet: one request draws all of them together. parallel: each on
    * its own, all at once (nothing waits, nothing is shared).
@@ -187,6 +195,7 @@ export const DEFAULT_HARNESS: Harness = {
   editProvider: null,
   soundEffort: 'low',
   concurrency: 24,
+  slowStart: 10,
   costumes: 'sheet',
   sounds: 'library',
   lint: true,

@@ -2037,3 +2037,80 @@
 :root[data-motion='reduce'] .doodle-plane {
   display: none;
 }
+
+/*
+ * Your projects starts with a new one: a tile the size of a game's card, dashed like an empty
+ * place, with a plus and two words. With no games yet it is what stands there.
+ */
+.home-demo.home-new {
+  display: grid;
+  place-items: center;
+  place-content: center;
+  gap: var(--space-2);
+  min-height: 180px;
+  padding: var(--space-4);
+  border: 1px dashed var(--rim-strong);
+  border-radius: var(--radius-xl);
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-2);
+  font: var(--weight-medium) var(--text-lg) / var(--leading-lg) var(--font-ui);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-quick) var(--ease-out),
+    color var(--dur-quick) var(--ease-out),
+    transform var(--dur-press) var(--ease-out);
+}
+
+.home-demo.home-new svg {
+  width: 22px;
+  height: 22px;
+}
+
+.home-demo.home-new:hover:not(:disabled) {
+  background: var(--surface-hover);
+  box-shadow: none;
+  color: var(--ink-1);
+}
+
+.home-demo.home-new:active:not(:disabled) {
+  transform: scale(var(--scale-press));
+}
+
+.home-demo.home-new:disabled {
+  color: var(--ink-disabled);
+  cursor: default;
+}
+
+.home-demo.home-new:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* The example's badge: the same tag as "In the editor", without its live dot. */
+.my-game-open.example::before {
+  content: none;
+}
+
+/* Everyone's games: the search, in the section's head beside its name. */
+.home-search {
+  width: min(280px, 100%);
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+  color: var(--ink-1);
+  font: var(--weight-regular) var(--text-md) / 1 var(--font-ui);
+  transition: box-shadow var(--dur-quick) var(--ease-out);
+}
+
+.home-search::placeholder {
+  color: var(--ink-3);
+}
+
+.home-search:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--ink-2);
+}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
-import { getPlayer, pickSavedProject } from '../actions';
+import { getPlayer } from '../actions';
 import type { Dial } from '../blocks/spec';
 import { resolveTransport } from '../compiler/openai';
 import { knownServerConfig } from '../compiler/devServer';
@@ -120,8 +120,9 @@ export function useHomeAddress(loaded: boolean): void {
 /**
  * Home: a page of its own, in place of the editor (which stays as it is underneath). Say what you
  * want to make and set the dial (how much of the game Amble makes), and Amble makes
- * the game; or open a demo, a saved game, or an empty project. It shows by itself when a visit
- * starts, and from the back key in the editor's top bar.
+ * the game. Under it, Your projects (a new project first, then the games made here, then one example
+ * to play), and at the bottom everyone's games: the ones people shared, with a search. It shows by
+ * itself when a visit starts, and from the back key in the editor's top bar.
  */
 export function HomePage() {
   const closeHome = useStore((s) => s.closeHome);
@@ -150,6 +151,8 @@ export function HomePage() {
   const [games, setGames] = useState<GameInfo[] | null>(null);
   const [thumbs, setThumbs] = useState<Record<string, string | null>>({});
   const [allGames, setAllGames] = useState(false);
+  // Everyone's games: what is typed in its search.
+  const [search, setSearch] = useState('');
 
   const refreshGames = async () => {
     const list = await listGames();
@@ -271,7 +274,7 @@ export function HomePage() {
     }
   };
   const deleteMine = async (game: GameInfo) => {
-    if (!(await confirmUser({ title: 'Delete a game', message: `Delete “${game.title}”? It's gone for good. (If you shared it, the hub keeps its copy.)`, confirmLabel: 'Delete', danger: true }))) return;
+    if (!(await confirmUser({ title: 'Delete a game', message: `Delete “${game.title}”? It's gone for good. (If you shared it, Everyone's games keeps its copy.)`, confirmLabel: 'Delete', danger: true }))) return;
     try {
       await removeGame(game.id);
       await refreshGames();
@@ -315,7 +318,7 @@ export function HomePage() {
     </>
   );
   const remove = async (entry: HubEntry) => {
-    if (!(await confirmUser({ title: 'Take it out of the hub', message: `Take “${entry.title}” out of the hub? Its link stops working. Your game itself stays in Your projects.`, confirmLabel: 'Take it out', danger: true }))) return;
+    if (!(await confirmUser({ title: "Take it out of Everyone's games", message: `Take “${entry.title}” out of Everyone's games? Its link stops working. Your game itself stays in Your projects.`, confirmLabel: 'Take it out', danger: true }))) return;
     try {
       await removeFromHub(entry.id);
       setMine(myShares());
@@ -325,7 +328,7 @@ export function HomePage() {
     }
   };
   const report = async (entry: HubEntry) => {
-    if (!(await confirmUser({ title: 'Report a game', message: `Report “${entry.title}” as something that shouldn't be in the hub (mean, scary, or someone's private details)? Games a few people report are hidden.`, confirmLabel: 'Report it', danger: true }))) return;
+    if (!(await confirmUser({ title: 'Report a game', message: `Report “${entry.title}” as something that shouldn't be in Everyone's games (mean, scary, or someone's private details)? Games a few people report are hidden.`, confirmLabel: 'Report it', danger: true }))) return;
     try {
       await reportHub(entry.id);
       // It leaves the reporter's page at once.
@@ -335,14 +338,11 @@ export function HomePage() {
       notify((err as Error).message, 'error');
     }
   };
-  const openSaved = async () => {
-    try {
-      const project = await pickSavedProject();
-      if (project) await open(() => project, { keep: true });
-    } catch (err) {
-      notify((err as Error).message, 'error');
-    }
-  };
+  // The one example in Your projects: a game built ahead, so it plays the moment it opens.
+  const example: Example | undefined = EXAMPLES.find((ex) => ex.prebuilt) ?? EXAMPLES[0];
+  // Everyone's games, narrowed by the search: a game's name or its maker's, in any case.
+  const wanted = search.trim().toLowerCase();
+  const found = hub?.ok ? (wanted ? hub.projects.filter((p) => p.title.toLowerCase().includes(wanted) || p.author.toLowerCase().includes(wanted)) : hub.projects) : [];
 
   return (
     <section className="home" aria-label="Home" tabIndex={-1}>
@@ -410,21 +410,17 @@ export function HomePage() {
           {makes && account === false && <p className="home-note">{knownServerConfig()?.hosted ? "Amble can't make games right now." : 'Needs an API key (Settings).'}</p>}
         </div>
 
-        {/* Your projects: always here, the one in the editor first. It is the way back to the editor. */}
+        {/* Your projects: a new one first, then the games made here (the one in the editor before the rest), then one example to play. */}
         <div className="home-section-head">
           <h2 className="home-heading" id="my-games">
             Your projects
           </h2>
-          <div className="home-section-actions">
-            <Key small onClick={() => void open(() => blankProject(), {})} disabled={busy}>
-              <LineIcon name="plus" /> Empty project
-            </Key>
-            <Key small onClick={() => void openSaved()} disabled={busy}>
-              <LineIcon name="folder" /> Open a saved game
-            </Key>
-          </div>
         </div>
         <div className="home-demos">
+          <button type="button" className="home-demo home-new" onClick={() => void open(() => blankProject(), {})} disabled={busy}>
+            <LineIcon name="plus" />
+            New project
+          </button>
           {games && fromEditor && !games.some((g) => g.id === openId) && (
             <div className="home-demo hub-card in-editor">
               <button className="hub-open" onClick={closeHome} disabled={busy} aria-label={`In the editor: ${openTitle || 'Untitled game'}`}>
@@ -455,65 +451,69 @@ export function HomePage() {
               </div>
             </div>
           ))}
+          {/* One game of Amble's own, to play and to take apart. */}
+          {example && (
+            <div className="home-demo hub-card">
+              <button className="hub-open" onClick={() => openDemo(example)} disabled={busy} aria-label={`Example: ${example.title}`}>
+                <span className="home-thumb" data-demo={example.id}>
+                  {/* (Only the demos built ahead have a picture: the others show their name.) */}
+                  {example.prebuilt ? <img src={`demos/${example.id}.jpg`} alt="" loading="lazy" onError={(e) => (e.currentTarget.style.display = 'none')} /> : <span className="my-game-tile">{example.title}</span>}
+                  <span className="my-game-open example">Example</span>
+                </span>
+                <span className="home-demo-title">{example.title}</span>
+              </button>
+            </div>
+          )}
         </div>
-        {games && !mineFirst.length && !fromEditor && <p className="home-hub-empty">No games yet.</p>}
         {mineFirst.length > MY_GAMES_SHOWN && (
           <Key small className="home-more" onClick={() => setAllGames((a) => !a)}>
             {allGames ? 'Show fewer' : `Show all ${mineFirst.length}`}
           </Key>
         )}
 
-        <h2 className="home-heading">The hub</h2>
-
-        <h3 className="home-subheading">From Amble</h3>
-        <div className="home-demos">
-          {EXAMPLES.map((ex) => (
-            <div key={ex.id} className="home-demo hub-card">
-              <button className="hub-open" onClick={() => openDemo(ex)} disabled={busy} aria-label={`Demo: ${ex.title}`}>
-                <span className="home-thumb" data-demo={ex.id}>
-                  {/* (Only the demos built ahead have a picture: the others show their name.) */}
-                  {ex.prebuilt ? <img src={`demos/${ex.id}.jpg`} alt="" loading="lazy" onError={(e) => (e.currentTarget.style.display = 'none')} /> : <span className="my-game-tile">{ex.title}</span>}
-                </span>
-                <span className="home-demo-title">{ex.title}</span>
-              </button>
-              <div className="hub-actions">{cardActions(`demo-${ex.id}`, ex.title)}</div>
+        {/* Everyone's games: what people shared, to play and remix, with a search by name or by who made it. (No hub on this site: no section.) */}
+        {!(hub && !hub.ok && hub.reason === 'off') && (
+          <>
+            <div className="home-section-head">
+              <h2 className="home-heading">Everyone's games</h2>
+              <input type="search" className="home-search" value={search} placeholder="Search games" aria-label="Search everyone's games" onChange={(e) => setSearch(e.target.value)} />
             </div>
-          ))}
-        </div>
-
-        {!(hub && !hub.ok && hub.reason === 'off') && <h3 className="home-subheading">Shared by players</h3>}
-        {hub === null ? (
-          <p className="home-hub-empty">Looking for games…</p>
-        ) : !hub.ok ? (
-          hub.reason === 'off' ? null : <p className="home-hub-empty">The hub can't be reached right now.</p>
-        ) : hub.projects.length === 0 ? (
-          <p className="home-hub-empty">No shared games yet.</p>
-        ) : (
-          <div className="home-demos">
-            {hub.projects.map((entry) => (
-              <div key={entry.id} className="home-demo hub-card">
-                <button className="hub-open" onClick={() => openHub(entry)} disabled={busy} aria-label={`${entry.title}${entry.author ? ` by ${entry.author}` : ''}`}>
-                  <span className="home-thumb">
-                    <img src={thumbUrl(entry.id)} alt="" loading="lazy" onError={(e) => (e.currentTarget.style.display = 'none')} />
-                  </span>
-                  <span className="home-demo-title">{entry.title}</span>
-                  {entry.author && <span className="home-demo-desc">by {entry.author}</span>}
-                </button>
-                <div className="hub-actions">
-                  {cardActions(entry.id, entry.title)}
-                  {mine[entry.id] ? (
-                    <Key small className="hub-action quiet" aria-label={`Take ${entry.title} out of the hub`} onClick={() => void remove(entry)}>
-                      Take it out
-                    </Key>
-                  ) : (
-                    <Key small className="hub-action quiet" aria-label={`Report ${entry.title}`} onClick={() => void report(entry)}>
-                      Report
-                    </Key>
-                  )}
-                </div>
+            {hub === null ? (
+              <p className="home-hub-empty">Looking for games…</p>
+            ) : !hub.ok ? (
+              <p className="home-hub-empty">Everyone's games can't be reached right now.</p>
+            ) : hub.projects.length === 0 ? (
+              <p className="home-hub-empty">No games here yet. Share yours from the editor.</p>
+            ) : found.length === 0 ? (
+              <p className="home-hub-empty">No games match “{search.trim()}”.</p>
+            ) : (
+              <div className="home-demos">
+                {found.map((entry) => (
+                  <div key={entry.id} className="home-demo hub-card">
+                    <button className="hub-open" onClick={() => openHub(entry)} disabled={busy} aria-label={`${entry.title}${entry.author ? ` by ${entry.author}` : ''}`}>
+                      <span className="home-thumb">
+                        <img src={thumbUrl(entry.id)} alt="" loading="lazy" onError={(e) => (e.currentTarget.style.display = 'none')} />
+                      </span>
+                      <span className="home-demo-title">{entry.title}</span>
+                      {entry.author && <span className="home-demo-desc">by {entry.author}</span>}
+                    </button>
+                    <div className="hub-actions">
+                      {cardActions(entry.id, entry.title)}
+                      {mine[entry.id] ? (
+                        <Key small className="hub-action quiet" aria-label={`Take ${entry.title} out of everyone's games`} onClick={() => void remove(entry)}>
+                          Take it out
+                        </Key>
+                      ) : (
+                        <Key small className="hub-action quiet" aria-label={`Report ${entry.title}`} onClick={() => void report(entry)}>
+                          Report
+                        </Key>
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+            )}
+          </>
         )}
       </div>
     </section>
