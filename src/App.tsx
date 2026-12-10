@@ -20,6 +20,7 @@ import { SidePanel } from './components/SidePanel';
 import { TopBar } from './components/TopBar';
 import { CodeView } from './components/CodeView';
 import { Questions } from './components/Questions';
+import { LookQuestion } from './components/LookQuestion';
 
 function useAutosave() {
   const [loaded, setLoaded] = useState(false);
@@ -77,6 +78,7 @@ export function App() {
                 </ErrorBoundary>
                 <ErrorBoundary label="questions">
                   <Questions />
+                  <LookQuestion />
                 </ErrorBoundary>
               </div>
               <ErrorBoundary label="change bar">
@@ -89,6 +91,7 @@ export function App() {
             {view === 'inside' && (
               <ErrorBoundary label="questions">
                 <Questions />
+                <LookQuestion />
               </ErrorBoundary>
             )}
             <div className="gui-tabs" role="tablist">

@@ -107,6 +107,8 @@ export interface EditorState {
   toast: { id: number; message: string; tone: 'info' | 'error' } | null;
   /** Questions for the player while their game is made from an idea (src/asking.ts). */
   ask: AskState | null;
+  /** A new game is waiting to be told what it looks like, before it is built (LookQuestion.tsx). */
+  look: boolean;
   /** The open game's versions, newest first (src/project/versions.ts). */
   versions: VersionInfo[];
   /** The version the game is at now (the newest, or one gone back to); null before its first. */
@@ -148,6 +150,7 @@ export interface EditorState {
   setRestore(restore: EditorState['restore']): void;
   setRecording(open: boolean): void;
   setAsk(ask: AskState | null): void;
+  setLook(open: boolean): void;
   setVersions(versions: VersionInfo[], at?: string | null): void;
   setAim(name: string | null): void;
   setView(view: 'map' | 'inside'): void;
@@ -197,6 +200,7 @@ export const useStore = create<EditorState>()(
     recording: false,
     toast: null,
     ask: null,
+    look: false,
     versions: [],
     versionAt: null,
     aim: null,
@@ -209,6 +213,7 @@ export const useStore = create<EditorState>()(
         // Projects from older versions of Amble get the current blocks.
         s.project = migrateProject(project);
         s.projectLoads += 1;
+        s.look = false;
         s.selectedId = project.sprites[0]?.id ?? project.stage.id;
         s.costumeSel = {};
         s.soundSel = {};
@@ -331,6 +336,10 @@ export const useStore = create<EditorState>()(
     setAsk: (ask) =>
       set((s) => {
         s.ask = ask;
+      }),
+    setLook: (open) =>
+      set((s) => {
+        s.look = open;
       }),
     setVersions: (versions, at) =>
       set((s) => {

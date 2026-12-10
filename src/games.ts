@@ -272,6 +272,8 @@ export interface OpenOptions {
   keep?: boolean;
   /** Press the flag once it is open. */
   play?: boolean;
+  /** With `play`: a new game from an idea is first asked what it should look like (LookQuestion.tsx), and built from there. */
+  look?: boolean;
   /** Give it an id of its own (default): a demo, a shared game or a file opened twice is two games, never one over the other. */
   fresh?: boolean;
 }
@@ -289,7 +291,8 @@ export async function openGame(project: Project, opts: OpenOptions = {}): Promis
     if (opts.keep) await saveGame(useStore.getState().project);
   }
   useStore.getState().closeHome();
-  if (opts.play) window.setTimeout(startGame, 50);
+  if (opts.play && opts.look) useStore.getState().setLook(true);
+  else if (opts.play) window.setTimeout(startGame, 50);
   return useStore.getState().project;
 }
 
@@ -301,13 +304,14 @@ export async function openGame(project: Project, opts: OpenOptions = {}): Promis
  */
 export async function makeGameHere(idea: Project): Promise<Project> {
   const open = useStore.getState().project;
-  if (!isBlankProject(open)) return openGame(idea, { keep: true, play: true });
+  if (!isBlankProject(open)) return openGame(idea, { keep: true, play: true, look: true });
   await saveNow();
   useStore.getState().setProject({ ...idea, id: open.id, title: open.title.trim() || idea.title });
   setOpenGameId(open.id);
   await saveGame(useStore.getState().project);
   useStore.getState().closeHome();
-  window.setTimeout(startGame, 50);
+  // What it looks like is asked first; its answer starts the build.
+  useStore.getState().setLook(true);
   return useStore.getState().project;
 }
 

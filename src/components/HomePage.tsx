@@ -18,7 +18,6 @@ import { GameDial } from './GameDial';
 import { AmbleMark } from './icons';
 import { Key } from './Keys';
 import { LineIcon } from './LineIcons';
-import { StyleKnob } from './StyleKnob';
 import { likeGame, listHub, myLikes, myShares, openHubProject, playLink, removeFromHub, reportHub, shareLink, thumbUrl, type HubEntry, type HubList } from '../hub/hub';
 
 /** Where a visit starts. 'editor' starts it in the editor (no switch for it in the app: the browser tests set it). */
@@ -120,7 +119,7 @@ export function useHomeAddress(loaded: boolean): void {
 
 /**
  * Home: a page of its own, in place of the editor (which stays as it is underneath). Say what you
- * want to make, set the dial (how much of the game Amble makes) and the art style, and Amble makes
+ * want to make and set the dial (how much of the game Amble makes), and Amble makes
  * the game; or open a demo, a saved game, or an empty project. It shows by itself when a visit
  * starts, and from the back key in the editor's top bar.
  */
@@ -134,7 +133,6 @@ export function HomePage() {
   const fromEditor = useStore((s) => s.homeFromEditor);
   const [idea, setIdea] = useState('');
   const [dial, setDial] = useState<Dial>(DEFAULT_DIAL);
-  const [style, setStyle] = useState('');
   // 2D or 3D: guessed from the idea until the author picks one.
   const [pickedMode, setPickedMode] = useState<WorldMode | null>(null);
   const [busy, setBusy] = useState(false);
@@ -247,7 +245,8 @@ export function HomePage() {
       return;
     }
     talk.stop();
-    void open(() => ideaProject(words, dial, style, pickedMode ?? guessMode(words)), { keep: true, play: makes });
+    // (What it looks like is asked next, in the editor, before it is built: LookQuestion.tsx.)
+    void open(() => ideaProject(words, dial, '', pickedMode ?? guessMode(words)), { keep: true, play: makes, look: makes });
   };
   const openDemo = (ex: Example) => void open(() => loadExample(ex), { play: Boolean(ex.prebuilt) });
   const openHub = (entry: HubEntry) => void open(() => openHubProject(entry.id), { play: true });
@@ -360,7 +359,7 @@ export function HomePage() {
           <label className="home-label" htmlFor="home-idea">
             What do you want to make?
           </label>
-          {/* The idea, and under it in the same box the dial, the art style and the button that makes the game. */}
+          {/* The idea, and under it in the same box the dial and the button that makes the game. */}
           <div className={`home-composer ${talk.listening ? 'listening' : ''}`}>
             <div className="home-idea-row">
               <textarea
@@ -401,10 +400,6 @@ export function HomePage() {
               <div className="home-knob">
                 <span className="home-knob-label">Size</span>
                 <GameDial look="page" value={dial} onChange={setDial} />
-              </div>
-              <div className="home-knob">
-                <span className="home-knob-label">Art style</span>
-                <StyleKnob look="page" value={style} onChange={setStyle} />
               </div>
               </div>
               <Key kind="accent" className="home-make-button" disabled={!words || busy} onClick={makeGame}>
