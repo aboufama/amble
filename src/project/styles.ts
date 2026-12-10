@@ -1,5 +1,5 @@
 /**
- * Art styles: a few presets for the style knob, and what each one means for the artist that draws
+ * Art styles: the presets for the style knob and the look question, and what each one means for the artist that draws
  * the game's pictures (as SVG). A project's style is the words of its `art style:` block on the
  * stage: a preset's `words`, or anything the author types ("pixel art", "like a comic book").
  *
@@ -64,6 +64,36 @@ export const STYLE_PRESETS: StylePreset[] = [
     label: 'Minimal',
     words: 'minimal flat shapes: circles, squares and triangles in three colors',
     art: 'Geometric and spare. Each picture is a few whole shapes, at most about ten: circles, rectangles (square, or with fully rounded ends) and triangles, aligned and centred, with clear gaps between them. No outlines, no strokes, no gradients, no shadows, no small details; an eye is one dot. Three colours for the whole game, plus an off-white and a near-black: coral #ff5a5f, amber #ffc145, blue #2e86ab, off-white #f7f4ea, near-black #22223b. A picture uses two or three of them, and a colour the description names becomes the nearest of these. Backdrops are one flat colour (the off-white or the near-black) with two or three large shapes and a lot of empty space.',
+  },
+  {
+    id: 'comic',
+    label: 'Comic book',
+    words: 'comic book: bold ink outlines, flat colours and halftone dots',
+    art: 'A comic-book page. Every shape has a black ink outline, #15131a, of varying weight: 4 px around the silhouette, 2 px for the lines inside, with round joins. Fills are flat and saturated, the same hexes in every picture: red #e63946, yellow #ffd60a, blue #1d6fb8, green #3aa655, orange #f4812a, skin #f6c49a, white #ffffff. Shadows are not darker colours but halftone dots: define once <pattern id="dots" width="4" height="4" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="#15131a"/></pattern> and lay a shape filled with url(#dots) over the lower right of each form; the deepest shadows are solid #15131a. One white highlight shape on the upper left of shiny things. Where something moves or hits, add three or four tapering speed lines behind it or a spiky burst polygon (yellow with a red rim) under it. Backdrops are flat colour panels with a halftone fade towards one corner, a thick ink horizon and a few inked shapes, like the background of a comic frame.',
+  },
+  {
+    id: 'watercolor',
+    label: 'Watercolour',
+    words: 'watercolour painting: soft washes that bleed, no outlines, paper showing through',
+    art: 'A loose watercolour on rough white paper. No outlines at all, and no hard fills: each form is two or three overlapping washes of its colour at 0.45 to 0.7 opacity, a little misaligned, so the colour pools where they overlap and thins at the edges. Soften every wash with one filter, defined once, <filter id="bleed" x="-15%" y="-15%" width="130%" height="130%"><feGaussianBlur stdDeviation="1.6"/></filter>, on a <g> around the washes; small details (eyes, a beak, a stem) are painted on top afterwards, unblurred, in a darker wash. A limited, gentle palette, the same hexes in every picture: indigo #3f5c8a, teal #4f9a94, leaf #7fae6a, ochre #d9a441, rust #c8674a, rose #d98a9a, plum #7d5a86, and paper #fbf7ee. Leave slivers of paper showing between washes and as the highlights; never use white paint. Backdrops are wide wet washes that fade to bare paper towards the edges, sky into ground with no line between them, and a few darker blooms for far trees or hills.',
+  },
+  {
+    id: 'chalk',
+    label: 'Chalkboard',
+    words: 'chalk on a blackboard: rough pastel strokes on dark slate',
+    art: 'Drawn in chalk on a slate board. Everything is strokes: outlines 3 px wide with round caps at 0.9 opacity, and no solid fills; an area is coloured by light scribbled hatching, rows of back-and-forth strokes 2 px wide at 0.6 opacity with the slate showing between them. Chalk colours, the same hexes in every picture: white #f4f1e8, yellow #f6dd7a, pink #f2a7b8, blue #9cc9ee, green #a9d9a0, orange #f3b27a. Roughen the whole drawing so the strokes look dusty: define once <filter id="chalk" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="2" xChannelSelector="R" yChannelSelector="G"/></filter> and put filter="url(#chalk)" on one <g> around everything. Faces are a few strokes: dot eyes and one curved line. No gradients, no shadows. Backdrops are the slate itself, #2b3a35, filled edge to edge, with a few faint smudges (#3a4c45) where chalk was wiped, and the scene sketched in thin white lines.',
+  },
+  {
+    id: 'origami',
+    label: 'Origami',
+    words: 'origami: folded paper, flat facets and crisp fold lines',
+    art: 'Folded from paper. Every form is built from flat triangles and quads (<polygon> only): no curves, no circles, no outlines. A form has one paper colour, and each of its facets is a slightly different shade of it, as if lit from the upper left: the facets facing up and left are lighter, those facing down and right darker, about 8% apart. Give each facet a 0.5 px stroke of its own fill so no seams show, and mark the main folds with a thin line (1 px, the colour 25% darker). Paper colours, the same hexes in every picture: red #d9483b, orange #f08a3c, yellow #f2c94c, green #5aa469, teal #3d9a9b, blue #3f6fb5, violet #7a5ea8, white #f3efe6. Eyes are small dark diamonds (#2a2530). Under each model lies one soft shadow, a flattened dark polygon at 0.22 opacity, softened with <filter id="rest"><feGaussianBlur stdDeviation="1.4"/></filter>. Backdrops are a plain sheet (#e9e2d3) folded into a few large facets of barely different shades, with mountains or waves as rows of sharp triangles.',
+  },
+  {
+    id: 'glass',
+    label: 'Stained glass',
+    words: 'stained glass window: jewel panes and thick dark lead lines',
+    art: 'A stained-glass window. Everything is built from panes: closed shapes of a few straight or gently curved sides that fit together edge to edge with no gaps, like pieces cut from glass. Every pane is outlined by the lead: stroke #1c1a22, 3 px wide (2 px on pictures under 48 px across), with round joins; a big form is split into several panes by more lead lines. Each pane is one jewel colour with a faint lighter centre: a radialGradient from a tint of the colour at 0% to the colour at 70%. Jewel colours, the same hexes in every picture: ruby #c1272d, amber #f2a900, emerald #1f8a4c, sapphire #1f5fbf, violet #6a3fa0, rose #e36a8d, aqua #2aa7b8, and clear #f3edd8 for eyes and light. Eyes are a clear pane with a small dark pane inside. No shadows and no soft edges. Backdrops are panes radiating from the sun or the middle of the picture, in paler tints, with a leaded border around the whole window.',
   },
 ];
 

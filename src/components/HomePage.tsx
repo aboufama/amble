@@ -1,20 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useStore } from '../store';
 import { getPlayer } from '../actions';
-import type { Dial } from '../blocks/spec';
-import { resolveTransport } from '../compiler/openai';
-import { knownServerConfig } from '../compiler/devServer';
-import { DEFAULT_DIAL } from '../project/controls';
 import { EXAMPLES, blankProject, loadExample, type Example } from '../project/examples';
-import { guessMode, ideaProject } from '../project/idea';
-import { MicKey, useDictation } from './Dictation';
+import { ideaProject } from '../project/idea';
 import { HomeDoodles } from './HomeDoodles';
-import type { WorldMode } from '../project/types';
+import { IdeaBox } from './IdeaBox';
+
 import type { Project } from '../project/types';
 import { confirmUser } from '../prompt';
 import { copyGame, openGame, pictureOpenGame, removeGame, saveNow, switchToGame, type OpenOptions } from '../games';
 import { listGames, thumbsOf, whenChanged, type GameInfo } from '../project/myGames';
-import { GameDial } from './GameDial';
 import { AmbleMark } from './icons';
 import { Key } from './Keys';
 import { LineIcon } from './LineIcons';
@@ -126,20 +121,12 @@ export function useHomeAddress(loaded: boolean): void {
  */
 export function HomePage() {
   const closeHome = useStore((s) => s.closeHome);
-  const setDialog = useStore((s) => s.setDialog);
   const notify = useStore((s) => s.notify);
   const openId = useStore((s) => s.project.id);
   const openTitle = useStore((s) => s.project.title);
   // Home was opened from the editor (not at the start of a visit): there is a game there to go back to.
   const fromEditor = useStore((s) => s.homeFromEditor);
-  const [idea, setIdea] = useState('');
-  const [dial, setDial] = useState<Dial>(DEFAULT_DIAL);
-  // 2D or 3D: guessed from the idea until the author picks one.
-  const [pickedMode, setPickedMode] = useState<WorldMode | null>(null);
   const [busy, setBusy] = useState(false);
-  // Can words be built here? (A key in Settings, the site's own key, or a ChatGPT sign-in.) Unknown at first.
-  const [account, setAccount] = useState<boolean | null>(null);
-  const input = useRef<HTMLTextAreaElement>(null);
   // The hub: games players shared (null while it loads).
   const [hub, setHub] = useState<HubList | null>(null);
   const [mine, setMine] = useState(() => myShares());
@@ -171,15 +158,6 @@ export function HomePage() {
       .then(() => pictureOpenGame())
       .then(refreshGames)
       .catch(() => undefined);
-  }, []);
-
-  useEffect(() => {
-    // Ready to type (on a phone that would raise the keyboard over the page: there, a tap does it).
-    if (!window.matchMedia('(pointer: coarse)').matches) input.current?.focus();
-    resolveTransport(useStore.getState().settings).then(
-      (t) => setAccount(Boolean(t)),
-      () => setAccount(false),
-    );
   }, []);
 
   useEffect(() => {
@@ -233,24 +211,6 @@ export function HomePage() {
   const inEditor = fromEditor ? openId : null;
   const mineFirst = games ? [...games.filter((g) => g.id === inEditor), ...games.filter((g) => g.id !== inEditor)] : [];
 
-  const words = idea.trim();
-  // Talking instead of typing: what is said goes in the idea box.
-  const talk = useDictation(idea, setIdea, 600);
-  // On "My blocks" Amble makes nothing: the sentence goes on the stage, and the blocks are the game.
-  const makes = dial > 0;
-  const makeGame = () => {
-    if (!words) return;
-    if (makes && account === false) {
-      // Nothing to build with. On the site that is not the visitor's to fix; on a copy of one's own, Settings is where a key goes.
-      if (knownServerConfig()?.hosted) return notify("Amble can't make games right now. Try later.", 'error');
-      notify('Making a game from an idea needs an API key here. Add one in Settings, then try again.', 'error');
-      setDialog('settings');
-      return;
-    }
-    talk.stop();
-    // (What it looks like is asked next, in the editor, before it is built: LookQuestion.tsx.)
-    void open(() => ideaProject(words, dial, '', pickedMode ?? guessMode(words)), { keep: true, play: makes, look: makes });
-  };
   const openDemo = (ex: Example) => void open(() => loadExample(ex), { play: Boolean(ex.prebuilt) });
   const openHub = (entry: HubEntry) => void open(() => openHubProject(entry.id), { play: true });
   const openMine = async (game: GameInfo) => {
@@ -340,6 +300,9 @@ export function HomePage() {
   };
   // The one example in Your projects: a game built ahead, so it plays the moment it opens.
   const example: Example | undefined = EXAMPLES.find((ex) => ex.prebuilt) ?? EXAMPLES[0];
+  // The example is what is in the editor (opened to play, not made one's own): its card is the way back to it.
+  // (A game that is only being looked at has no card of its own in Your projects: it showed there as a second copy.)
+  const exampleOpen = Boolean(example && fromEditor && games && !games.some((g) => g.id === openId) && openTitle === example.title);
   // Everyone's games, narrowed by the search: a game's name or its maker's, in any case.
   const wanted = search.trim().toLowerCase();
   const found = hub?.ok ? (wanted ? hub.projects.filter((p) => String(p.title ?? '').toLowerCase().includes(wanted) || String(p.author ?? '').toLowerCase().includes(wanted)) : hub.projects) : [];
@@ -355,60 +318,11 @@ export function HomePage() {
       </header>
       <HomeDoodles />
       <div className="home-page">
-        <div className="home-make">
-          <label className="home-label" htmlFor="home-idea">
-            What do you want to make?
-          </label>
-          {/* The idea, and under it in the same box the dial and the button that makes the game. */}
-          <div className={`home-composer ${talk.listening ? 'listening' : ''}`}>
-            <div className="home-idea-row">
-              <textarea
-                id="home-idea"
-                ref={input}
-                value={idea}
-                rows={2}
-                maxLength={600}
-                placeholder={talk.writing ? 'Writing what you said…' : talk.listening ? 'Listening… say your game idea' : talk.supported ? 'Type your game idea here, or press Talk and say it' : 'Type your game idea here'}
-                onChange={(e) => {
-                  talk.stop();
-                  setIdea(e.target.value);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    makeGame();
-                  }
-                }}
-              />
-              <MicKey dictation={talk} label what="your game idea" disabled={busy} />
-            </div>
-            <div className="home-knobs">
-              <div className="home-knob-set">
-              <div className="home-knob">
-                <span className="home-knob-label">World</span>
-                <div className="mode-choice" role="radiogroup" aria-label="2D or 3D">
-                  {(['2d', '3d'] as const).map((m) => {
-                    const on = (pickedMode ?? guessMode(words)) === m;
-                    return (
-                      <button key={m} type="button" role="radio" aria-checked={on} className={`mode-choice-option ${on ? 'on' : ''}`} onClick={() => setPickedMode(m)} title={m === '2d' ? 'A flat world, seen from the side or from above' : 'A world you move around in, with depth'}>
-                        {m === '2d' ? '2D' : '3D'}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-              <div className="home-knob">
-                <span className="home-knob-label">Size</span>
-                <GameDial look="page" value={dial} onChange={setDial} />
-              </div>
-              </div>
-              <Key kind="accent" className="home-make-button" disabled={!words || busy} onClick={makeGame}>
-                Make my game
-              </Key>
-            </div>
-          </div>
-          {makes && account === false && <p className="home-note">{knownServerConfig()?.hosted ? "Amble can't make games right now." : 'Needs an API key (Settings).'}</p>}
-        </div>
+        <IdeaBox
+          busy={busy}
+          // (What it looks like is asked next, in the editor, before it is built: LookQuestion.tsx.)
+          onMake={({ words, dial, mode, makes }) => void open(() => ideaProject(words, dial, '', mode), { keep: true, play: makes, look: makes })}
+        />
 
         {/* Your projects: a new one first, then the games made here (the one in the editor before the rest), then one example to play. */}
         <div className="home-section-head">
@@ -421,16 +335,6 @@ export function HomePage() {
             <LineIcon name="plus" />
             New project
           </button>
-          {games && fromEditor && !games.some((g) => g.id === openId) && (
-            <div className="home-demo hub-card in-editor">
-              <button className="hub-open" onClick={closeHome} disabled={busy} aria-label={`In the editor: ${openTitle || 'Untitled game'}`}>
-                <span className="home-thumb">
-                  <span className="my-game-open">In the editor</span>
-                </span>
-                <span className="home-demo-title">{openTitle || 'Untitled game'}</span>
-              </button>
-            </div>
-          )}
           {(allGames ? mineFirst : mineFirst.slice(0, MY_GAMES_SHOWN)).map((game) => (
             <div key={game.id} className="home-demo hub-card my-game">
               <button className="hub-open" onClick={() => void openMine(game)} disabled={busy} aria-label={`${game.id === inEditor ? 'In the editor' : 'My game'}: ${game.title}`}>
@@ -454,7 +358,7 @@ export function HomePage() {
           {/* One game of Amble's own, to play and to take apart. */}
           {example && (
             <div className="home-demo hub-card">
-              <button className="hub-open" onClick={() => openDemo(example)} disabled={busy} aria-label={`Example: ${example.title}`}>
+              <button className="hub-open" onClick={() => (exampleOpen ? closeHome() : openDemo(example))} disabled={busy} aria-label={`Example: ${example.title}`}>
                 <span className="home-thumb" data-demo={example.id}>
                   {/* (Only the demos built ahead have a picture: the others show their name.) */}
                   {example.prebuilt ? <img src={`demos/${example.id}.jpg`} alt="" loading="lazy" onError={(e) => (e.currentTarget.style.display = 'none')} /> : <span className="my-game-tile">{example.title}</span>}

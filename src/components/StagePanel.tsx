@@ -18,7 +18,6 @@ import { is3d } from '../project/gameMap';
 import { answer, skipQuestions } from '../asking';
 import { onBusy } from '../compiler/openai';
 import { makeGameHere } from '../games';
-import { MicKey, useDictation } from './Dictation';
 import { guessMode, ideaProject, worldAsked } from '../project/idea';
 
 function isEditable(el: EventTarget | null): boolean {
@@ -178,8 +177,6 @@ export function WishBox({ busy, make = false }: { busy: boolean; make?: boolean 
   const answering = useStore((s) => Boolean(s.look || (s.ask?.first && !s.ask.done)));
   const [nudge, setNudge] = useState(false);
   const [pickedMode, setPickedMode] = useState<'2d' | '3d' | null>(null);
-  // Talking instead of typing: what is said goes in the box.
-  const talk = useDictation(wish, setWish, 300);
   useEffect(() => {
     if (!nudge) return;
     const t = window.setTimeout(() => setNudge(false), 2400);
@@ -187,7 +184,6 @@ export function WishBox({ busy, make = false }: { busy: boolean; make?: boolean 
   }, [nudge]);
   const send = (words = wish) => {
     if (busy || answering) return;
-    talk.stop();
     if (!words.trim()) {
       setNudge(false);
       requestAnimationFrame(() => setNudge(true));
@@ -247,20 +243,18 @@ export function WishBox({ busy, make = false }: { busy: boolean; make?: boolean 
           ref={inputRef}
           value={busy ? '' : wish}
           onChange={(e) => {
-            talk.stop();
-            setWish(e.target.value);
+                    setWish(e.target.value);
             setNudge(false);
           }}
           onKeyDown={(e) => {
             if (e.key === 'Backspace' && !wish && aim) setAim(null);
           }}
-          placeholder={answering ? 'Answer the questions above first' : busy ? (building?.aim ? `Changing ${building.aim}…` : 'Changing your game…') : talk.writing ? 'Writing what you said…' : talk.listening ? (make ? 'Listening… say your game idea' : 'Listening… say what to change') : nudge ? (make ? 'Type or say your game idea first' : 'Type or say a change first') : make ? (talk.supported ? 'Type or say your game idea' : 'Type your game idea') : aim ? (world ? 'Change the world…' : `Change ${aim}…`) : talk.supported ? 'Type or say a change…' : 'Type a change…'}
+          placeholder={answering ? 'Answer the questions above first' : busy ? (building?.aim ? `Changing ${building.aim}…` : 'Changing your game…') : nudge ? (make ? 'Type your game idea first' : 'Type a change first') : make ? 'What do you want to make?' : aim ? (world ? 'Change the world…' : `Change ${aim}…`) : 'Change something…'}
           aria-label={make ? 'What do you want to make?' : aim ? `Change ${aim}` : 'Change something in the game'}
           className="composer-input"
           maxLength={300}
           disabled={busy || answering}
         />
-        {!busy && !answering && <MicKey dictation={talk} what={make ? 'your game idea' : 'your change'} />}
         <button className="composer-send" type="submit" disabled={busy || answering}>
           {make && !busy ? 'Make it' : 'Change'}
         </button>

@@ -185,7 +185,7 @@ export const DEFAULT_HARNESS: Harness = {
   artEffort: 'low',
   backdropEffort: null,
   ask: true,
-  askQuestions: 4,
+  askQuestions: 1,
   askFirst: true,
   starters: true,
   writeAhead: true,

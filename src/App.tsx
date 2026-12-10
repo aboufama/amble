@@ -21,6 +21,7 @@ import { TopBar } from './components/TopBar';
 import { CodeView } from './components/CodeView';
 import { Questions } from './components/Questions';
 import { LookQuestion } from './components/LookQuestion';
+import { NewProjectStart } from './components/NewProjectStart';
 
 function useAutosave() {
   const [loaded, setLoaded] = useState(false);
@@ -138,6 +139,9 @@ export function App() {
         </main>
         <ProblemsDialog />
       </div>
+      <ErrorBoundary label="new project">
+        <NewProjectStart />
+      </ErrorBoundary>
       {home && (
         <ErrorBoundary label="home">
           <HomePage />

@@ -14,4 +14,3 @@ bench/removed
 bench/*.log
 .hub
 .vercel
-public/models

@@ -33,7 +33,8 @@ function census(p: Project): { words: number; exact: number } {
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe.each(EXAMPLES.map((e) => [e.title, e] as const))('example %s', (_title, example) => {
+// (The 3D example is a page written whole, not pieces of engine code: tests/example-game.test.ts covers it.)
+describe.each(EXAMPLES.filter((e) => e.id !== 'ember-sky-run').map((e) => [e.title, e] as const))('example %s', (_title, example) => {
   it('compiles its exact blocks with no problems', () => {
     const p = example.make();
     for (const plan of plansOf(p)) {

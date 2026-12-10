@@ -232,7 +232,7 @@ describe('art styles', () => {
   const art = () => ({ sprites: [sprite('Rex'), sprite('Coin')], assets: [costume('Rex', 'rex'), costume('Coin', 'coin', 24), backdrop('cave')] });
 
   it("draws every picture of a game to one brief: each preset's own drawing guidance", async () => {
-    expect(STYLE_PRESETS.map((p) => p.id)).toEqual(['cartoon', 'pixel', 'paper', 'neon', 'storybook', 'doodle', 'clay', 'minimal']);
+    expect(STYLE_PRESETS.map((p) => p.id)).toEqual(['cartoon', 'pixel', 'paper', 'neon', 'storybook', 'doodle', 'clay', 'minimal', 'comic', 'watercolor', 'chalk', 'origami', 'glass']);
     for (const preset of STYLE_PRESETS) {
       const artist = fakeArtist(art);
       await compileProject(ideaProject('a T-rex in a cave', 'go wild', preset.words), { settings });
@@ -388,7 +388,9 @@ describe('making SVG safe', () => {
   const expectSafe = (out: string) => expect(inside(out)).not.toMatch(/script|\son\w+\s*=|javascript|https?:|\/\/|data:|foreignobject|<image|<iframe|<animate|<set\b|@import|<a\b/i);
 
   it('keeps every style sample as it was drawn', () => {
-    expect(Object.keys(STYLE_SAMPLES)).toEqual([...STYLE_PRESETS.map((p) => p.id), 'comic', 'chalk']);
+    // (A sample for the first eight presets and two of the newer ones, in the presets' order.)
+    expect(Object.keys(STYLE_SAMPLES)).toEqual(STYLE_PRESETS.map((p) => p.id).filter((id) => id in STYLE_SAMPLES));
+    expect(Object.keys(STYLE_SAMPLES)).toHaveLength(10);
     for (const [id, svg] of Object.entries(STYLE_SAMPLES)) {
       const out = sanitizeSvg(svg, 64, 64, { crispEdges: id === 'pixel' });
       expect(out, id).toBe(svg);

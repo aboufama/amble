@@ -302,16 +302,16 @@ export async function openGame(project: Project, opts: OpenOptions = {}): Promis
  * the game as a new one left the empty project behind, as a second "Untitled game"). Anywhere else
  * the game opens next to the one in the editor, which stays as it is.
  */
-export async function makeGameHere(idea: Project): Promise<Project> {
+export async function makeGameHere(idea: Project, makes = true): Promise<Project> {
   const open = useStore.getState().project;
-  if (!isBlankProject(open)) return openGame(idea, { keep: true, play: true, look: true });
+  if (!isBlankProject(open)) return openGame(idea, { keep: true, play: makes, look: makes });
   await saveNow();
   useStore.getState().setProject({ ...idea, id: open.id, title: open.title.trim() || idea.title });
   setOpenGameId(open.id);
   await saveGame(useStore.getState().project);
   useStore.getState().closeHome();
-  // What it looks like is asked first; its answer starts the build.
-  useStore.getState().setLook(true);
+  // What it looks like is asked first; its answer starts the build. (On "My blocks" nothing is built: the sentence is on the stage.)
+  if (makes) useStore.getState().setLook(true);
   return useStore.getState().project;
 }
 

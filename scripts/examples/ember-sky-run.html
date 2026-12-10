@@ -1,0 +1,556 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ember's Sky Run</title>
+<script type="application/json" id="amble-game">
+{ "howToPlay": "Arrows to fly, Space to boost. Fly through the rings to the Golden Gate!",
+  "world": { "name": "The Floating Isles", "does": ["islands hang in the sky", "dusk turns to night", "clouds roll below"] },
+  "characters": [
+    { "name": "Ember", "role": "you", "does": ["flies and banks", "boosts with fire", "leaves a spark trail"],
+      "meets": [ { "who": "Ring", "then": "flies through it: +1 ring" }, { "who": "Star Gem", "then": "collects it: more boost" }, { "who": "Golden Gate", "then": "reaches it: you win" } ] },
+    { "name": "Ring", "role": "the path", "does": ["glows ahead", "bursts into sparks"], "meets": [] },
+    { "name": "Star Gem", "role": "boost fuel", "does": ["spins and twinkles", "fills your fire"], "meets": [] },
+    { "name": "Golden Gate", "role": "the finish", "does": ["waits at the end", "lights up the sky"], "meets": [] }
+  ] }
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1433; color: #fff6e6;
+    font-family: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "Avenir Next", "Trebuchet MS", system-ui, sans-serif;
+    user-select: none; -webkit-user-select: none; touch-action: none; }
+  canvas { display: block; width: 100%; height: 100%; }
+  #hud { position: fixed; inset: 0; pointer-events: none; font-weight: 800; }
+  .pill { position: absolute; top: 2.6vmin; display: flex; align-items: center; gap: 1.4vmin; height: 7.4vmin; padding: 0 2.4vmin;
+    border-radius: 99px; background: rgba(27, 18, 58, .58); box-shadow: inset 0 0 0 .35vmin rgba(255, 233, 196, .22); font-size: 4vmin; }
+  .pill svg { width: 5vmin; height: 5vmin; }
+  #rings { left: 2.6vmin; } #rings span { opacity: .62; font-size: 3vmin; }
+  #fire { right: 2.6vmin; }
+  .pip { width: 4.4vmin; height: 2.2vmin; border-radius: 99px; background: rgba(255, 255, 255, .16); overflow: hidden; }
+  .pip i { display: block; height: 100%; width: 0%; border-radius: 99px; background: linear-gradient(90deg, #ffb13d, #ff5e57); }
+  #call { position: absolute; left: 50%; top: 15vmin; transform: translateX(-50%); font-size: 7vmin; letter-spacing: .02em;
+    color: #ffe08a; text-shadow: 0 .5vmin 0 rgba(42, 18, 66, .55); opacity: 0; }
+  #call.show { animation: call 900ms cubic-bezier(.2, .9, .3, 1) both; }
+  @keyframes call { 0% { opacity: 0; transform: translateX(-50%) scale(.5); } 18% { opacity: 1; transform: translateX(-50%) scale(1.12); } 70% { opacity: 1; transform: translateX(-50%) scale(1); } 100% { opacity: 0; transform: translateX(-50%) translateY(-3vmin) scale(1); } }
+  #keys { position: absolute; left: 50%; bottom: 3.4vmin; transform: translateX(-50%); display: flex; align-items: center; gap: 1.2vmin;
+    padding: 1.4vmin 2.4vmin; border-radius: 3vmin; background: rgba(27, 18, 58, .58); font-size: 3.2vmin; transition: opacity .6s; white-space: nowrap; }
+  .key { display: inline-grid; place-items: center; min-width: 5.2vmin; height: 5.2vmin; padding: 0 1.2vmin; box-sizing: border-box;
+    border-radius: 1.3vmin; background: #fff6e6; color: #2a1c4d; font-size: 3vmin; box-shadow: 0 .6vmin 0 #c9b79a; }
+  .gap { width: 2.4vmin; }
+  #card { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; transition: opacity .45s; }
+  #card.off { opacity: 0; }
+  #card .in { display: flex; flex-direction: column; align-items: center; gap: 3.2vmin; padding: 5vmin 7vmin 5.4vmin; border-radius: 6vmin;
+    background: rgba(27, 18, 58, .7); box-shadow: inset 0 0 0 .5vmin rgba(255, 233, 196, .25), 0 3vmin 9vmin rgba(10, 4, 30, .5); }
+  h1 { margin: 0; font-size: 11vmin; line-height: .95; text-align: center; letter-spacing: -.01em; transform: rotate(-3deg);
+    background: linear-gradient(180deg, #fff3b0 10%, #ffb13d 55%, #ff5e57); -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 .8vmin 0 rgba(42, 18, 66, .6)); }
+  .row { display: flex; align-items: center; gap: 1.2vmin; font-size: 3.8vmin; font-weight: 800; }
+  .goal { font-size: 4.2vmin; font-weight: 800; color: #ffe9c4; }
+  .stars { font-size: 11vmin; letter-spacing: 1.4vmin; line-height: 1; color: rgba(255, 255, 255, .2); }
+  .stars b { color: #ffd35a; text-shadow: 0 0 3vmin rgba(255, 190, 70, .8); font-weight: 400; }
+  #boostbtn { display: none; position: fixed; right: 4vmin; bottom: 4vmin; width: 20vmin; height: 20vmin; border-radius: 50%; border: 0;
+    background: radial-gradient(circle at 40% 35%, #ffd35a, #ff5e57); color: #2a1c4d; font: 800 4vmin inherit; box-shadow: 0 1vmin 0 #a63a48; }
+  @media (pointer: coarse) { #boostbtn { display: block; } #keys { display: none; } }
+</style>
+</head>
+<body>
+<svg id="amble-icons" width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol data-name="Ember" viewBox="0 0 64 64">
+    <path d="M6 30 22 14l8 14z" fill="#ff6a57"/><path d="M58 30 42 14l-8 14z" fill="#ff6a57"/>
+    <path d="M22 16l4-10 6 9z" fill="#ffc94a"/><path d="M42 16l-4-10-6 9z" fill="#ffc94a"/>
+    <ellipse cx="32" cy="36" rx="19" ry="18" fill="#1fb5a8"/><ellipse cx="32" cy="46" rx="11" ry="8" fill="#ffe9c4"/>
+    <circle cx="24" cy="32" r="5.5" fill="#fff"/><circle cx="40" cy="32" r="5.5" fill="#fff"/><circle cx="25.5" cy="33" r="2.8" fill="#1a1326"/><circle cx="41.5" cy="33" r="2.8" fill="#1a1326"/>
+    <path d="M27 47q5 4 10 0" fill="none" stroke="#12857e" stroke-width="2.5" stroke-linecap="round"/>
+  </symbol>
+  <symbol data-name="Ring" viewBox="0 0 64 64">
+    <circle cx="32" cy="32" r="22" fill="none" stroke="#ffd35a" stroke-width="9"/><circle cx="32" cy="32" r="22" fill="none" stroke="#fff3b0" stroke-width="2.5"/>
+    <path d="M52 8l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" fill="#fff"/>
+  </symbol>
+  <symbol data-name="Star Gem" viewBox="0 0 64 64">
+    <path d="M32 4 54 32 32 60 10 32z" fill="#2ad8ff"/><path d="M32 4 54 32H10z" fill="#8cf0ff"/><path d="M32 4 40 32H24z" fill="#e4fcff"/><path d="M32 60 40 32H24z" fill="#16a6d9"/>
+  </symbol>
+  <symbol data-name="Golden Gate" viewBox="0 0 64 64">
+    <circle cx="32" cy="32" r="25" fill="none" stroke="#ffb13d" stroke-width="6"/><circle cx="32" cy="32" r="15" fill="none" stroke="#ffd35a" stroke-width="5"/>
+    <path d="M32 21l3.2 7.6 8.2.7-6.2 5.4 1.9 8-7.1-4.3-7.1 4.3 1.9-8-6.2-5.4 8.2-.7z" fill="#fff3b0"/>
+  </symbol>
+</svg>
+<canvas id="c"></canvas>
+<div id="hud">
+  <div class="pill" id="rings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="#ffd35a" stroke-width="4"/></svg><b id="rn">0</b><span id="rt">/ 0</span></div>
+  <div class="pill" id="fire"><svg viewBox="0 0 24 24"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-4 2-7 2 1 3 2 3 4 1-2 2-5 1-9z" fill="#ff7a45"/><path d="M12 12c1 2 3 3 3 5a3 3 0 0 1-6 0c0-2 2-3 3-5z" fill="#ffe08a"/></svg><div class="pip"><i></i></div><div class="pip"><i></i></div><div class="pip"><i></i></div></div>
+  <div id="call"></div>
+  <div id="keys"><span class="key">←</span><span class="key">→</span><span class="key">↑</span><span class="key">↓</span>Fly<span class="gap"></span><span class="key">SPACE</span>Boost</div>
+</div>
+<div id="card"><div class="in" id="cardin"></div></div>
+<button id="boostbtn" type="button">BOOST</button>
+
+<script type="module">
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+// ---------------------------------------------------------------- basics
+const V3 = THREE.Vector3;
+const TAU = Math.PI * 2;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const damp = (a, b, k, dt) => lerp(a, b, 1 - Math.exp(-k * dt));
+const wrap = (a) => { while (a > Math.PI) a -= TAU; while (a < -Math.PI) a += TAU; return a; };
+function rng(seed) { let t = seed >>> 0; return () => { t = (t + 0x6d2b79f5) >>> 0; let r = Math.imul(t ^ (t >>> 15), 1 | t); r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r; return ((r ^ (r >>> 14)) >>> 0) / 4294967296; }; }
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(62, 4 / 3, 0.5, 2600);
+scene.fog = new THREE.Fog(0xf3a59a, 110, 640);
+
+// ---------------------------------------------------------------- the sky: dusk that turns to night as the run goes on
+const DUSK = { top: new THREE.Color('#2f2b7c'), mid: new THREE.Color('#ff8a9b'), low: new THREE.Color('#ffc078'), bot: new THREE.Color('#8a5aa0'), fog: new THREE.Color('#f09a94'), sun: new THREE.Color('#ffd27a') };
+const NIGHT = { top: new THREE.Color('#050824'), mid: new THREE.Color('#3a2a80'), low: new THREE.Color('#b0508a'), bot: new THREE.Color('#150f36'), fog: new THREE.Color('#2c2260'), sun: new THREE.Color('#ff9a6a') };
+const SUN = new V3(-0.32, 0.13, 0.94).normalize();
+const skyU = { top: { value: DUSK.top.clone() }, mid: { value: DUSK.mid.clone() }, low: { value: DUSK.low.clone() }, bot: { value: DUSK.bot.clone() }, sunCol: { value: DUSK.sun.clone() }, sunDir: { value: SUN } };
+const sky = new THREE.Mesh(new THREE.SphereGeometry(2000, 24, 16), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false, uniforms: skyU,
+  vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform vec3 top; uniform vec3 mid; uniform vec3 low; uniform vec3 bot; uniform vec3 sunCol; uniform vec3 sunDir; varying vec3 vDir;
+    void main(){ vec3 d = normalize(vDir); float h = d.y;
+      vec3 c = mix(low, mid, smoothstep(0.0, 0.22, h)); c = mix(c, top, smoothstep(0.16, 0.8, h)); c = mix(c, bot, smoothstep(0.02, -0.3, h));
+      float s = max(dot(d, sunDir), 0.0); c += sunCol * (pow(s, 420.0) * 1.6 + pow(s, 36.0) * 0.45 + pow(s, 6.0) * 0.16);
+      gl_FragColor = vec4(c, 1.0);
+      #include <colorspace_fragment>
+    }`,
+}));
+sky.renderOrder = -10; scene.add(sky);
+
+const starGeo = new THREE.BufferGeometry();
+{ const r = rng(7), a = new Float32Array(700 * 3); for (let i = 0; i < 700; i++) { const u = r() * TAU, v = Math.acos(r() * 1.3 - 0.3), R = 1800; a[i * 3] = Math.sin(v) * Math.cos(u) * R; a[i * 3 + 1] = Math.abs(Math.cos(v)) * R * 0.95 + 40; a[i * 3 + 2] = Math.sin(v) * Math.sin(u) * R; } starGeo.setAttribute('position', new THREE.BufferAttribute(a, 3)); }
+const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+stars.renderOrder = -9; scene.add(stars);
+
+const hemi = new THREE.HemisphereLight(0xffe2cc, 0xb07a9a, 1.25); scene.add(hemi);
+const sunLight = new THREE.DirectionalLight(0xffc48a, 1.9); sunLight.position.copy(SUN).multiplyScalar(100); scene.add(sunLight);
+const rim = new THREE.DirectionalLight(0x86b4ff, 0.55); rim.position.set(0.4, 0.5, -0.8).multiplyScalar(100); scene.add(rim);
+
+// A soft round glow, for halos.
+const haloTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32); grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(0.25, 'rgba(255,255,255,.55)'); grd.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = grd; g.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+const halo = (color, size, opacity = 1) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity, fog: false })); s.scale.setScalar(size); return s; };
+const sunGlow = halo(0xffc070, 520, 0.9); scene.add(sunGlow);
+
+// ---------------------------------------------------------------- sparks: one pool for every effect
+const PN = 900;
+const sp = { pos: new Float32Array(PN * 3), col: new Float32Array(PN * 4), size: new Float32Array(PN), vel: new Float32Array(PN * 3), life: new Float32Array(PN), max: new Float32Array(PN), s0: new Float32Array(PN), grav: new Float32Array(PN), drag: new Float32Array(PN), next: 0 };
+const spGeo = new THREE.BufferGeometry();
+spGeo.setAttribute('position', new THREE.BufferAttribute(sp.pos, 3));
+spGeo.setAttribute('pcolor', new THREE.BufferAttribute(sp.col, 4));
+spGeo.setAttribute('psize', new THREE.BufferAttribute(sp.size, 1));
+const spU = { scale: { value: 300 } };
+const sparks = new THREE.Points(spGeo, new THREE.ShaderMaterial({
+  uniforms: spU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+  vertexShader: 'attribute vec4 pcolor; attribute float psize; uniform float scale; varying vec4 vC; void main(){ vC = pcolor; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = psize * scale / max(0.1, -mv.z); gl_Position = projectionMatrix * mv; }',
+  fragmentShader: 'varying vec4 vC; void main(){ float a = smoothstep(0.5, 0.0, length(gl_PointCoord - 0.5)); gl_FragColor = vec4(vC.rgb * vC.a * a, vC.a * a); }',
+}));
+sparks.frustumCulled = false; scene.add(sparks);
+const tmpC = new THREE.Color();
+function spark(x, y, z, vx, vy, vz, color, size, life, grav = 0, drag = 1.2) {
+  const i = sp.next; sp.next = (sp.next + 1) % PN;
+  sp.pos[i * 3] = x; sp.pos[i * 3 + 1] = y; sp.pos[i * 3 + 2] = z; sp.vel[i * 3] = vx; sp.vel[i * 3 + 1] = vy; sp.vel[i * 3 + 2] = vz;
+  tmpC.set(color); sp.col[i * 4] = tmpC.r; sp.col[i * 4 + 1] = tmpC.g; sp.col[i * 4 + 2] = tmpC.b; sp.col[i * 4 + 3] = 1;
+  sp.s0[i] = size; sp.size[i] = size; sp.life[i] = life; sp.max[i] = life; sp.grav[i] = grav; sp.drag[i] = drag;
+}
+function burst(p, color, n, speed, size = 1.4, life = 0.9, grav = -6) { for (let i = 0; i < n; i++) { const u = Math.random() * TAU, v = Math.acos(Math.random() * 2 - 1), s = speed * (0.35 + Math.random() * 0.75); spark(p.x, p.y, p.z, Math.sin(v) * Math.cos(u) * s, Math.cos(v) * s, Math.sin(v) * Math.sin(u) * s, color, size * (0.6 + Math.random() * 0.9), life * (0.6 + Math.random() * 0.7), grav, 1.6); } }
+function updateSparks(dt) {
+  for (let i = 0; i < PN; i++) {
+    if (sp.life[i] <= 0) continue;
+    sp.life[i] -= dt;
+    if (sp.life[i] <= 0) { sp.size[i] = 0; sp.col[i * 4 + 3] = 0; continue; }
+    const k = Math.max(0, 1 - sp.drag[i] * dt);
+    sp.vel[i * 3] *= k; sp.vel[i * 3 + 1] = sp.vel[i * 3 + 1] * k + sp.grav[i] * dt; sp.vel[i * 3 + 2] *= k;
+    sp.pos[i * 3] += sp.vel[i * 3] * dt; sp.pos[i * 3 + 1] += sp.vel[i * 3 + 1] * dt; sp.pos[i * 3 + 2] += sp.vel[i * 3 + 2] * dt;
+    const f = sp.life[i] / sp.max[i]; sp.col[i * 4 + 3] = Math.min(1, f * 1.6); sp.size[i] = sp.s0[i] * (0.35 + 0.65 * f);
+  }
+  spGeo.attributes.position.needsUpdate = true; spGeo.attributes.pcolor.needsUpdate = true; spGeo.attributes.psize.needsUpdate = true;
+}
+
+// ---------------------------------------------------------------- the cast
+const M = (color, o = {}) => new THREE.MeshLambertMaterial({ color, flatShading: true, ...o });
+const E = (color, o = {}) => M(color, { emissive: color, emissiveIntensity: 0.28, ...o });   // Ember's own: lit a little from within, so she reads against any sky
+const zCyl = (rFront, rBack, len, seg = 8) => { const g = new THREE.CylinderGeometry(rFront, rBack, len, seg); g.rotateX(Math.PI / 2); return g; }; // along Z, its "top" forward
+
+/** Ember the dragon: a skeleton of joints (wings in two parts, a tail in four), flying, facing +Z. */
+function buildEmber() {
+  const g = new THREE.Group();
+  const teal = E(0x25c4b6), deep = E(0x14938a), cream = E(0xffe9c4), coral = E(0xff6a57, { side: THREE.DoubleSide }), gold = E(0xffc94a), white = M(0xffffff), black = M(0x1a1326), glow = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const body = new THREE.Group(); body.position.y = 1.5; g.add(body);
+  const prof = [[0.02, -1.55], [0.3, -1.3], [0.5, -0.7], [0.6, 0.05], [0.54, 0.65], [0.38, 1.1], [0.26, 1.42]].map(([r, z]) => new THREE.Vector2(r, z));
+  const torso = new THREE.LatheGeometry(prof, 10); torso.rotateX(Math.PI / 2);
+  body.add(new THREE.Mesh(torso, teal));
+  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 8), cream); belly.scale.set(0.8, 0.62, 2.25); belly.position.set(0, -0.2, -0.05); body.add(belly);
+  for (let i = 0; i < 6; i++) { const s = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.3, 5), gold); const z = 0.95 - i * 0.42; s.position.set(0, 0.56 - Math.abs(z - 0.1) * 0.16, z); s.rotation.x = -0.35; body.add(s); }
+  for (const sx of [-1, 1]) { const foot = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.42, 5), deep); foot.position.set(0.3 * sx, -0.5, -0.35); foot.rotation.x = 2.2; body.add(foot); }
+
+  const neck = new THREE.Group(); neck.position.set(0, 0.14, 1.3); neck.rotation.x = -0.28; body.add(neck);
+  const neckMesh = new THREE.Mesh(zCyl(0.24, 0.32, 0.85), teal); neckMesh.position.z = 0.34; neck.add(neckMesh);
+  const head = new THREE.Group(); head.position.set(0, 0.06, 0.82); head.rotation.x = 0.3; neck.add(head);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), teal); skull.scale.set(1, 0.92, 1.12); head.add(skull);
+  const snout = new THREE.Mesh(zCyl(0.17, 0.32, 0.62), teal); snout.position.set(0, -0.06, 0.56); head.add(snout);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 6), deep); nose.position.set(0, -0.06, 0.88); nose.scale.set(1, 0.85, 0.7); head.add(nose);
+  const jaw = new THREE.Mesh(zCyl(0.12, 0.24, 0.5), cream); jaw.position.set(0, -0.26, 0.42); head.add(jaw);
+  for (const sx of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), white); eye.position.set(0.25 * sx, 0.16, 0.26); head.add(eye);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 6), black); pupil.position.set(0.29 * sx, 0.17, 0.35); head.add(pupil);
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 4), glow); glint.position.set(0.3 * sx, 0.21, 0.41); head.add(glint);
+    const horn = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.56, 6), gold); horn.position.set(0.2 * sx, 0.42, -0.22); horn.rotation.set(-0.95, 0, -0.18 * sx); head.add(horn);
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.3, 4), coral); ear.position.set(0.4 * sx, 0.14, -0.14); ear.rotation.set(-0.5, 0, -1.2 * sx); head.add(ear);
+  }
+
+  // Wings: an inner and an outer panel each, cut from an outline and hung from the shoulder and the wrist.
+  const panel = (pts) => { const s = new THREE.Shape(); pts.forEach(([x, y], i) => (i ? s.lineTo(x, y) : s.moveTo(x, y))); const geo = new THREE.ExtrudeGeometry(s, { depth: 0.05, bevelEnabled: false }); geo.rotateX(Math.PI / 2); return geo; };
+  const inner = panel([[0, 0.55], [1.55, 0.92], [1.55, -0.3], [1.05, -0.78], [0.6, -0.4], [0, -0.7]]);
+  const outer = panel([[0, 0.92], [0.6, 0.86], [1.5, 0.1], [0.85, -0.42], [0.42, -0.16], [0, -0.3]]);
+  const bone = (len) => { const b = new THREE.BoxGeometry(len, 0.09, 0.1); b.translate(len / 2, 0.03, 0); return b; };
+  const wings = {};
+  for (const [side, sx] of [['L', -1], ['R', 1]]) {
+    const shoulder = new THREE.Group(); shoulder.position.set(0.36 * sx, 0.34, 0.42); shoulder.scale.x = sx; body.add(shoulder);
+    shoulder.add(new THREE.Mesh(inner, coral));
+    const arm = new THREE.Mesh(bone(1.6), deep); arm.position.z = 0.6; arm.rotation.y = -0.23; shoulder.add(arm);
+    const wrist = new THREE.Group(); wrist.position.set(1.55, 0, 0); shoulder.add(wrist);
+    wrist.add(new THREE.Mesh(outer, coral));
+    const finger = new THREE.Mesh(bone(1.55), deep); finger.position.z = 0.9; finger.rotation.y = 0.5; wrist.add(finger);
+    wings['wing' + side] = shoulder; wings['wingTip' + side] = wrist;
+  }
+
+  const tails = []; let parent = body, z = -1.4; const rad = [0.3, 0.22, 0.15, 0.1, 0.06];
+  for (let i = 0; i < 4; i++) { const j = new THREE.Group(); j.position.set(0, i ? 0 : 0.02, z); parent.add(j); const seg = new THREE.Mesh(zCyl(rad[i], rad[i + 1], 0.72, 7), teal); seg.position.z = -0.34; j.add(seg); tails.push(j); parent = j; z = -0.68; }
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.6, 4), gold); tip.rotation.x = -Math.PI / 2; tip.scale.y = 1; tip.scale.z = 0.3; tip.position.z = -0.95; tails[3].add(tip);
+
+  g.userData.rig = { type: 'flyer', joints: { body, neck, head, ...wings, tail1: tails[0], tail2: tails[1], tail3: tails[2], tail4: tails[3] } };
+  g.userData.animate = (t, speed = 1) => {
+    const f = Math.sin(t * 7.5 * speed), f2 = Math.sin(t * 7.5 * speed - 0.9);
+    wings.wingR.rotation.z = 0.12 + f * 0.58; wings.wingL.rotation.z = -(0.12 + f * 0.58);
+    wings.wingTipR.rotation.z = f2 * 0.5; wings.wingTipL.rotation.z = f2 * 0.5;
+    tails.forEach((j, i) => { j.rotation.y = Math.sin(t * 3.2 - i * 0.8) * 0.2; j.rotation.x = Math.sin(t * 7.5 * speed - 1.4 - i * 0.5) * 0.07; });
+    body.position.y = 1.5 - f * 0.07; neck.rotation.x = -0.28 + f * 0.04;
+  };
+  return g;
+}
+
+/** A ring of the path: a gold hoop with a bright inner line and a glow. Its hole faces +Z. */
+function ringCore(radius = 7, color = 0xffd35a) {
+  const g = new THREE.Group();
+  const hoop = new THREE.Mesh(new THREE.TorusGeometry(radius, radius * 0.075, 8, 30), new THREE.MeshBasicMaterial({ color, fog: false, transparent: true }));
+  const line = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.86, radius * 0.018, 6, 30), new THREE.MeshBasicMaterial({ color: 0xfff6d8, fog: false, transparent: true }));
+  const glow = halo(color, radius * 4.2, 0.55);
+  g.add(hoop, line, glow); g.userData.parts = { hoop, line, glow };
+  return g;
+}
+function buildRing() { const g = new THREE.Group(); const r = ringCore(); r.position.y = 7.6; g.add(r); return g; }
+
+function gemCore() {
+  const g = new THREE.Group();
+  const gem = new THREE.Mesh(new THREE.OctahedronGeometry(1.25), new THREE.MeshLambertMaterial({ color: 0x4fe3ff, emissive: 0x1aa6d8, emissiveIntensity: 0.9, flatShading: true }));
+  gem.scale.y = 1.35; g.add(gem, halo(0x4fd8ff, 4.6, 0.45)); g.userData.gem = gem;
+  return g;
+}
+function buildGem() { const g = new THREE.Group(); const c = gemCore(); c.position.y = 1.8; g.add(c); return g; }
+
+function gateCore() {
+  const g = ringCore(15, 0xffb13d);
+  const second = new THREE.Mesh(new THREE.TorusGeometry(18.5, 0.5, 6, 40), new THREE.MeshBasicMaterial({ color: 0xfff0b0, fog: false }));
+  g.add(second); g.userData.second = second;
+  const orbit = new THREE.Group(); g.add(orbit); g.userData.orbit = orbit;
+  for (let i = 0; i < 10; i++) { const c = new THREE.Mesh(new THREE.OctahedronGeometry(1.1), new THREE.MeshBasicMaterial({ color: i % 2 ? 0xfff0b0 : 0xff8a6a, fog: false })); const a = (i / 10) * TAU; c.position.set(Math.cos(a) * 22, Math.sin(a) * 22, 0); orbit.add(c); }
+  g.add(halo(0xffc060, 120, 0.5));
+  return g;
+}
+function buildGate() { const g = new THREE.Group(); const c = gateCore(); c.position.y = 23; g.add(c); return g; }
+// (For the map's portraits: the model alone, without the glow that is drawn around it in the sky.)
+const bare = (make) => () => { const g = make(); const glows = []; g.traverse((o) => o.isSprite && glows.push(o)); glows.forEach((o) => o.removeFromParent()); return g; };
+window.ambleModels = { 'Ember': buildEmber, 'Ring': bare(buildRing), 'Star Gem': bare(buildGem), 'Golden Gate': bare(buildGate) };
+
+// ---------------------------------------------------------------- the world, different every run
+const N_RINGS = 24;
+let world = null;   // { group, pts, dirs, rings, gems, gate, islands, clouds, motes }
+function islandGeo(r, depth, rnd, out) {
+  const seg = 9, wob = Array.from({ length: seg }, () => 0.82 + rnd() * 0.36);
+  const shape = (geo, yNoise) => { const p = geo.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); if (Math.abs(x) + Math.abs(z) < 0.001) continue; const k = Math.round(((Math.atan2(z, x) + Math.PI) / TAU) * seg) % seg; p.setX(i, x * wob[k]); p.setZ(i, z * wob[k]); if (yNoise) p.setY(i, p.getY(i) + (rnd() - 0.5) * yNoise); } };
+  const paint = (geo, fn) => { const g2 = geo.toNonIndexed(); g2.deleteAttribute('uv'); g2.deleteAttribute('normal'); const p = g2.attributes.position, c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i += 3) { const y = (p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3; const col = fn(y); for (let k = 0; k < 3; k++) { c[(i + k) * 3] = col.r; c[(i + k) * 3 + 1] = col.g; c[(i + k) * 3 + 2] = col.b; } } g2.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g2; };
+  const grassA = new THREE.Color('#58c98a'), grassB = new THREE.Color('#3fae8c'), dirt = new THREE.Color('#c98f5c'), rockA = new THREE.Color('#e0a878'), rockB = new THREE.Color('#9a5f7a');
+  const top = new THREE.CylinderGeometry(r, r * 0.9, 2.4, seg, 1); shape(top, 0);
+  const cTop = new THREE.Color(); out.push(paint(top, (y) => (y > 0.5 ? cTop.copy(grassA).lerp(grassB, rnd() * 0.7) : cTop.copy(dirt))));
+  const under = new THREE.ConeGeometry(r * 0.9, depth, seg, 3); under.rotateX(Math.PI); under.translate(0, -1.2 - depth / 2, 0); shape(under, 1.4);
+  const cU = new THREE.Color(); out.push(paint(under, (y) => cU.copy(rockA).lerp(rockB, clamp((-y - 1) / depth + (rnd() - 0.5) * 0.25, 0, 1))));
+}
+
+function buildWorld(seed) {
+  if (world) { scene.remove(world.group); world.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+  const rnd = rng(seed), group = new THREE.Group();
+  // The path: a wandering line of points, each a ring.
+  const pts = []; let pos = new V3(0, 48, 90), yaw = 0; const ph = rnd() * 6, ph2 = rnd() * 6;
+  for (let i = 0; i < N_RINGS; i++) {
+    pts.push(pos.clone());
+    yaw += (rnd() - 0.5) * 0.62 + Math.sin(i * 0.63 + ph) * 0.24;
+    const step = 82 + rnd() * 22;
+    const y = clamp(pos.y + Math.sin(i * 0.5 + ph2) * 10 + (rnd() - 0.5) * 7, 30, 96);
+    pos = new V3(pos.x + Math.sin(yaw) * step, y, pos.z + Math.cos(yaw) * step);
+  }
+  const dirs = pts.map((p, i) => new V3().subVectors(pts[Math.min(N_RINGS - 1, i + 1)], pts[Math.max(0, i - 1)]).normalize());
+  const gatePos = pts[N_RINGS - 1].clone().addScaledVector(dirs[N_RINGS - 1], 150); gatePos.y += 8;
+
+  const rings = pts.map((p, i) => { const r = ringCore(); r.position.copy(p); r.lookAt(p.clone().add(dirs[i])); group.add(r); return { obj: r, pos: p, dir: dirs[i], state: 0, t: 0 }; });
+  const gate = gateCore(); gate.position.copy(gatePos); gate.lookAt(gatePos.clone().add(dirs[N_RINGS - 1])); group.add(gate);
+
+  // Star gems: little rows beside the line between two rings.
+  const gems = [];
+  for (let i = 0; i < N_RINGS - 1; i++) {
+    if (i % 2 && rnd() < 0.5) continue;
+    const a = pts[i], b = pts[i + 1], d = new V3().subVectors(b, a).normalize(), side = new V3(d.z, 0, -d.x).multiplyScalar((rnd() < 0.5 ? -1 : 1) * (7 + rnd() * 9));
+    const mid = a.clone().lerp(b, 0.4 + rnd() * 0.2).add(side); mid.y += (rnd() - 0.3) * 8;
+    for (let k = -1; k <= 1; k++) { const o = gemCore(); o.position.copy(mid).addScaledVector(d, k * 7); group.add(o); gems.push({ obj: o, got: false }); }
+  }
+
+  // Islands beside and below the path, never on it; a few great ones far off.
+  const islands = [], geos = [];
+  const clear = (p, r) => { for (const q of pts) if (q.distanceTo(p) < r + 24) return false; return gatePos.distanceTo(p) > r + 40; };
+  const place = (c, r, depth) => { const out = []; islandGeo(r, depth, rnd, out); for (const g2 of out) { g2.translate(c.x, c.y, c.z); geos.push(g2); } islands.push({ x: c.x, y: c.y + 1.2, z: c.z, r, depth }); };
+  for (let i = 0; i < N_RINGS; i++) {
+    const n = 1 + (rnd() < 0.8 ? 1 : 0) + (rnd() < 0.4 ? 1 : 0), d = dirs[i], side = new V3(d.z, 0, -d.x);
+    for (let k = 0; k < n; k++) {
+      const r = 10 + rnd() * 24, c = pts[i].clone().addScaledVector(side, (rnd() < 0.5 ? -1 : 1) * (30 + rnd() * 78)).addScaledVector(d, (rnd() - 0.5) * 70);
+      c.y += rnd() < 0.78 ? -(10 + rnd() * 44) : 8 + rnd() * 26;
+      if (clear(c, r)) place(c, r, r * (1.1 + rnd() * 0.9));
+    }
+  }
+  const mid = pts[N_RINGS >> 1];
+  for (let i = 0; i < 16; i++) { const a = rnd() * TAU, R = 520 + rnd() * 520, r = 50 + rnd() * 70; const c = new V3(mid.x + Math.cos(a) * R, 10 + rnd() * 120, mid.z + Math.sin(a) * R); if (clear(c, r)) place(c, r, r * 1.4); }
+  const land = mergeGeometries(geos); land.computeVertexNormals();
+  group.add(new THREE.Mesh(land, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })));
+  for (const g2 of geos) g2.dispose();
+
+  // Trees and glowing crystals on the islands, as instances.
+  const near = islands.filter((s) => s.r < 40), spots = [];
+  for (const s of near) { const n = Math.round(2 + s.r * 0.3); for (let k = 0; k < n; k++) { const a = rnd() * TAU, d = Math.sqrt(rnd()) * s.r * 0.66; spots.push({ x: s.x + Math.cos(a) * d, y: s.y, z: s.z + Math.sin(a) * d, s: 0.8 + rnd() * 1.5, kind: rnd() }); } }
+  const leaf = new THREE.InstancedMesh(new THREE.ConeGeometry(1.5, 3.6, 6), M(0xffffff), spots.length), trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.25, 0.34, 1.6, 5), M(0x6b3f3a), spots.length);
+  const leafCols = ['#ff7d8a', '#ffa45c', '#ffd166', '#ff5f6d', '#f78fb3'].map((c) => new THREE.Color(c)), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new V3(), pp = new V3();
+  let crystals = 0; const crys = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1), new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }), Math.ceil(spots.length * 0.16) + 1);
+  spots.forEach((t, i) => {
+    q.setFromEuler(new THREE.Euler((rnd() - 0.5) * 0.12, rnd() * TAU, (rnd() - 0.5) * 0.12));
+    if (t.kind < 0.15 && crystals < crys.count) { m4.compose(pp.set(t.x, t.y + 1.6 * t.s, t.z), q, sc.set(0.55 * t.s, 1.7 * t.s, 0.55 * t.s)); crys.setMatrixAt(crystals, m4); crys.setColorAt(crystals, new THREE.Color(rnd() < 0.5 ? '#7df3ff' : '#ff9df0')); crystals++; m4.makeScale(0, 0, 0); leaf.setMatrixAt(i, m4); trunk.setMatrixAt(i, m4); leaf.setColorAt(i, leafCols[0]); return; }
+    m4.compose(pp.set(t.x, t.y + 0.8 * t.s, t.z), q, sc.setScalar(t.s)); trunk.setMatrixAt(i, m4);
+    m4.compose(pp.set(t.x, t.y + 3.2 * t.s, t.z), q, sc.set(t.s, t.s * (0.9 + rnd() * 0.5), t.s)); leaf.setMatrixAt(i, m4); leaf.setColorAt(i, leafCols[(rnd() * leafCols.length) | 0]);
+  });
+  crys.count = Math.max(1, crystals); group.add(leaf, trunk, crys);
+
+  // Clouds: puffs around the path, and a rolling floor of them far below.
+  const puffs = [];
+  for (let i = 0; i < 34; i++) { const p = pts[(rnd() * N_RINGS) | 0], c = new V3(p.x + (rnd() - 0.5) * 520, p.y + (rnd() < 0.7 ? -(26 + rnd() * 60) : 30 + rnd() * 70), p.z + (rnd() - 0.5) * 520); if (!clear(c, 26)) continue; for (let k = 0; k < 5; k++) puffs.push({ x: c.x + (rnd() - 0.5) * 34, y: c.y + (rnd() - 0.5) * 6, z: c.z + (rnd() - 0.5) * 22, sx: 12 + rnd() * 14, sy: 5 + rnd() * 5, sz: 9 + rnd() * 10 }); }
+  for (let i = 0; i < 150; i++) { const p = pts[(rnd() * N_RINGS) | 0]; puffs.push({ x: p.x + (rnd() - 0.5) * 1500, y: -58 - rnd() * 34, z: p.z + (rnd() - 0.5) * 1500, sx: 50 + rnd() * 70, sy: 12 + rnd() * 12, sz: 40 + rnd() * 60 }); }
+  const clouds = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x6a4a78, emissiveIntensity: 0.55, flatShading: true }), puffs.length);
+  puffs.forEach((c, i) => { m4.compose(pp.set(c.x, c.y, c.z), q.setFromEuler(new THREE.Euler(0, rnd() * TAU, 0)), sc.set(c.sx, c.sy, c.sz)); clouds.setMatrixAt(i, m4); });
+  group.add(clouds);
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(4200, 40), new THREE.MeshBasicMaterial({ color: 0xf3a59a })); floor.rotation.x = -Math.PI / 2; floor.position.set(mid.x, -96, mid.z); group.add(floor);
+
+  // Lantern motes that drift up around the path.
+  const mN = 320, mp = new Float32Array(mN * 3), mph = new Float32Array(mN);
+  for (let i = 0; i < mN; i++) { const p = pts[(rnd() * N_RINGS) | 0]; mp[i * 3] = p.x + (rnd() - 0.5) * 240; mp[i * 3 + 1] = p.y + (rnd() - 0.5) * 110; mp[i * 3 + 2] = p.z + (rnd() - 0.5) * 240; mph[i] = rnd() * TAU; }
+  const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.BufferAttribute(mp, 3)); mg.setAttribute('ph', new THREE.BufferAttribute(mph, 1));
+  const motes = new THREE.Points(mg, new THREE.ShaderMaterial({ uniforms: { time: { value: 0 }, scale: spU.scale, glow: { value: 0.4 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+    vertexShader: 'attribute float ph; uniform float time; uniform float scale; varying float vA; void main(){ vec3 p = position; p.y += mod(time * 2.2 + ph * 9.0, 40.0) - 20.0; p.x += sin(time * 0.6 + ph) * 3.0; vA = 0.55 + 0.45 * sin(time * 2.4 + ph * 5.0); vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_PointSize = (0.35 + vA * 0.35) * scale / max(0.1, -mv.z); gl_Position = projectionMatrix * mv; }',
+    fragmentShader: 'uniform float glow; varying float vA; void main(){ float a = smoothstep(0.5, 0.0, length(gl_PointCoord - 0.5)); gl_FragColor = vec4(vec3(1.0, 0.82, 0.5) * a * vA * glow, a * vA * glow); }' }));
+  motes.frustumCulled = false; group.add(motes);
+
+  scene.add(group);
+  world = { group, pts, dirs, rings, gems, gate, gatePos, islands, clouds, motes, floor };
+}
+
+// ---------------------------------------------------------------- sound: made here, started on the first key or click
+let actx = null, master = null, windGain = null, windFilter = null, nextNote = 0, step = 0;
+const D = 293.66, hz = (semi) => D * Math.pow(2, semi / 12);
+function tone(f, t, dur, type, vol, slide = 0) { const o = actx.createOscillator(), g = actx.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(f * slide, t + dur); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.05); }
+function noise(t, dur, vol, f0, f1) { const n = Math.floor(actx.sampleRate * dur), b = actx.createBuffer(1, n, actx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; const s = actx.createBufferSource(); s.buffer = b; const fl = actx.createBiquadFilter(); fl.type = 'bandpass'; fl.Q.value = 0.9; fl.frequency.setValueAtTime(f0, t); fl.frequency.exponentialRampToValueAtTime(f1, t + dur); const g = actx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.2); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.connect(fl); fl.connect(g); g.connect(master); s.start(t); }
+const CHORDS = [[0, 4, 7, 11], [-3, 0, 4, 9], [-5, -1, 2, 7], [-7, -3, 0, 5]], ARP = [0, 1, 2, 3, 2, 1, 2, 3];
+function music() {
+  if (!actx) return;
+  while (nextNote < actx.currentTime + 0.3) {
+    const ch = CHORDS[(step >> 3) % 4], k = step % 8;
+    tone(hz(ch[ARP[k]] + 12), nextNote, 0.42, 'triangle', 0.06);
+    if (k === 0) { tone(hz(ch[0] - 12), nextNote, 2.3, 'sine', 0.13); tone(hz(ch[0]), nextNote, 2.3, 'sawtooth', 0.018); tone(hz(ch[2]), nextNote, 2.3, 'triangle', 0.04); }
+    if (k % 4 === 2) tone(hz(ch[1] + 24), nextNote, 0.3, 'sine', 0.03);
+    nextNote += 0.3; step++;
+  }
+}
+function startSound() {
+  if (actx) return;
+  try {
+    actx = new (window.AudioContext || window.webkitAudioContext)(); master = actx.createGain(); master.gain.value = 0.7; master.connect(actx.destination);
+    const n = actx.sampleRate * 2, b = actx.createBuffer(1, n, actx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    const s = actx.createBufferSource(); s.buffer = b; s.loop = true; windFilter = actx.createBiquadFilter(); windFilter.type = 'bandpass'; windFilter.Q.value = 0.6; windFilter.frequency.value = 500; windGain = actx.createGain(); windGain.gain.value = 0.0; s.connect(windFilter); windFilter.connect(windGain); windGain.connect(master); s.start();
+    nextNote = actx.currentTime + 0.1; setInterval(music, 90);
+  } catch (e) { actx = null; }
+}
+const PENTA = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
+const sfx = {
+  ring(combo) { if (!actx) return; const t = actx.currentTime, s = PENTA[Math.min(PENTA.length - 1, combo)]; tone(hz(s + 12), t, 0.5, 'sine', 0.22); tone(hz(s + 19), t + 0.06, 0.6, 'triangle', 0.12); tone(hz(s + 24), t + 0.12, 0.7, 'sine', 0.08); },
+  gem() { if (!actx) return; const t = actx.currentTime; tone(hz(24), t, 0.12, 'square', 0.05, 1.5); tone(hz(31), t + 0.07, 0.16, 'sine', 0.12); },
+  boost() { if (!actx) return; const t = actx.currentTime; noise(t, 0.9, 0.3, 300, 2400); tone(70, t, 0.7, 'sawtooth', 0.12, 3.2); },
+  bonk() { if (!actx) return; const t = actx.currentTime; tone(130, t, 0.25, 'sine', 0.3, 0.45); noise(t, 0.16, 0.14, 900, 300); },
+  miss() { if (!actx) return; tone(hz(-5), actx.currentTime, 0.22, 'triangle', 0.06, 0.8); },
+  empty() { if (!actx) return; tone(160, actx.currentTime, 0.1, 'square', 0.04, 0.7); },
+  win() { if (!actx) return; const t = actx.currentTime; [0, 4, 7, 12, 16, 19, 24].forEach((s, i) => { tone(hz(s + 12), t + i * 0.1, 0.9, 'triangle', 0.16); tone(hz(s), t + i * 0.1, 0.9, 'sine', 0.1); }); noise(t + 0.6, 1.6, 0.18, 2000, 6000); },
+};
+
+// ---------------------------------------------------------------- the game
+const ember = buildEmber(); scene.add(ember);
+const S = { mode: 'title', t: 0, pos: new V3(), yaw: 0, pitch: 0, bank: 0, yawVel: 0, speed: 0, ring: 0, hits: 0, combo: 0, fire: 1, boost: 0, bonk: 0, shake: 0, fov: 62, mood: 0, used: 0, wonAt: 0, hintT: 0 };
+const fwd = new V3(), tmp = new V3(), tmp2 = new V3(), camPos = new V3(0, 52, -12), camLook = new V3();
+const keys = new Set(), touch = { on: false, x: 0, y: 0 };
+const el = (id) => document.getElementById(id);
+const card = el('card'), cardIn = el('cardin'), pips = [...document.querySelectorAll('.pip i')];
+const KEYCAPS = '<div class="row"><span class="key">←</span><span class="key">→</span><span class="key">↑</span><span class="key">↓</span>Fly<span class="gap"></span><span class="key">SPACE</span>Boost</div>';
+function showTitle() { cardIn.innerHTML = `<h1>Ember's<br>Sky Run</h1>${KEYCAPS}<div class="goal">Fly through the rings</div>`; card.classList.remove('off'); }
+function showWin() { const n = S.hits >= N_RINGS * 0.85 ? 3 : S.hits >= N_RINGS * 0.5 ? 2 : 1; cardIn.innerHTML = `<h1>You made it!</h1><div class="stars">${'<b>★</b>'.repeat(n)}${'★'.repeat(3 - n)}</div><div class="row">${S.hits} of ${N_RINGS} rings<span class="gap"></span><span class="key">SPACE</span>Fly again</div>`; card.classList.remove('off'); }
+function call(text) { const c = el('call'); c.textContent = text; c.classList.remove('show'); void c.offsetWidth; c.classList.add('show'); }
+function hud() { el('rn').textContent = S.hits; el('rt').textContent = '/ ' + N_RINGS; pips.forEach((p, i) => (p.style.width = clamp(S.fire - i, 0, 1) * 100 + '%')); }
+
+function reset(seed) {
+  buildWorld(seed);
+  Object.assign(S, { mode: 'title', t: 0, yaw: 0, pitch: 0, bank: 0, yawVel: 0, speed: 0, ring: 0, hits: 0, combo: 0, fire: 1, boost: 0, bonk: 0, shake: 0, mood: 0, used: 0, hintT: 0 });
+  S.pos.set(0, 48, 0); hud(); el('keys').style.opacity = 0;
+}
+function begin() { if (S.mode !== 'title') return; S.mode = 'fly'; S.speed = 22; card.classList.add('off'); el('keys').style.opacity = 1; }
+function again() { reset((Math.random() * 1e9) | 0); showTitle(); begin(); }
+function tryBoost() { if (S.mode !== 'fly' || S.boost > 0) return; if (S.fire < 1) return sfx.empty(); S.fire -= 1; S.boost = 1.9; S.shake = 0.5; S.used |= 2; sfx.boost(); hud(); }
+
+window.addEventListener('keydown', (e) => {
+  const c = e.code || e.key;
+  if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(c) || e.key === ' ') e.preventDefault();
+  if (e.repeat) return;
+  startSound(); keys.add(c);
+  if (S.mode === 'title') return begin();
+  if (S.mode === 'won') { if ((c === 'Space' || e.key === ' ' || c === 'Enter') && S.t - S.wonAt > 1.4) again(); return; }
+  if (c === 'Space' || e.key === ' ') tryBoost();
+});
+window.addEventListener('keyup', (e) => keys.delete(e.code || e.key));
+window.addEventListener('blur', () => keys.clear());
+const point = (e) => { touch.x = clamp((e.clientX / innerWidth) * 2 - 1, -1, 1); touch.y = clamp(1 - (e.clientY / innerHeight) * 2, -1, 1); };
+canvas.addEventListener('pointerdown', (e) => { startSound(); if (S.mode === 'title') return begin(); if (S.mode === 'won') { if (S.t - S.wonAt > 1.4) again(); return; } touch.on = true; point(e); });
+window.addEventListener('pointermove', (e) => touch.on && point(e));
+window.addEventListener('pointerup', () => (touch.on = false));
+el('boostbtn').addEventListener('pointerdown', (e) => { e.preventDefault(); startSound(); if (S.mode === 'title') return begin(); tryBoost(); });
+
+function update(dt) {
+  S.t += dt;
+  const W = world, flying = S.mode === 'fly', target = S.ring < N_RINGS ? W.rings[S.ring].pos : W.gatePos;
+  // Steering: the arrows (or a finger), with a little help toward the next ring, and more when far off the path.
+  let ix = (keys.has('ArrowRight') || keys.has('KeyD') ? 1 : 0) - (keys.has('ArrowLeft') || keys.has('KeyA') ? 1 : 0);
+  let iy = (keys.has('ArrowUp') || keys.has('KeyW') ? 1 : 0) - (keys.has('ArrowDown') || keys.has('KeyS') ? 1 : 0);
+  if (touch.on) { ix = Math.abs(touch.x) > 0.12 ? touch.x * 1.2 : 0; iy = Math.abs(touch.y) > 0.15 ? touch.y : 0; }
+  if (!flying) ix = iy = 0;
+  if (flying && (ix || iy)) S.used |= 1;
+  tmp.subVectors(target, S.pos); const dist = tmp.length(), wantYaw = Math.atan2(tmp.x, tmp.z), wantPitch = Math.atan2(tmp.y, Math.hypot(tmp.x, tmp.z)), dYaw = wrap(wantYaw - S.yaw);
+  if (flying) {
+    const lost = Math.abs(dYaw) > 1.0 || dist > 190;
+    S.yawVel = damp(S.yawVel, -ix * 1.55, 6, dt);
+    S.yaw += S.yawVel * dt + clamp(dYaw, -1, 1) * (lost ? 1.1 : ix ? 0.1 : 0.27) * dt;
+    S.pitch = damp(S.pitch, iy ? iy * 0.62 : clamp(wantPitch * 1.25, -0.55, 0.55), iy ? 3.2 : 1.7, dt);
+    S.bank = damp(S.bank, ix * 0.75 + S.yawVel * -0.12, 5, dt);
+    S.boost = Math.max(0, S.boost - dt);
+    S.speed = damp(S.speed, S.boost > 0 ? 62 : 33, S.boost > 0 ? 5 : 1.6, dt);
+  } else if (S.mode === 'won') {
+    S.yaw += dt * 0.6; S.pitch = damp(S.pitch, 0.03, 1.5, dt); S.bank = damp(S.bank, -0.45, 2, dt); S.speed = damp(S.speed, 20, 1.5, dt);
+  } else { S.bank = Math.sin(S.t * 0.8) * 0.08; S.pitch = Math.sin(S.t * 0.6) * 0.05; }
+  fwd.set(Math.sin(S.yaw) * Math.cos(S.pitch), Math.sin(S.pitch), Math.cos(S.yaw) * Math.cos(S.pitch));
+  S.pos.addScaledVector(fwd, S.speed * dt);
+  S.pos.y = clamp(S.pos.y, -30, 190);
+
+  // Islands are soft: Ember bumps off them and carries on.
+  S.bonk = Math.max(0, S.bonk - dt);
+  if (S.mode !== 'title') for (const s of W.islands) {
+    const dx = S.pos.x - s.x, dz = S.pos.z - s.z, d = Math.hypot(dx, dz);
+    if (d > s.r + 2 || S.pos.y > s.y + 3 || S.pos.y < s.y - s.depth) continue;
+    const under = (s.y - S.pos.y) / s.depth, edge = s.r * (1 - under * 0.85) + 2;
+    if (d > edge) continue;
+    if (S.pos.y > s.y - 4) { S.pos.y = s.y + 3; S.pitch = Math.max(S.pitch, 0.3); }
+    else { const k = (edge + 0.5) / Math.max(0.01, d); S.pos.x = s.x + dx * k; S.pos.z = s.z + dz * k; S.yaw += wrap(Math.atan2(dx, dz) - S.yaw) * 0.25; }
+    if (S.bonk <= 0) { S.bonk = 0.5; S.shake = 0.6; S.combo = 0; sfx.bonk(); burst(S.pos, '#ffd9a8', 26, 14, 0.5, 0.7, -14); }
+  }
+
+  // Rings: flown through (or missed) as Ember crosses each one's plane.
+  if (flying && S.ring < N_RINGS) {
+    const r = W.rings[S.ring];
+    if (tmp.subVectors(S.pos, r.pos).dot(r.dir) > 0) {
+      if (tmp.length() < 9.2) {
+        r.state = 1; S.hits++; S.combo++; S.fire = Math.min(3, S.fire + 0.34); sfx.ring(S.combo); S.fov += 5;
+        for (let i = 0; i < 46; i++) { const a = (i / 46) * TAU; tmp2.set(Math.cos(a) * 7, Math.sin(a) * 7, 0).applyQuaternion(r.obj.quaternion); spark(r.pos.x + tmp2.x, r.pos.y + tmp2.y, r.pos.z + tmp2.z, tmp2.x * 1.5 + fwd.x * 14, tmp2.y * 1.5 + fwd.y * 14, tmp2.z * 1.5 + fwd.z * 14, i % 3 ? '#ffd35a' : '#fff6d8', 0.7, 0.9, -3, 1.4); }
+        if (S.combo >= 3) call('×' + S.combo);
+      } else { r.state = 2; S.combo = 0; sfx.miss(); }
+      S.ring++; hud();
+    }
+  } else if (flying && tmp.subVectors(S.pos, W.gatePos).dot(W.dirs[N_RINGS - 1]) > 0) {
+    S.mode = 'won'; S.wonAt = S.t; S.boost = 0; sfx.win(); S.shake = 0.8;
+    for (let k = 0; k < 5; k++) { tmp2.copy(W.gatePos).add(tmp.set((Math.random() - 0.5) * 40, (Math.random() - 0.5) * 40, (Math.random() - 0.5) * 20)); burst(tmp2, ['#ffd35a', '#ff7a8a', '#7df3ff', '#fff6d8', '#ffb13d'][k], 60, 34, 1.1, 1.8, -8); }
+    setTimeout(showWin, 900);
+  }
+  // Star gems.
+  for (const g of W.gems) {
+    if (g.got) { if (g.obj.visible) { g.obj.scale.multiplyScalar(1 - dt * 9); if (g.obj.scale.x < 0.05) g.obj.visible = false; } continue; }
+    g.obj.userData.gem.rotation.y += dt * 2.4; g.obj.position.y += Math.sin(S.t * 2 + g.obj.position.x) * dt * 0.6;
+    if (flying && g.obj.position.distanceToSquared(S.pos) < 30) { g.got = true; S.fire = Math.min(3, S.fire + 0.5); sfx.gem(); burst(g.obj.position, '#7df3ff', 22, 16, 0.5, 0.7, -4); hud(); }
+  }
+  // The rings' own life: the next one beckons, a ring flown through opens and fades, a missed one dims.
+  W.rings.forEach((r, i) => {
+    const p = r.obj.userData.parts;
+    if (r.state === 1) { r.t += dt; const k = Math.min(1, r.t / 0.42); r.obj.scale.setScalar(1 + k * 0.55); p.hoop.material.opacity = p.line.material.opacity = (1 - k) * 0.7; p.glow.material.opacity = 0.8 * (1 - k); p.hoop.material.color.set(0xffffff); if (k >= 1) r.obj.visible = false; }
+    else if (r.state === 2) { p.hoop.material.opacity = damp(p.hoop.material.opacity, 0.22, 4, dt); p.line.material.opacity = 0.1; p.glow.material.opacity = 0.08; }
+    else { const next = i === S.ring, pulse = next ? 1 + Math.sin(S.t * 6) * 0.05 : 1; r.obj.scale.setScalar(pulse); p.glow.material.opacity = next ? 0.85 + Math.sin(S.t * 6) * 0.15 : 0.32; p.line.rotation.z += dt * (next ? 1.6 : 0.4); }
+  });
+  W.gate.userData.orbit.rotation.z += dt * 0.7; W.gate.userData.second.rotation.z -= dt * 0.25;
+  W.gate.userData.parts.glow.material.opacity = 0.6 + Math.sin(S.t * 3) * 0.2;
+
+  // Ember, her trail, and the fire of a boost.
+  ember.position.copy(S.pos); ember.position.y -= 1.5;
+  ember.rotation.set(-S.pitch, S.yaw, -S.bank * 1.05, 'YXZ');
+  ember.userData.animate(S.t, S.boost > 0 ? 1.7 : flying ? 1 : 0.8);
+  {
+    tmp.copy(S.pos).addScaledVector(fwd, -3.6);
+    if (S.boost > 0) for (let i = 0; i < 3; i++) spark(tmp.x + (Math.random() - 0.5), tmp.y + (Math.random() - 0.5), tmp.z + (Math.random() - 0.5), -fwd.x * 18 + (Math.random() - 0.5) * 7, -fwd.y * 18 + (Math.random() - 0.5) * 7, -fwd.z * 18 + (Math.random() - 0.5) * 7, ['#ffe08a', '#ff9a3d', '#ff5e57'][i % 3], 0.9 + Math.random() * 0.5, 0.42, 2, 2.2);
+    else if (Math.random() < 0.7) spark(tmp.x, tmp.y, tmp.z, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2, Math.random() < 0.5 ? '#7df3ff' : '#ffd35a', 0.34, 0.9, 0, 1);
+    if (S.boost > 0) for (let i = 0; i < 3; i++) { const a = Math.random() * TAU, rr = 6 + Math.random() * 10; tmp2.set(Math.cos(a) * rr, Math.sin(a) * rr, 0).applyQuaternion(ember.quaternion).add(S.pos).addScaledVector(fwd, 34); spark(tmp2.x, tmp2.y, tmp2.z, -fwd.x * 95, -fwd.y * 95, -fwd.z * 95, '#ffffff', 0.22, 0.3, 0, 0); }
+  }
+  updateSparks(dt);
+
+  // The camera rides behind, leans into turns, and opens up on a boost.
+  S.shake = Math.max(0, S.shake - dt * 1.6);
+  if (S.mode === 'title') { const a = S.t * 0.35 + 2.5; tmp.set(S.pos.x + Math.sin(a) * 11, S.pos.y + 2.4, S.pos.z + Math.cos(a) * 11); camPos.lerp(tmp, 1 - Math.exp(-3 * dt)); camLook.copy(S.pos); }
+  else if (S.mode === 'won') { const a = S.yaw + 2.3; tmp.set(S.pos.x + Math.sin(a) * 15, S.pos.y + 4, S.pos.z + Math.cos(a) * 15); camPos.lerp(tmp, 1 - Math.exp(-2.2 * dt)); camLook.lerp(S.pos, 1 - Math.exp(-6 * dt)); }
+  else { tmp.copy(S.pos).addScaledVector(fwd, -9.2); tmp.y += 3.0; camPos.lerp(tmp, 1 - Math.exp(-(S.boost > 0 ? 9 : 6) * dt)); tmp2.copy(S.pos).addScaledVector(fwd, 9); tmp2.y += 0.6; camLook.lerp(tmp2, 1 - Math.exp(-9 * dt)); }
+  camera.position.copy(camPos);
+  if (S.shake > 0) camera.position.add(tmp.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(S.shake * 0.5));
+  camera.up.set(Math.sin(-S.bank * 0.42) * Math.cos(S.yaw), 1, -Math.sin(-S.bank * 0.42) * Math.sin(S.yaw)).normalize();
+  camera.lookAt(camLook);
+  S.fov = damp(S.fov, S.boost > 0 ? 80 : 62, 4, dt); if (Math.abs(camera.fov - S.fov) > 0.05) { camera.fov = S.fov; camera.updateProjectionMatrix(); }
+
+  // Dusk deepens to a starry night along the run.
+  S.mood = damp(S.mood, clamp((S.ring - 4) / (N_RINGS - 7), 0, 1), 0.8, dt); const m = S.mood * S.mood * (3 - 2 * S.mood);
+  skyU.top.value.copy(DUSK.top).lerp(NIGHT.top, m); skyU.mid.value.copy(DUSK.mid).lerp(NIGHT.mid, m); skyU.low.value.copy(DUSK.low).lerp(NIGHT.low, m); skyU.bot.value.copy(DUSK.bot).lerp(NIGHT.bot, m); skyU.sunCol.value.copy(DUSK.sun).lerp(NIGHT.sun, m).multiplyScalar(1 - m * 0.45);
+  scene.fog.color.copy(DUSK.fog).lerp(NIGHT.fog, m); W.floor.material.color.copy(scene.fog.color);
+  hemi.intensity = lerp(1.25, 0.8, m); hemi.color.set(0xffd9c0).lerp(tmpC.set(0x8f9cff), m); sunLight.intensity = lerp(1.9, 0.55, m); rim.intensity = lerp(0.55, 0.9, m);
+  W.clouds.material.emissive.set(0x6a4a78).lerp(tmpC.set(0x2a2a66), m); W.motes.material.uniforms.glow.value = lerp(0.4, 1, m); W.motes.material.uniforms.time.value = S.t;
+  stars.material.opacity = m; sunGlow.material.opacity = lerp(0.9, 0.35, m);
+  sky.position.copy(camera.position); stars.position.copy(camera.position); sunGlow.position.copy(camera.position).addScaledVector(SUN, 1700);
+
+  // The wind in Ember's ears, and the keys shown until they have been used.
+  if (windGain) { windGain.gain.value = damp(windGain.gain.value, flying ? 0.05 + (S.speed / 62) * 0.16 : 0.03, 3, dt); windFilter.frequency.value = 380 + S.speed * 16; }
+  if (flying) { S.hintT += dt; if ((S.used === 3 && S.hintT > 4) || S.hintT > 16) el('keys').style.opacity = 0; }
+  if (S.boost <= 0 && Math.abs(S.fire - Math.round(S.fire)) > 0.001 && (S.t * 10 | 0) % 6 === 0) hud();
+}
+
+function resize() { const w = window.innerWidth || 480, h = window.innerHeight || 360; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); spU.scale.value = h * renderer.getPixelRatio() * 0.83; }
+window.addEventListener('resize', resize); resize();
+
+reset((Math.random() * 1e9) | 0); showTitle();
+let last = 0;
+function frame(now) { requestAnimationFrame(frame); const dt = Math.min(0.05, last ? (now - last) / 1000 : 0.016); last = now; update(dt); renderer.render(scene, camera); }
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

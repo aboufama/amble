@@ -1705,29 +1705,6 @@
 
 
 
-/* The idea, and beside it the key that listens (Dictation.tsx). */
-.home-idea-row {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-}
-
-.home-idea-row textarea {
-  flex: 1;
-  min-width: 0;
-}
-
-.home-idea-row .mic-key {
-  margin: var(--space-1) var(--space-1) 0 0;
-}
-
-.home-composer.listening {
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--bad) 55%, transparent),
-    0 0 0 4px color-mix(in srgb, var(--bad) 14%, transparent),
-    var(--shadow-rest);
-}
-
 /*
  * Home's background (HomeDoodles.tsx): game things drawn in one pen, with a marker tint printed a
  * little off the line. A band at the top of the page, behind it; it scrolls away with the page.
@@ -2202,4 +2179,17 @@
 .home-doodles.lite .doodle-flight,
 .home-doodles.lite .doodle-plane {
   display: none;
+}
+
+/*
+ * A new project's page (NewProjectStart.tsx): Home's box where Home's is, under the editor's own top
+ * bar (so the way back and the project's name stay in reach), over the empty map and stage.
+ */
+.home.new-start {
+  top: var(--topbar-h);
+  z-index: 15;
+}
+
+.new-start .home-doodles {
+  top: 0;
 }

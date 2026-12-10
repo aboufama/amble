@@ -3,7 +3,6 @@ import { useStore } from '../store';
 import { submitAnswers, writeAnswer } from '../asking';
 import { cancelCompile } from '../actions';
 import { removeGame } from '../games';
-import { MicKey, useDictation } from './Dictation';
 
 /**
  * Before a new game is written: open questions about the idea, one after another, each answered in
@@ -31,10 +30,6 @@ export function Questions() {
     return () => window.clearTimeout(t);
   }, [nudge]);
 
-  // Talking instead of typing: what is said is the answer to the question showing.
-  const spoken = String(ask?.answers[at] ?? '');
-  const talk = useDictation(spoken, (text) => writeAnswer(at, text.replace(/\n/g, ' ')), 200);
-
   if (!showing || !ask) return null;
   const q = questions?.[at];
   const answer = String(ask.answers[at] ?? '');
@@ -52,7 +47,6 @@ export function Questions() {
 
   const next = () => {
     if (!questions) return;
-    talk.stop();
     if (!answer.trim()) {
       setNudge(false);
       requestAnimationFrame(() => setNudge(true));
@@ -98,10 +92,9 @@ export function Questions() {
                 rows={2}
                 maxLength={200}
                 value={answer}
-                placeholder={talk.writing ? 'Writing what you said…' : talk.listening ? 'Listening… say your answer' : nudge ? (talk.supported ? 'Type or say an answer first' : 'Write an answer first') : talk.supported ? 'Type your answer, or press the microphone and say it' : 'Write your answer'}
+                placeholder={nudge ? 'Write an answer first' : 'Write your answer'}
                 onChange={(e) => {
-                  talk.stop();
-                  writeAnswer(at, e.target.value.replace(/\n/g, ' '));
+                                writeAnswer(at, e.target.value.replace(/\n/g, ' '));
                   setNudge(false);
                 }}
                 onKeyDown={(e) => {
@@ -111,9 +104,18 @@ export function Questions() {
                   }
                 }}
               />
-              <MicKey dictation={talk} what="your answer" />
             </div>
           </div>
+        )}
+        {/* After this one question, everything else is a change: said in the bar below, which the arrow points at. */}
+        {questions && q && last && (
+          <p className="questions-later">
+            Change anything else later, down here
+            <svg viewBox="0 0 44 40" aria-hidden="true">
+              <path d="M5 6C20 3 34 10 33 31" />
+              <path d="M25 23 33 33 41 22" />
+            </svg>
+          </p>
         )}
         <footer className="questions-foot">
           <button type="button" className="questions-cancel" onClick={cancel}>
@@ -125,8 +127,7 @@ export function Questions() {
               type="button"
               className="questions-back"
               onClick={() => {
-                talk.stop();
-                setAt(at - 1);
+                            setAt(at - 1);
               }}
             >
               Back

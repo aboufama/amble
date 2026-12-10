@@ -349,8 +349,24 @@ function fromIdea(id: string, title: string, idea: string, opts: { dial?: Dial; 
   };
 }
 
-/** The demos offered on Home and in the File menu. */
+/** The 3D example: a whole game as one page (scripts/examples/ember-sky-run.html), shipped built like the others. */
+const EMBER_IDEA = 'a dragon flies through glowing rings between floating islands at sunset';
+const emberSkyRun: Example = {
+  id: 'ember-sky-run',
+  title: "Ember's Sky Run",
+  idea: EMBER_IDEA,
+  description: `“${EMBER_IDEA}”`,
+  prebuilt: true,
+  make: () => {
+    const p = ideaProject(EMBER_IDEA, 3, '', '3d');
+    p.title = "Ember's Sky Run";
+    return p;
+  },
+};
+
+/** The demos offered on Home and in the File menu. The first is the one Home shows as its example. */
 export const EXAMPLES: Example[] = [
+  emberSkyRun,
   fromIdea('disco-rex', 'Meteor Disco Rex', 'a T-rex on roller skates dodges meteors at a disco'),
   fromIdea('jelly-knight', 'Jelly Knight', 'a knight made of jelly bounces up a castle made of cake', { dial: 4, style: 'clay' }),
   fromIdea('ghost-library', 'Candle Ghost', 'a ghost who is scared of the dark collects candles in a haunted library', { style: 'pixel' }),
