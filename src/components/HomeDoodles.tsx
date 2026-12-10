@@ -110,13 +110,14 @@ const SHAPES = {
   wave: [{ how: 'curve', pts: [[6, 52], [20, 34], [35, 62], [50, 36], [65, 62], [80, 38], [94, 54]] }],
 } satisfies Record<string, Stroke[]>;
 
-type Shape = keyof typeof SHAPES;
+export type Shape = keyof typeof SHAPES;
 type Tint = 'a' | 'b' | 'c' | 'd';
 
 /** How many times each drawing is drawn: the frames that take turns. */
 const FRAMES = 3;
 
-function drawing(shape: Shape, seed: number): { frames: Array<Array<{ d: string; dot: boolean }>>; fill: string | null } {
+/** A drawing in its frames (each one the same lines, a hair apart) and its marker tint. Also drawn elsewhere: the dial's burst. */
+export function drawing(shape: Shape, seed: number): { frames: Array<Array<{ d: string; dot: boolean }>>; fill: string | null } {
   const parts: Stroke[] = SHAPES[shape];
   const frames = Array.from({ length: FRAMES }, (_, k) => {
     const r = random(seed * 31 + k * 977 + 5);

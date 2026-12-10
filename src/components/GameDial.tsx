@@ -1,19 +1,67 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import type { Dial } from '../blocks/spec';
 import { DIAL_STOPS } from '../project/controls';
+import { drawing, type Shape } from './HomeDoodles';
 
 interface GameDialProps {
   value: Dial;
   onChange(dial: Dial): void;
-  /**
-   * 'bar' (a top bar): a short track, the stop explained in a card under it. 'page' (the home
-   * screen): a longer track, the card over it. Both show the stop's name beside the track.
-   */
+  /** 'bar' (a top bar): a short track. 'page' (the home screen): a longer one. Both show the stop's name beside the track. */
   look?: 'bar' | 'page';
   /** The stop being pointed at, dragged to or reached with the keyboard, to explain it elsewhere; null when none is. */
   onPreview?(dial: Dial | null): void;
-  /** One more line for the card that explains a stop, if there is something to add. */
+  /** (No longer shown: the stops explain themselves by their names.) */
   note?(stop: Dial): string | undefined;
+}
+
+/** The stop that goes off: "Wild". */
+const WILD = DIAL_STOPS.findIndex((s) => s.label === 'Wild');
+
+/** What flies out of the thumb when the dial reaches Wild: small drawings in the pen and the marker tints of Home's sketchbook. */
+const BURST: Array<{ shape: Shape; tint: 'a' | 'b' | 'c' | 'd' | null; size: number }> = [
+  { shape: 'star', tint: 'a', size: 29 },
+  { shape: 'spark', tint: null, size: 20 },
+  { shape: 'heart', tint: 'd', size: 23 },
+  { shape: 'bolt', tint: 'a', size: 26 },
+  { shape: 'swirl', tint: null, size: 23 },
+  { shape: 'star', tint: 'b', size: 20 },
+  { shape: 'spark', tint: null, size: 26 },
+  { shape: 'plus', tint: 'c', size: 19 },
+  { shape: 'coin', tint: 'a', size: 20 },
+  { shape: 'wave', tint: null, size: 29 },
+  { shape: 'heart', tint: 'b', size: 17 },
+  { shape: 'spark', tint: null, size: 16 },
+];
+
+/**
+ * The burst: each drawing leaves the thumb on its own heading, turning as it goes, and fades at the
+ * end of its flight. A new `go` (the dial reached Wild again) plays it again. Nothing for reduced motion (CSS).
+ */
+function WildBurst({ go }: { go: number }) {
+  const bits = useMemo(
+    () =>
+      BURST.map((b, i) => {
+        const d = drawing(b.shape, 40 + i);
+        // Round the thumb, a little uneven, and thrown a little upward.
+        const angle = (i / BURST.length) * Math.PI * 2 + ((i * 7) % 5) * 0.11;
+        const far = 44 + ((i * 13) % 5) * 11;
+        return { ...b, line: d.frames[0], fill: d.fill, x: Math.cos(angle) * far, y: Math.sin(angle) * far * 0.8 - 8, turn: (i % 2 ? 1 : -1) * (40 + ((i * 17) % 60)), late: (i % 4) * 22 };
+      }),
+    [],
+  );
+  if (!go) return null;
+  return (
+    <span key={go} className="dial-burst" aria-hidden="true" style={{ '--stop': WILD } as CSSProperties}>
+      {bits.map((b, i) => (
+        <svg key={i} className="dial-burst-bit" viewBox="-8 -8 116 116" style={{ '--s': `${b.size}px`, '--bx': `${b.x.toFixed(1)}px`, '--by': `${b.y.toFixed(1)}px`, '--br': `${b.turn}deg`, '--d': `${b.late}ms` } as CSSProperties}>
+          {b.tint && b.fill && <path className={`doodle-tint--${b.tint}`} d={b.fill} transform="translate(4.5 3.5)" opacity={0.75} />}
+          {b.line.map((s, j) => (
+            <path key={j} className={s.dot ? 'doodle-dot' : 'doodle-line'} d={s.d} />
+          ))}
+        </svg>
+      ))}
+    </span>
+  );
 }
 
 /** The last stop's number (the stops are 0 to LAST). */
@@ -29,7 +77,7 @@ const clamp = (n: number) => Math.min(LAST, Math.max(0, n));
  * snaps to the nearest stop when let go. The arrow keys (and Home and End) move it a stop at a time.
  * While a finger or the mouse moves it, the thumb follows by a transform only (no layout).
  */
-export function GameDial({ value, onChange, look = 'bar', onPreview, note }: GameDialProps) {
+export function GameDial({ value, onChange, look = 'bar', onPreview }: GameDialProps) {
   const track = useRef<HTMLDivElement>(null);
   /** The pointer that holds the thumb, while one does. */
   const holder = useRef<number | null>(null);
@@ -43,6 +91,15 @@ export function GameDial({ value, onChange, look = 'bar', onPreview, note }: Gam
   const shown = landing ?? hover ?? (keyboard ? value : null);
 
   useEffect(() => onPreview?.(shown), [shown, onPreview]);
+
+  // Reaching Wild (dragged there, clicked, or by a key) sets off the burst; starting on it doesn't.
+  const at = landing ?? value;
+  const was = useRef(at);
+  const [burst, setBurst] = useState(0);
+  useEffect(() => {
+    if (at === WILD && was.current !== WILD) setBurst((n) => n + 1);
+    was.current = at;
+  }, [at]);
 
   /** Where the pointer is along the rail, in stops (0 to LAST, fractional). */
   const along = (e: PointerEvent) => {
@@ -132,17 +189,11 @@ export function GameDial({ value, onChange, look = 'bar', onPreview, note }: Gam
           <span key={s.dial} className="dial-notch" style={{ '--stop': s.dial } as CSSProperties} />
         ))}
         <span className="dial-thumb" />
+        <WildBurst go={burst} />
       </div>
       <span className="dial-name" aria-hidden="true">
         {stop.label}
       </span>
-      {shown !== null && (
-        <div className="dial-card" role="tooltip">
-          <b>{DIAL_STOPS[shown].label}</b>
-          <span>{DIAL_STOPS[shown].hint}</span>
-          {note?.(shown) && <span className="dial-note">{note(shown)}</span>}
-        </div>
-      )}
     </div>
   );
 }
