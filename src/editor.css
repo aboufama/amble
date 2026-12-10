@@ -2814,3 +2814,20 @@ body,
     padding: 18px 16px;
   }
 }
+
+/* The 3D picture is a real scene on a canvas; the drawing of it lies under until it is ready. */
+.look-world .world-deep {
+  position: relative;
+  display: block;
+  overflow: hidden;
+}
+
+.look-world .world-deep > svg,
+.look-world .world-deep > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  outline: 0;
+}
