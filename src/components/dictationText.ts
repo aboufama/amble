@@ -13,8 +13,8 @@ export function joinSpoken(before: string, said: string, max: number): string {
 export function whyNotHeard(error: string): string | null {
   if (error === 'not-allowed' || error === 'service-not-allowed') return 'Let Amble use the microphone (the browser asks at the top of the page), then press Talk again.';
   if (error === 'audio-capture') return "Amble can't find a microphone on this computer.";
-  if (error === 'network') return "Talking needs the internet, and it isn't answering. You can type instead.";
-  if (error === 'language-not-supported') return "Talking doesn't work in this browser's language yet. You can type instead.";
+  // (Only where the model on this computer can't take over: see Dictation.tsx.)
+  if (error === 'network' || error === 'service-not-allowed' || error === 'language-not-supported') return "Talking isn't working in this browser. You can type instead.";
   // Nothing was said, or it was stopped: the key just goes back up.
   return null;
 }

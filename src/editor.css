@@ -2619,6 +2619,26 @@ body,
   display: inline-flex;
 }
 
+/* What was said is being written: the key waits, its microphone breathing. */
+.mic-key.writing,
+.mic-key.writing:disabled {
+  color: var(--ink-1);
+  cursor: progress;
+}
+
+.mic-key.writing .mic-key-icon {
+  animation: mic-writing 900ms var(--ease-out) infinite alternate;
+}
+
+@keyframes mic-writing {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.35;
+  }
+}
+
 .mic-key.on .mic-key-icon::after {
   content: '';
   position: absolute;

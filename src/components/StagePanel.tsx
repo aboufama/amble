@@ -253,7 +253,7 @@ export function WishBox({ busy, make = false }: { busy: boolean; make?: boolean 
           onKeyDown={(e) => {
             if (e.key === 'Backspace' && !wish && aim) setAim(null);
           }}
-          placeholder={answering ? 'Answer the questions above first' : busy ? (building?.aim ? `Changing ${building.aim}…` : 'Changing your game…') : talk.listening ? (make ? 'Listening… say your game idea' : 'Listening… say what to change') : nudge ? (make ? 'Type or say your game idea first' : 'Type or say a change first') : make ? (talk.supported ? 'Type or say your game idea' : 'Type your game idea') : aim ? (world ? 'Change the world…' : `Change ${aim}…`) : talk.supported ? 'Type or say a change…' : 'Type a change…'}
+          placeholder={answering ? 'Answer the questions above first' : busy ? (building?.aim ? `Changing ${building.aim}…` : 'Changing your game…') : talk.writing ? 'Writing what you said…' : talk.listening ? (make ? 'Listening… say your game idea' : 'Listening… say what to change') : nudge ? (make ? 'Type or say your game idea first' : 'Type or say a change first') : make ? (talk.supported ? 'Type or say your game idea' : 'Type your game idea') : aim ? (world ? 'Change the world…' : `Change ${aim}…`) : talk.supported ? 'Type or say a change…' : 'Type a change…'}
           aria-label={make ? 'What do you want to make?' : aim ? `Change ${aim}` : 'Change something in the game'}
           className="composer-input"
           maxLength={300}

@@ -98,7 +98,7 @@ export function Questions() {
                 rows={2}
                 maxLength={200}
                 value={answer}
-                placeholder={talk.listening ? 'Listening… say your answer' : nudge ? (talk.supported ? 'Type or say an answer first' : 'Write an answer first') : talk.supported ? 'Type your answer, or press the microphone and say it' : 'Write your answer'}
+                placeholder={talk.writing ? 'Writing what you said…' : talk.listening ? 'Listening… say your answer' : nudge ? (talk.supported ? 'Type or say an answer first' : 'Write an answer first') : talk.supported ? 'Type your answer, or press the microphone and say it' : 'Write your answer'}
                 onChange={(e) => {
                   talk.stop();
                   writeAnswer(at, e.target.value.replace(/\n/g, ' '));

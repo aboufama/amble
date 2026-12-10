@@ -1728,42 +1728,312 @@
     var(--shadow-rest);
 }
 
-/* Until the first game is made: what to do, in order, each step a number and a few words. */
-.home-steps {
-  display: flex;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-6);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  color: var(--ink-1);
-  font: var(--weight-regular) var(--text-lg) / var(--leading-lg) var(--font-ui);
+/*
+ * Home's background (HomeDoodles.tsx): game things drawn in one pen, with a marker tint printed a
+ * little off the line. A band at the top of the page, behind it; it scrolls away with the page.
+ * Three motions, each slow or small: the line boils (three drawings of it take turns), each drawing
+ * drifts in its place, and a paper plane crosses now and then. All of it holds still for reduced motion.
+ */
+.home-doodles {
+  --doodle-ink: color-mix(in srgb, var(--ink-1) 62%, transparent);
+  --doodle-a: #eab23a; /* marigold */
+  --doodle-b: #6aa7dc; /* sky */
+  --doodle-c: #78b56f; /* leaf */
+  --doodle-d: #e56f86; /* berry */
+  --doodle-tint: 0.5;
+  --boil: 0.72s;
+  position: absolute;
+  top: var(--topbar-h);
+  left: 0;
+  right: 0;
+  height: 470px;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+  /* It thins out toward the games below, so the page under it stays plain. */
+  mask-image: linear-gradient(to bottom, #000 70%, transparent);
 }
 
-.home-steps li {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
+:root[data-theme='dark'] .home-doodles {
+  --doodle-tint: 0.38;
 }
 
-.home-step-n {
-  flex: none;
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-pill);
-  background: var(--accent);
-  color: var(--ink-on-accent);
-  font: var(--weight-bold) var(--text-sm) / 1 var(--font-ui);
-  font-variant-numeric: tabular-nums;
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .home-doodles {
+    --doodle-tint: 0.38;
+  }
+}
+
+.home-page {
+  position: relative;
+  z-index: 1;
+}
+
+.doodle {
+  position: absolute;
+  rotate: var(--turn);
+  animation: doodle-drift var(--drift) ease-in-out var(--late) infinite alternate;
+}
+
+.doodle svg {
+  display: block;
+  overflow: visible;
+}
+
+.doodle-line,
+.doodle-dot {
+  fill: none;
+  stroke: var(--doodle-ink);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+/* Every line is the same pen, whatever the size of its drawing. */
+.doodle .doodle-line,
+.doodle .doodle-dot,
+.doodle-plane .doodle-line {
+  stroke-width: 1.6px;
+}
+
+.doodle-dot {
+  fill: var(--doodle-ink);
+}
+
+/* Drawn in when the page opens: the line first, each drawing a moment after the last, then its tint. */
+.doodle .doodle-line {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: doodle-draw 700ms var(--ease-out) var(--draw-late) forwards;
+}
+
+.doodle .doodle-dot {
+  opacity: 0;
+  animation: doodle-show 200ms var(--ease-out) calc(var(--draw-late) + 500ms) forwards;
+}
+
+.doodle-tint {
+  stroke: none;
+  opacity: 0;
+  animation: doodle-tint 500ms var(--ease-out) calc(var(--draw-late) + 450ms) forwards;
+}
+
+.doodle-tint--a {
+  fill: var(--doodle-a);
+}
+.doodle-tint--b {
+  fill: var(--doodle-b);
+}
+.doodle-tint--c {
+  fill: var(--doodle-c);
+}
+.doodle-tint--d {
+  fill: var(--doodle-d);
+}
+
+/* The boil: one drawing of the three shows at a time. */
+.doodle-frame {
+  visibility: hidden;
+  animation: doodle-boil var(--boil) steps(1) var(--boil-late) infinite;
+}
+.doodle-frame--1 {
+  animation-delay: calc(var(--boil-late) - var(--boil) / 3);
+}
+.doodle-frame--2 {
+  animation-delay: calc(var(--boil-late) - var(--boil) * 2 / 3);
+}
+
+@keyframes doodle-boil {
+  0% {
+    visibility: visible;
+  }
+  33.4%,
+  100% {
+    visibility: hidden;
+  }
+}
+
+@keyframes doodle-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes doodle-show {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes doodle-tint {
+  to {
+    opacity: var(--doodle-tint);
+  }
+}
+
+@keyframes doodle-drift {
+  from {
+    translate: 0 0;
+    rotate: calc(var(--turn) - var(--sway));
+  }
+  to {
+    translate: var(--dx) var(--dy);
+    rotate: calc(var(--turn) + var(--sway));
+  }
+}
+
+/* The paper plane and its path, measured from the middle of the page's top. */
+.doodle-flight,
+.doodle-plane {
+  position: absolute;
+  top: 0;
+  left: 50%;
+}
+
+.doodle-flight {
+  overflow: visible;
+}
+
+.doodle-trail {
+  fill: none;
+  stroke: var(--doodle-ink);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 9;
+  opacity: 0;
+  animation: doodle-trail 28s linear 1.6s infinite;
+}
+
+.doodle-flown {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 10;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: doodle-flown 28s linear 1.6s infinite;
+}
+
+.doodle-plane {
+  offset-rotate: auto;
+  offset-distance: 0%;
+  opacity: 0;
+  animation: doodle-fly 28s linear 1.6s infinite;
+}
+
+.doodle-plane svg {
+  display: block;
+  overflow: visible;
+  translate: -50% -50%;
+}
+
+@keyframes doodle-fly {
+  0% {
+    offset-distance: 0%;
+    opacity: 1;
+  }
+  24% {
+    offset-distance: 100%;
+    opacity: 1;
+  }
+  24.1%,
+  100% {
+    offset-distance: 100%;
+    opacity: 0;
+  }
+}
+
+@keyframes doodle-flown {
+  0% {
+    stroke-dashoffset: 1;
+  }
+  24%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes doodle-trail {
+  0%,
+  26% {
+    opacity: 0.8;
+  }
+  40%,
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Less room beside the idea box: fewer drawings, and the plane stays home on a phone. */
+@media (max-width: 1240px) {
+  .doodle--wide {
+    display: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .doodle--mid {
+    display: none;
+  }
+  .doodle--any {
+    scale: 0.8;
+  }
 }
 
 @media (max-width: 640px) {
-  .home-steps {
-    flex-direction: column;
-    align-items: flex-start;
-    padding: 0 var(--space-2);
+  .doodle-flight,
+  .doodle-plane,
+  .doodle--any {
+    display: none;
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .doodle,
+  .doodle-frame,
+  .doodle .doodle-line,
+  .doodle .doodle-dot,
+  .doodle-tint {
+    animation: none;
+  }
+  .doodle .doodle-line {
+    stroke-dashoffset: 0;
+  }
+  .doodle .doodle-dot {
+    opacity: 1;
+  }
+  .doodle-tint {
+    opacity: var(--doodle-tint);
+  }
+  .doodle-frame--0 {
+    visibility: visible;
+  }
+  .doodle-flight,
+  .doodle-plane {
+    display: none;
+  }
+}
+
+:root[data-motion='reduce'] .doodle,
+:root[data-motion='reduce'] .doodle-frame,
+:root[data-motion='reduce'] .doodle .doodle-line,
+:root[data-motion='reduce'] .doodle .doodle-dot,
+:root[data-motion='reduce'] .doodle-tint {
+  animation: none;
+}
+:root[data-motion='reduce'] .doodle .doodle-line {
+  stroke-dashoffset: 0;
+}
+:root[data-motion='reduce'] .doodle .doodle-dot {
+  opacity: 1;
+}
+:root[data-motion='reduce'] .doodle-tint {
+  opacity: var(--doodle-tint);
+}
+:root[data-motion='reduce'] .doodle-frame--0 {
+  visibility: visible;
+}
+:root[data-motion='reduce'] .doodle-flight,
+:root[data-motion='reduce'] .doodle-plane {
+  display: none;
 }

@@ -8,6 +8,7 @@ import { DEFAULT_DIAL } from '../project/controls';
 import { EXAMPLES, blankProject, loadExample, type Example } from '../project/examples';
 import { guessMode, ideaProject } from '../project/idea';
 import { MicKey, useDictation } from './Dictation';
+import { HomeDoodles } from './HomeDoodles';
 import type { WorldMode } from '../project/types';
 import type { Project } from '../project/types';
 import { confirmUser } from '../prompt';
@@ -353,6 +354,7 @@ export function HomePage() {
           amble
         </h1>
       </header>
+      <HomeDoodles />
       <div className="home-page">
         <div className="home-make">
           <label className="home-label" htmlFor="home-idea">
@@ -367,7 +369,7 @@ export function HomePage() {
                 value={idea}
                 rows={2}
                 maxLength={600}
-                placeholder={talk.listening ? 'Listening… say your game idea' : talk.supported ? 'Type your game idea here, or press Talk and say it' : 'Type your game idea here'}
+                placeholder={talk.writing ? 'Writing what you said…' : talk.listening ? 'Listening… say your game idea' : talk.supported ? 'Type your game idea here, or press Talk and say it' : 'Type your game idea here'}
                 onChange={(e) => {
                   talk.stop();
                   setIdea(e.target.value);
@@ -411,23 +413,6 @@ export function HomePage() {
             </div>
           </div>
           {makes && account === false && <p className="home-note">{knownServerConfig()?.hosted ? "Amble can't make games right now." : 'Needs an API key (Settings).'}</p>}
-          {/* Until the first game is made: exactly what to do, in order. */}
-          {games !== null && !games.length && (
-            <ol className="home-steps" aria-label="How to make a game">
-              <li>
-                <span className="home-step-n">1</span>
-                {talk.supported ? 'Type your game idea, or press Talk and say it' : 'Type your game idea in the box'}
-              </li>
-              <li>
-                <span className="home-step-n">2</span>
-                Press Make my game
-              </li>
-              <li>
-                <span className="home-step-n">3</span>
-                Play it, then ask for any change
-              </li>
-            </ol>
-          )}
         </div>
 
         {/* Your projects: always here, the one in the editor first. It is the way back to the editor. */}
