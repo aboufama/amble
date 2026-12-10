@@ -5,6 +5,7 @@
  * or a shared game opened only to play doesn't.
  */
 import { useStore } from './store';
+import { fade } from './fade';
 import { cancelCompile, flushBlocks, getPlayer, onBuilt, startGame, type Built } from './actions';
 import { uid } from './project/ids';
 import { blankProject, isBlankProject } from './project/examples';
@@ -290,9 +291,12 @@ export async function openGame(project: Project, opts: OpenOptions = {}): Promis
     setOpenGameId(game.id);
     if (opts.keep) await saveGame(useStore.getState().project);
   }
-  useStore.getState().closeHome();
-  if (opts.play && opts.look) useStore.getState().setLook(true);
-  else if (opts.play) window.setTimeout(startGame, 50);
+  // (The editor fades in over Home, with the first question if there is one.)
+  fade(() => {
+    useStore.getState().closeHome();
+    if (opts.play && opts.look) useStore.getState().setLook(true);
+  });
+  if (opts.play && !opts.look) window.setTimeout(startGame, 50);
   return useStore.getState().project;
 }
 
@@ -306,12 +310,15 @@ export async function makeGameHere(idea: Project, makes = true): Promise<Project
   const open = useStore.getState().project;
   if (!isBlankProject(open)) return openGame(idea, { keep: true, play: makes, look: makes });
   await saveNow();
-  useStore.getState().setProject({ ...idea, id: open.id, title: open.title.trim() || idea.title });
+  // The new project's page fades into the editor, with the first question: what it looks like is asked first, and
+  // its answer starts the build. (On "My blocks" nothing is built: the sentence is on the stage.)
+  fade(() => {
+    useStore.getState().setProject({ ...idea, id: open.id, title: open.title.trim() || idea.title });
+    useStore.getState().closeHome();
+    if (makes) useStore.getState().setLook(true);
+  });
   setOpenGameId(open.id);
   await saveGame(useStore.getState().project);
-  useStore.getState().closeHome();
-  // What it looks like is asked first; its answer starts the build. (On "My blocks" nothing is built: the sentence is on the stage.)
-  if (makes) useStore.getState().setLook(true);
   return useStore.getState().project;
 }
 
