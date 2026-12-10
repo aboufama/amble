@@ -2779,3 +2779,38 @@ body,
     animation-duration: 2400ms;
   }
 }
+
+/*
+ * A narrow window stacks the stage above the map, which would leave the questions below the fold
+ * (out of sight, with nothing saying they are there). There they are a sheet over the whole editor,
+ * under its top bar, in the middle of the window.
+ */
+@media (max-width: 1023px) {
+  .questions {
+    position: fixed;
+    inset: var(--topbar-h) 0 0 0;
+    z-index: 30;
+    /* (In the middle; from the top when the card is taller than the window, so its start is never cut off.) */
+    align-items: safe center;
+    justify-items: center;
+    padding: 16px;
+    border-radius: 0;
+    background: var(--surface-scrim);
+    pointer-events: auto;
+  }
+}
+
+/* A phone: the looks stay four across (smaller), so all eight and the buttons fit one screen. */
+@media (max-width: 520px) {
+  .look-styles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .look-style {
+    padding: 4px 4px 6px;
+    font-size: var(--text-sm);
+  }
+  .question {
+    padding: 18px 16px;
+  }
+}
