@@ -2107,7 +2107,7 @@
 }
 
 /*
- * The dial reaches Grand: small drawings fly out of the thumb (GameDial.tsx: GrandBurst), each on its
+ * The dial reaches its last stop, Wild: small drawings fly out of the thumb (GameDial.tsx: TopBurst), each on its
  * own heading, turning as it goes, gone in under a second.
  */
 .dial-burst {

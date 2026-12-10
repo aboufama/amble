@@ -14,10 +14,15 @@ interface GameDialProps {
   note?(stop: Dial): string | undefined;
 }
 
-/** The stop that goes off: the last one, "Grand". */
-const GRAND = DIAL_STOPS.length - 1;
+/**
+ * The dial stops at "Wild": "Grand" (several acts, a boss in phases) costs several times as much to
+ * make, and is off the dial. (A game already set to Grand shows as Wild here and stays as it is until the dial is moved.)
+ */
+const STOPS = DIAL_STOPS.filter((s) => s.label !== 'Grand');
+/** The stop that goes off: the last one on the dial, "Wild". */
+const TOP = STOPS.length - 1;
 
-/** What flies out of the thumb when the dial reaches Grand: small drawings in the pen and the marker tints of Home's sketchbook. */
+/** What flies out of the thumb when the dial reaches its last stop, Wild: small drawings in the pen and the marker tints of Home's sketchbook. */
 const BURST: Array<{ shape: Shape; tint: 'a' | 'b' | 'c' | 'd' | null; size: number }> = [
   { shape: 'star', tint: 'a', size: 29 },
   { shape: 'spark', tint: null, size: 20 },
@@ -35,9 +40,9 @@ const BURST: Array<{ shape: Shape; tint: 'a' | 'b' | 'c' | 'd' | null; size: num
 
 /**
  * The burst: each drawing leaves the thumb on its own heading, turning as it goes, and fades at the
- * end of its flight. A new `go` (the dial reached Grand again) plays it again. Nothing for reduced motion (CSS).
+ * end of its flight. A new `go` (the dial reached Wild again) plays it again. Nothing for reduced motion (CSS).
  */
-function GrandBurst({ go }: { go: number }) {
+function TopBurst({ go }: { go: number }) {
   const bits = useMemo(
     () =>
       BURST.map((b, i) => {
@@ -51,7 +56,7 @@ function GrandBurst({ go }: { go: number }) {
   );
   if (!go) return null;
   return (
-    <span key={go} className="dial-burst" aria-hidden="true" style={{ '--stop': GRAND } as CSSProperties}>
+    <span key={go} className="dial-burst" aria-hidden="true" style={{ '--stop': TOP } as CSSProperties}>
       {bits.map((b, i) => (
         <svg key={i} className="dial-burst-bit" viewBox="-8 -8 116 116" style={{ '--s': `${b.size}px`, '--bx': `${b.x.toFixed(1)}px`, '--by': `${b.y.toFixed(1)}px`, '--br': `${b.turn}deg`, '--d': `${b.late}ms` } as CSSProperties}>
           {b.tint && b.fill && <path className={`doodle-tint--${b.tint}`} d={b.fill} transform="translate(4.5 3.5)" opacity={0.75} />}
@@ -65,19 +70,21 @@ function GrandBurst({ go }: { go: number }) {
 }
 
 /** The last stop's number (the stops are 0 to LAST). */
-const LAST = DIAL_STOPS.length - 1;
+const LAST = STOPS.length - 1;
 /** The thumb's width in px: its centre travels from one end of the rail to the other (see .dial-thumb). */
 const THUMB = 16;
 
 const clamp = (n: number) => Math.min(LAST, Math.max(0, n));
 
 /**
- * The dial: how much of the game Amble makes from the game: line, in five stops from "My blocks"
- * (nothing) to "Grand". A slider: drag the thumb, or press anywhere on the track and drag, and it
+ * The dial: how much of the game Amble makes from the game: line, in four stops from "My blocks"
+ * (nothing) to "Wild". A slider: drag the thumb, or press anywhere on the track and drag, and it
  * snaps to the nearest stop when let go. The arrow keys (and Home and End) move it a stop at a time.
  * While a finger or the mouse moves it, the thumb follows by a transform only (no layout).
  */
-export function GameDial({ value, onChange, look = 'bar', onPreview }: GameDialProps) {
+export function GameDial({ value: set, onChange, look = 'bar', onPreview }: GameDialProps) {
+  // (Never past the dial's own last stop.)
+  const value = Math.min(set, LAST) as Dial;
   const track = useRef<HTMLDivElement>(null);
   /** The pointer that holds the thumb, while one does. */
   const holder = useRef<number | null>(null);
@@ -92,12 +99,12 @@ export function GameDial({ value, onChange, look = 'bar', onPreview }: GameDialP
 
   useEffect(() => onPreview?.(shown), [shown, onPreview]);
 
-  // Reaching Grand (dragged there, clicked, or by a key) sets off the burst; starting on it doesn't.
+  // Reaching Wild, the last stop (dragged there, clicked, or by a key), sets off the burst; starting on it doesn't.
   const at = landing ?? value;
   const was = useRef(at);
   const [burst, setBurst] = useState(0);
   useEffect(() => {
-    if (at === GRAND && was.current !== GRAND) setBurst((n) => n + 1);
+    if (at === TOP && was.current !== TOP) setBurst((n) => n + 1);
     was.current = at;
   }, [at]);
 
@@ -155,7 +162,7 @@ export function GameDial({ value, onChange, look = 'bar', onPreview }: GameDialP
     if (next !== value) onChange(next);
   };
 
-  const stop = DIAL_STOPS[landing ?? value];
+  const stop = STOPS[landing ?? value];
   return (
     <div className={`dial dial-${look}`}>
       <div
@@ -168,8 +175,8 @@ export function GameDial({ value, onChange, look = 'bar', onPreview }: GameDialP
         aria-valuemin={0}
         aria-valuemax={LAST}
         aria-valuenow={value}
-        aria-valuetext={DIAL_STOPS[value].label}
-        aria-description={DIAL_STOPS[value].hint}
+        aria-valuetext={STOPS[value].label}
+        aria-description={STOPS[value].hint}
         style={{ '--dial-pos': value, '--dial-last': LAST } as CSSProperties}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -185,11 +192,11 @@ export function GameDial({ value, onChange, look = 'bar', onPreview }: GameDialP
         <span className="dial-rail">
           <span className="dial-fill" />
         </span>
-        {DIAL_STOPS.slice(1, -1).map((s) => (
+        {STOPS.slice(1, -1).map((s) => (
           <span key={s.dial} className="dial-notch" style={{ '--stop': s.dial } as CSSProperties} />
         ))}
         <span className="dial-thumb" />
-        <GrandBurst go={burst} />
+        <TopBurst go={burst} />
       </div>
       <span className="dial-name" aria-hidden="true">
         {stop.label}
