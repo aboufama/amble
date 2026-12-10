@@ -4,6 +4,7 @@ import { setStyle, startGame } from '../actions';
 import { removeGame } from '../games';
 import { STYLE_PRESETS, type StylePreset } from '../project/styles';
 import { StyleArt } from './StyleArt';
+import { WorldArt } from './WorldArt';
 
 /** How many art styles are offered at a time. */
 const STYLES_SHOWN = 8;
@@ -13,23 +14,31 @@ const STYLES_SHOWN = 8;
  * is favoured by where it stands (the first place is the one a hurried press lands on).
  */
 function someStyles(count: number): StylePreset[] {
-  const all = [...STYLE_PRESETS];
-  for (let i = all.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [all[i], all[j]] = [all[j], all[i]];
-  }
-  return all.slice(0, count);
+  const mix = <T,>(list: T[]): T[] => {
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+    return list;
+  };
+  // Two are always offered (the two most asked for by name); the rest of the places go to the others by chance.
+  const always = STYLE_PRESETS.filter((p) => ALWAYS.includes(p.id));
+  const others = mix(STYLE_PRESETS.filter((p) => !ALWAYS.includes(p.id)));
+  return mix([...always, ...others.slice(0, Math.max(0, count - always.length))]);
 }
 
-/** A picture of each kind of world: one of Amble's own 2D games, and its 3D one. */
+/** The looks that are always among those offered. */
+const ALWAYS = ['realistic', 'lowpoly'];
+
+/** The two kinds of world, each with a picture that says which it is (WorldArt.tsx). */
 const WORLDS = [
-  { mode: '2d', name: '2D', picture: 'demos/disco-rex.jpg' },
-  { mode: '3d', name: '3D', picture: 'demos/ember-sky-run.jpg' },
+  { mode: '2d', name: '2D' },
+  { mode: '3d', name: '3D' },
 ] as const;
 
 /**
  * The first questions about a new game, asked right after "Make my game" and before anything is
- * written: 2D or 3D (a picture of each to press), then what it should look like (a picture of each
+ * written: 2D or 3D (a drawing of each to press), then what it should look like (a picture of each
  * of eight art styles, drawn by chance from all of them, the author's own words, or "Amble picks"). A press each and the game is on its way: the
  * kind of world is the project's, and the look becomes the stage's `art style:` block, as the style
  * knob in the editor would write it, and can be changed there.
@@ -120,7 +129,7 @@ export function LookQuestion() {
             <div className="look-worlds" role="group" aria-labelledby="world-ask">
               {WORLDS.map((w) => (
                 <button key={w.mode} ref={w.mode === guessed ? first : undefined} type="button" className="look-world" onClick={() => world(w.mode)}>
-                  <img src={w.picture} alt="" draggable={false} />
+                  <WorldArt mode={w.mode} />
                   <span className="look-world-name">{w.name}</span>
                 </button>
               ))}

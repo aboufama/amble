@@ -546,6 +546,105 @@ const PICTURES: Record<string, Picture> = {
       </>
     );
   },
+  // Realistic: no outlines, every form turned by gradients, a cast shadow, real eyes, air between near and far.
+  realistic: (u) => (
+    <>
+      <defs>
+        <linearGradient id={`${u}s`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#5f93cf" />
+          <stop offset="0.7" stopColor="#bcd9ef" />
+          <stop offset="1" stopColor="#f4e6cf" />
+        </linearGradient>
+        <radialGradient id={`${u}n`} cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0" stopColor="#fffbe6" />
+          <stop offset="0.35" stopColor="#ffe9a3" />
+          <stop offset="1" stopColor="#ffe9a3" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={`${u}h`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#9fc46a" />
+          <stop offset="0.5" stopColor="#5f8f45" />
+          <stop offset="1" stopColor="#2f5230" />
+        </linearGradient>
+        <linearGradient id={`${u}f`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#a9c3c9" />
+          <stop offset="1" stopColor="#c9dbd6" />
+        </linearGradient>
+        <radialGradient id={`${u}b`} cx="0.36" cy="0.3" r="0.78">
+          <stop offset="0" stopColor="#f3c9a0" />
+          <stop offset="0.4" stopColor="#c98a56" />
+          <stop offset="0.8" stopColor="#8a5632" />
+          <stop offset="1" stopColor="#5b3620" />
+        </radialGradient>
+        <radialGradient id={`${u}e`} cx="0.4" cy="0.35" r="0.7">
+          <stop offset="0" stopColor="#6b4a2c" />
+          <stop offset="1" stopColor="#24160c" />
+        </radialGradient>
+        <filter id={`${u}z`}>
+          <feGaussianBlur stdDeviation="1.6" />
+        </filter>
+      </defs>
+      <rect width="96" height="72" fill={`url(#${u}s)`} />
+      <circle cx="76" cy="16" r="15" fill={`url(#${u}n)`} />
+      <circle cx="76" cy="16" r="5.2" fill="#fffdf0" />
+      {/* A far ridge, pale with distance. */}
+      <path d="M-2 50Q18 38 36 44T70 40T98 46V60H-2Z" fill={`url(#${u}f)`} />
+      <path d={HILL} fill={`url(#${u}h)`} />
+      <path d="M10 60q4-5 7 0M24 54q3-5 6 0M66 53q3-5 6 0M80 59q3-5 6 0M38 50q2-4 5 0" fill="none" stroke="#cfe08f" strokeWidth="0.7" strokeLinecap="round" opacity="0.7" />
+      <ellipse cx="50" cy="47" rx="13" ry="3.2" fill="#1d2a16" opacity="0.45" filter={`url(#${u}z)`} />
+      <circle cx="48" cy="35" r="12" fill={`url(#${u}b)`} />
+      <path d="M39 30q2-4 6-5M41 40q-2-3-2-6M52 45q4-1 6-4" fill="none" stroke="#f6dcbc" strokeWidth="0.6" strokeLinecap="round" opacity="0.55" />
+      <ellipse cx="43.5" cy="33.5" rx="2.6" ry="2.9" fill="#f7f1e6" />
+      <ellipse cx="53" cy="33.5" rx="2.6" ry="2.9" fill="#f7f1e6" />
+      <circle cx="44" cy="34" r="1.8" fill={`url(#${u}e)`} />
+      <circle cx="53.5" cy="34" r="1.8" fill={`url(#${u}e)`} />
+      <circle cx="43.4" cy="33.3" r="0.55" fill="#fff" />
+      <circle cx="52.9" cy="33.3" r="0.55" fill="#fff" />
+      <path d="M45 40q3 1.6 6 0" fill="none" stroke="#4a2a18" strokeWidth="0.9" strokeLinecap="round" />
+      <circle cx="18" cy="13" r="3.6" fill={`url(#${u}n)`} />
+      <circle cx="18" cy="13" r="0.9" fill="#fff" />
+    </>
+  ),
+  // Low poly: flat facets and nothing else, each a shade its facing earns under a light from the upper left.
+  lowpoly: () => (
+    <>
+      <polygon points="0,0 96,0 96,26 0,22" fill="#9fd4f2" />
+      <polygon points="0,22 96,26 96,46 0,44" fill="#c2e5f6" />
+      <polygon points="0,44 96,46 96,72 0,72" fill="#dff2f7" />
+      {/* Sun: six facets. */}
+      <polygon points="76,16 76,7 84,11.5" fill="#ffe58a" />
+      <polygon points="76,16 84,11.5 84,20.5" fill="#ffd24a" />
+      <polygon points="76,16 84,20.5 76,25" fill="#f2b53a" />
+      <polygon points="76,16 76,25 68,20.5" fill="#f5c043" />
+      <polygon points="76,16 68,20.5 68,11.5" fill="#ffdc6b" />
+      <polygon points="76,16 68,11.5 76,7" fill="#fff0a8" />
+      {/* Star: a small gem. */}
+      <polygon points="18,7 22,13 18,13" fill="#b79cf0" />
+      <polygon points="18,7 18,13 14,13" fill="#cdb8f7" />
+      <polygon points="14,13 22,13 18,20" fill="#8f73d6" />
+      {/* Far hills, paler. */}
+      <polygon points="0,50 22,36 40,50" fill="#a9d9a0" />
+      <polygon points="22,36 40,50 52,40" fill="#93c98b" />
+      <polygon points="52,40 74,34 96,48 40,50" fill="#9dd195" />
+      {/* The hill, in facets. */}
+      <polygon points="0,72 0,58 20,50 28,72" fill="#7cc67a" />
+      <polygon points="20,50 48,44 44,72 28,72" fill="#6fba6f" />
+      <polygon points="48,44 76,50 66,72 44,72" fill="#5fae62" />
+      <polygon points="76,50 96,58 96,72 66,72" fill="#48934f" />
+      <polygon points="20,50 48,44 34,47" fill="#93d68d" />
+      {/* Its shadow, then the creature: a gem of orange facets. */}
+      <polygon points="38,48 48,46 60,48 50,50" fill="#2f6a3a" opacity="0.5" />
+      <polygon points="48,22 58,27 48,34" fill="#ffb45c" />
+      <polygon points="48,22 48,34 38,27" fill="#ffd08a" />
+      <polygon points="38,27 48,34 36,38" fill="#ffbf70" />
+      <polygon points="58,27 60,38 48,34" fill="#f08a3c" />
+      <polygon points="36,38 48,34 42,46" fill="#f5a04a" />
+      <polygon points="48,34 60,38 54,46" fill="#d9742e" />
+      <polygon points="48,34 54,46 42,46" fill="#e5822f" />
+      <polygon points="42.2,33 44,31 45.8,33 44,35" fill="#2a2140" />
+      <polygon points="50.2,33 52,31 53.8,33 52,35" fill="#2a2140" />
+      <polygon points="45,39 51,39 48,41.5" fill="#8a3f1c" />
+    </>
+  ),
 };
 
 /** The ids of the styles that have a picture. */

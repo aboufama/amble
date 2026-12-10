@@ -1094,12 +1094,13 @@ export async function compileProject(project: Project, options: CompileOptions):
           if (!jobs.length) return;
           const titled = title ? { ...project, title } : project;
           planned.push(...jobs);
-          early.push(
-            runJobs(jobs, titled, style, t, st, opts, warnings).catch((err) => {
-              if (opts.signal?.aborted) throw err;
-              return [];
-            }),
-          );
+          const drawn = runJobs(jobs, titled, style, t, st, opts, warnings).catch((err) => {
+            if (opts.signal?.aborted) throw err;
+            return [];
+          });
+          // (Stopped while the game is still being written, nobody is waiting for these yet: their stopping is not an error left unhandled.)
+          drawn.catch(() => undefined);
+          early.push(drawn);
         }
       : undefined;
     const result = await writePieces(project, plans, tasks, revisable, cache, transport, settings, opts, warnings, newBrief ? previous!.brief : undefined, onAssets, opts.onOutline);
@@ -1222,6 +1223,7 @@ export async function compileProject(project: Project, options: CompileOptions):
     }
     // Art asked for once the code is written: the game waits for it alone.
     made = runJobs(jobs, project, style, transport, settings, opts, warnings, true);
+    made.catch(() => undefined);
   }
   let more: Promise<CompiledAsset[]> = Promise.resolve([]);
   const moreJobs: AssetJob[] = [];
@@ -1234,6 +1236,7 @@ export async function compileProject(project: Project, options: CompileOptions):
     if (extra.assets.length && transport) {
       moreJobs.push(...planAssets(project, extra.assets, sprites, [...kept, ...jobs.map((j) => placeholderAsset(j))], warnings, false, []).jobs);
       more = runJobs(moreJobs, project, style, transport, settings, opts, warnings, true);
+      more.catch(() => undefined);
     }
   }
   /** All the art, once it is made (a stand-in whose drawing never came stays a placeholder). */

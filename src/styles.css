@@ -954,6 +954,20 @@ select {
     #2b3a35;
 }
 
+.style-swatch[data-style='realistic'] {
+  background:
+    radial-gradient(circle at 38% 32%, #f3c9a0 0 14%, #c98a56 34%, #5b3620 62%, transparent 64%),
+    linear-gradient(180deg, #5f93cf, #f4e6cf);
+}
+
+.style-swatch[data-style='lowpoly'] {
+  border-radius: 2px;
+  background:
+    linear-gradient(135deg, #ffd08a 0 34%, transparent 34%),
+    linear-gradient(45deg, #d9742e 0 34%, transparent 34%),
+    linear-gradient(315deg, #f08a3c 0 50%, #ffb45c 50%);
+}
+
 .style-swatch[data-style='origami'] {
   border-radius: 2px;
   background:

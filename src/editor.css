@@ -2679,7 +2679,8 @@ body,
     transform var(--dur-press) var(--ease-out);
 }
 
-.look-world img {
+.look-world img,
+.look-world .world-art {
   display: block;
   width: 100%;
   aspect-ratio: 4 / 3;
@@ -2740,4 +2741,41 @@ body,
   border-radius: calc(var(--radius-lg) - 4px);
   outline: 1px solid var(--image-outline);
   outline-offset: -1px;
+}
+
+/* While a game or a change is built: a plain spinner over the stage, and a few words. */
+.build-wait {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  color: var(--ink-on-device);
+  font: var(--weight-medium) var(--text-lg) / var(--leading-lg) var(--font-ui);
+  text-shadow: 0 1px 6px rgb(0 0 0 / 0.45);
+}
+
+.build-spinner {
+  width: 34px;
+  height: 34px;
+  box-sizing: border-box;
+  border: 3px solid rgb(255 255 255 / 0.28);
+  border-top-color: #fff;
+  border-radius: 50%;
+  corner-shape: round;
+  animation: spin 800ms linear infinite;
+}
+
+.build-wait .engine-mouth {
+  position: absolute;
+  top: 17px;
+  left: 50%;
+  width: 0;
+  height: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .build-spinner {
+    animation-duration: 2400ms;
+  }
 }

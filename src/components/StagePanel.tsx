@@ -12,7 +12,6 @@ import { ExpandIcon, FlagIcon, LargeStageIcon, ShrinkIcon, SmallStageIcon, StopI
 import { useProblemCount } from './ProblemsDialog';
 import { Icon, Key } from './Keys';
 import { useGameMap } from './useGameMap';
-import { EngineAnimation } from './EngineAnimation';
 import { DEV_TOOLS } from './ProblemsDialog';
 import { is3d } from '../project/gameMap';
 import { answer, skipQuestions } from '../asking';
@@ -262,18 +261,6 @@ export function WishBox({ busy, make = false }: { busy: boolean; make?: boolean 
       </form>
     </div>
   );
-}
-
-/** The drawings made so far (each character's first, as soon as it's drawn), to pop out of the engine. */
-function enginePops(preview: BuildPreview | undefined): Array<{ key: string; url: string; svg: string }> {
-  const seen = new Set<string>();
-  const out: Array<{ key: string; url: string; svg: string }> = [];
-  for (const d of preview?.drawings ?? []) {
-    if (d.kind !== 'costume' || !d.done || seen.has(d.target)) continue;
-    seen.add(d.target);
-    out.push({ key: d.target, url: sketchUrl(d.svg), svg: d.svg });
-  }
-  return out;
 }
 
 /** Why a build didn't finish, in words for its author (the build's own error is for developers). */
@@ -579,7 +566,12 @@ export function StagePanel() {
         {/* The game engine at work while a change is built (in the map). */}
         {view === 'map' && compiling && !askOpen && (
           <div className="engine-overlay">
-            <EngineAnimation pops={enginePops(progress?.preview)} progress={progress ? progressShare(progress) : 0} depth={is3d(project)} label={wish?.aim ? `Building ${wish.aim}` : makingGame ? 'Building your game' : 'Building your change'} />
+            {/* A plain spinner and what is being built. (The spot new drawings fly to the map from is its middle: GameMap looks for .engine-mouth.) */}
+            <div className="build-wait" role="status">
+              <span className="build-spinner" aria-hidden="true" />
+              <span className="engine-mouth" aria-hidden="true" />
+              {wish?.aim ? `Building ${wish.aim}` : makingGame ? 'Building your game' : 'Building your change'}
+            </div>
           </div>
         )}
         {/* A change to the whole game: its words wait over the stage until it lands. */}

@@ -232,7 +232,7 @@ describe('art styles', () => {
   const art = () => ({ sprites: [sprite('Rex'), sprite('Coin')], assets: [costume('Rex', 'rex'), costume('Coin', 'coin', 24), backdrop('cave')] });
 
   it("draws every picture of a game to one brief: each preset's own drawing guidance", async () => {
-    expect(STYLE_PRESETS.map((p) => p.id)).toEqual(['cartoon', 'pixel', 'paper', 'neon', 'storybook', 'doodle', 'clay', 'minimal', 'comic', 'watercolor', 'chalk', 'origami', 'glass']);
+    expect(STYLE_PRESETS.map((p) => p.id)).toEqual(['cartoon', 'pixel', 'paper', 'neon', 'storybook', 'doodle', 'clay', 'minimal', 'realistic', 'lowpoly', 'comic', 'watercolor', 'chalk', 'origami', 'glass']);
     for (const preset of STYLE_PRESETS) {
       const artist = fakeArtist(art);
       await compileProject(ideaProject('a T-rex in a cave', 'go wild', preset.words), { settings });

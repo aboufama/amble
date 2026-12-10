@@ -66,6 +66,18 @@ export const STYLE_PRESETS: StylePreset[] = [
     art: 'Geometric and spare. Each picture is a few whole shapes, at most about ten: circles, rectangles (square, or with fully rounded ends) and triangles, aligned and centred, with clear gaps between them. No outlines, no strokes, no gradients, no shadows, no small details; an eye is one dot. Three colours for the whole game, plus an off-white and a near-black: coral #ff5a5f, amber #ffc145, blue #2e86ab, off-white #f7f4ea, near-black #22223b. A picture uses two or three of them, and a colour the description names becomes the nearest of these. Backdrops are one flat colour (the off-white or the near-black) with two or three large shapes and a lot of empty space.',
   },
   {
+    id: 'realistic',
+    label: 'Realistic',
+    words: 'realistic: true-to-life shapes and colours, with soft light and shadow',
+    art: 'Painted like a realistic illustration. True proportions and the real shape of the thing: an animal has its real anatomy, a machine its real parts. No outlines and no flat fills: every form is modelled with smooth gradients, light from the upper left, a core shadow on the lower right, and a small bright highlight where the light lands (linearGradient and radialGradient, three or four stops, in userSpaceOnUse so they follow the form). Natural, slightly muted colours taken from the real thing, with darker and bluer versions of each for its shadow side; for the world around it, earth #8a5632, sand #c9a27a, leaf #5f8f45, deep leaf #2f5230, stone #8d8f94, water #3f7fa6, sky #5f93cf, haze #bcd9ef, warm light #f4e6cf and deepest shadow #24160c. Texture comes from a few low-opacity shapes (fur strokes, wood grain, scratches, speckle), never from patterns. Things rest on a soft cast shadow: a dark ellipse at 0.3 opacity under <filter id="soft"><feGaussianBlur stdDeviation="2"/></filter>. Eyes are real eyes: a dark iris, a pupil and one small glint. Backdrops have depth: a sky that pales toward the horizon, far things smaller, paler and bluer than near ones, the ground darker toward the viewer. Never cartoon faces, thick lines or toy proportions.',
+  },
+  {
+    id: 'lowpoly',
+    label: 'Low poly',
+    words: 'low poly: faceted shapes built from flat triangles, like a 3D model with few polygons',
+    art: 'Like a low-polygon 3D model seen in a clean render. Every form is built from flat facets, triangles and four-sided panels that meet edge to edge, and each facet is one flat colour: no outlines, no strokes, no gradients, no curves (a round thing is a many-sided one). The light comes from the upper left, so each colour has four or five shades and a facet takes the shade its facing earns: the lightest on top and to the left, the darkest underneath and to the right, neighbours never quite the same. Bright, clean colours, a little soft: grass #7cc67a #5fae62 #48934f, rock #c9a27a #a9825c #86633f, water #6ec6e6 #4aa6cf #2f86b3, warm #ffb45c #f08a3c #c9642a, and the same treatment for any colour the description names. Each thing stands on a flat dark ellipse of shadow at 0.25 opacity. Faces are a few facets: eyes are small dark diamonds. Backdrops are faceted hills in bands, far ones paler, under a sky of two or three flat bands with an angular sun.',
+  },
+  {
     id: 'comic',
     label: 'Comic book',
     words: 'comic book: bold ink outlines, flat colours and halftone dots',

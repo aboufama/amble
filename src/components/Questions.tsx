@@ -73,6 +73,8 @@ export function Questions() {
           </div>
         ) : (
           <div className="question" key={at}>
+            {/* (One question needs no "1 of 1".) */}
+            {questions.length > 1 && (
             <div className="question-step" aria-hidden="true">
               {questions.map((_, i) => (
                 <span key={i} className={`question-dot ${i < at ? 'done' : i === at ? 'now' : ''}`} />
@@ -81,6 +83,7 @@ export function Questions() {
                 {at + 1} of {questions.length}
               </span>
             </div>
+            )}
             <label className="question-ask" htmlFor="question-answer">
               {q.ask}
             </label>
