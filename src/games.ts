@@ -7,7 +7,7 @@
 import { useStore } from './store';
 import { cancelCompile, flushBlocks, getPlayer, onBuilt, startGame, type Built } from './actions';
 import { uid } from './project/ids';
-import { blankProject } from './project/examples';
+import { blankProject, isBlankProject } from './project/examples';
 import { deleteGame, gameLike, hasGame, keepGamesSafe, listGames, loadGame, saveGame, saveThumb, setOpenGameId, thumbsOf } from './project/myGames';
 import { BLANK, liveliness } from './project/liveliness';
 import { deleteTraces, dropAllTraces, gameTraces, linkTraceVersion, tracePlay } from './project/traces';
@@ -290,6 +290,24 @@ export async function openGame(project: Project, opts: OpenOptions = {}): Promis
   }
   useStore.getState().closeHome();
   if (opts.play) window.setTimeout(startGame, 50);
+  return useStore.getState().project;
+}
+
+/**
+ * Makes a game from an idea typed in the editor. In an empty project nobody has put anything in, the
+ * project becomes the game: it keeps its place in Your projects, and the name it was given (opening
+ * the game as a new one left the empty project behind, as a second "Untitled game"). Anywhere else
+ * the game opens next to the one in the editor, which stays as it is.
+ */
+export async function makeGameHere(idea: Project): Promise<Project> {
+  const open = useStore.getState().project;
+  if (!isBlankProject(open)) return openGame(idea, { keep: true, play: true });
+  await saveNow();
+  useStore.getState().setProject({ ...idea, id: open.id, title: open.title.trim() || idea.title });
+  setOpenGameId(open.id);
+  await saveGame(useStore.getState().project);
+  useStore.getState().closeHome();
+  window.setTimeout(startGame, 50);
   return useStore.getState().project;
 }
 

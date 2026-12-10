@@ -1703,3 +1703,67 @@
   font: var(--weight-medium) var(--text-md) / var(--leading-md) var(--font-ui);
 }
 
+
+
+/* The idea, and beside it the key that listens (Dictation.tsx). */
+.home-idea-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.home-idea-row textarea {
+  flex: 1;
+  min-width: 0;
+}
+
+.home-idea-row .mic-key {
+  margin: var(--space-1) var(--space-1) 0 0;
+}
+
+.home-composer.listening {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--bad) 55%, transparent),
+    0 0 0 4px color-mix(in srgb, var(--bad) 14%, transparent),
+    var(--shadow-rest);
+}
+
+/* Until the first game is made: what to do, in order, each step a number and a few words. */
+.home-steps {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-1);
+  font: var(--weight-regular) var(--text-lg) / var(--leading-lg) var(--font-ui);
+}
+
+.home-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.home-step-n {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--ink-on-accent);
+  font: var(--weight-bold) var(--text-sm) / 1 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 640px) {
+  .home-steps {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 0 var(--space-2);
+  }
+}

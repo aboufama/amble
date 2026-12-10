@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import { STAGE_HEIGHT, STAGE_WIDTH, type RunPackage, type ToPlayer } from '../player/protocol';
+import { soundSwitch } from '../player/sound';
 import { forwardConsole, onEditorMessage, post, reportError, resetReports } from '../engine/bridge';
 import { clearGameTimers } from '../engine/sandbox';
 import { UI_CSS } from '../engine/ui';
@@ -140,8 +141,14 @@ function keyNameFrom(key: string, code: string): string {
   return key;
 }
 
+// The editor's speaker button (in place before the game makes any sound).
+const setSound = soundSwitch(true);
+
 function handle(msg: ToPlayer): void {
   switch (msg.type) {
+    case 'sound':
+      setSound(msg.on === true);
+      break;
     case 'load':
       void load(msg.pkg, msg.start);
       break;

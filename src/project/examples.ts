@@ -388,3 +388,16 @@ export function blankProject(): Project {
   p.sprites[0].costumes = ambleCostumes();
   return p;
 }
+
+/** A project without what differs between two that are the same: its ids, its name, where things sit. */
+const shapeOf = (p: Project): string =>
+  JSON.stringify({ ...p, title: '' }, (key, value: unknown) => (key === 'id' || key === 'x' || key === 'y' ? undefined : typeof value === 'number' && /^[A-Z][A-Z0-9_]*$/.test(key) ? String(value) : value));
+
+let blankShape: string | null = null;
+
+/** Is this still an empty project as it was made (given a name at most): nothing of the author's is in it yet? */
+export function isBlankProject(p: Project): boolean {
+  if (p.compiled) return false;
+  blankShape ??= shapeOf(blankProject());
+  return shapeOf(p) === blankShape;
+}

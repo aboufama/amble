@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { PlayerHost } from '../player/host';
+import { gameSound, onGameSound, PlayerHost, setGameSound } from '../player/host';
 import { addWish, changeWorld, hasGameLine, moveSpriteFromStage, previewProject, registerPlayer, startGame, stopGame, gameWentWrong } from '../actions';
 import { confirmUser } from '../prompt';
 import { compileNeedsRequest, type BuildPreview, type CompileProgress } from '../compiler/compile';
@@ -17,7 +17,8 @@ import { DEV_TOOLS } from './ProblemsDialog';
 import { is3d } from '../project/gameMap';
 import { answer, skipQuestions } from '../asking';
 import { onBusy } from '../compiler/openai';
-import { openGame } from '../games';
+import { makeGameHere } from '../games';
+import { MicKey, useDictation } from './Dictation';
 import { guessMode, ideaProject, worldAsked } from '../project/idea';
 
 function isEditable(el: EventTarget | null): boolean {
@@ -176,6 +177,8 @@ export function WishBox({ busy, make = false }: { busy: boolean; make?: boolean 
   const answering = useStore((s) => Boolean(s.ask?.first && !s.ask.done));
   const [nudge, setNudge] = useState(false);
   const [pickedMode, setPickedMode] = useState<'2d' | '3d' | null>(null);
+  // Talking instead of typing: what is said goes in the box.
+  const talk = useDictation(wish, setWish, 300);
   useEffect(() => {
     if (!nudge) return;
     const t = window.setTimeout(() => setNudge(false), 2400);
@@ -183,6 +186,7 @@ export function WishBox({ busy, make = false }: { busy: boolean; make?: boolean 
   }, [nudge]);
   const send = (words = wish) => {
     if (busy) return;
+    talk.stop();
     if (!words.trim()) {
       setNudge(false);
       requestAnimationFrame(() => setNudge(true));
@@ -205,7 +209,7 @@ export function WishBox({ busy, make = false }: { busy: boolean; make?: boolean 
       return;
     }
     // Nothing made yet: the words are the idea for a whole new game.
-    if (make) void openGame(ideaProject(words.trim(), 'go wild', '', pickedMode ?? guessMode(words)), { keep: true, play: true });
+    if (make) void makeGameHere(ideaProject(words.trim(), 'go wild', '', pickedMode ?? guessMode(words)));
     else addWish(words);
     setWish('');
   };
@@ -242,18 +246,20 @@ export function WishBox({ busy, make = false }: { busy: boolean; make?: boolean 
           ref={inputRef}
           value={busy ? '' : wish}
           onChange={(e) => {
+            talk.stop();
             setWish(e.target.value);
             setNudge(false);
           }}
           onKeyDown={(e) => {
             if (e.key === 'Backspace' && !wish && aim) setAim(null);
           }}
-          placeholder={answering ? 'Answer the questions above first' : busy ? (building?.aim ? `Changing ${building.aim}…` : 'Changing your game…') : nudge ? 'Type a change first' : make ? 'What do you want to make?' : aim ? (world ? 'Change the world…' : `Change ${aim}…`) : 'Change something…'}
+          placeholder={answering ? 'Answer the questions above first' : busy ? (building?.aim ? `Changing ${building.aim}…` : 'Changing your game…') : talk.listening ? (make ? 'Listening… say your game idea' : 'Listening… say what to change') : nudge ? (make ? 'Type or say your game idea first' : 'Type or say a change first') : make ? (talk.supported ? 'Type or say your game idea' : 'Type your game idea') : aim ? (world ? 'Change the world…' : `Change ${aim}…`) : talk.supported ? 'Type or say a change…' : 'Type a change…'}
           aria-label={make ? 'What do you want to make?' : aim ? `Change ${aim}` : 'Change something in the game'}
           className="composer-input"
           maxLength={300}
           disabled={busy}
         />
+        {!busy && !answering && <MicKey dictation={talk} what={make ? 'your game idea' : 'your change'} />}
         <button className="composer-send" type="submit" disabled={busy}>
           {make && !busy ? 'Make it' : 'Change'}
         </button>
@@ -327,6 +333,9 @@ export function StagePanel() {
   // Turned away as busy (lots of games being made at once): the build waits its turn, and the console says so.
   const [queued, setQueued] = useState(false);
   useEffect(() => onBusy(setQueued), []);
+  // The games' sound, on or off (the speaker key): a class of games playing at once is loud.
+  const [sound, setSound] = useState(gameSound);
+  useEffect(() => onGameSound(setSound), []);
   const dirty = useMemo(() => compileNeedsRequest(project), [project]) && !needsAccount;
 
   useEffect(() => {
@@ -484,6 +493,9 @@ export function StagePanel() {
           {problems.count}
         </Key>
       )}
+      <Key kind="device" icon aria-pressed={!sound} aria-label={sound ? 'Turn the sound off' : 'Turn the sound on'} title={sound ? 'Sound is on' : 'Sound is off'} onClick={() => setGameSound(!sound)}>
+        <Icon name={sound ? 'sound' : 'soundOff'} />
+      </Key>
       <Key kind="device" icon aria-label={fullscreen ? 'Exit full screen' : 'Full screen'} title={fullscreen ? 'Exit full screen (Esc)' : 'Full screen'} onClick={() => setFullscreen(!fullscreen)}>
         <Icon name="full" />
       </Key>
@@ -542,6 +554,9 @@ export function StagePanel() {
               <LargeStageIcon size={20} />
             </button>
           </div>
+          <button className="stage-button" aria-pressed={!sound} title={sound ? 'Sound is on' : 'Sound is off'} aria-label={sound ? 'Turn the sound off' : 'Turn the sound on'} onClick={() => setGameSound(!sound)}>
+            <Icon name={sound ? 'sound' : 'soundOff'} size={18} />
+          </button>
           {fullscreen ? (
             <button className="stage-button" title="Exit full screen" aria-label="Exit full screen" onClick={() => setFullscreen(false)}>
               <ShrinkIcon size={18} />

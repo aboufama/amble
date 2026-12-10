@@ -166,9 +166,10 @@ export function hubOptions(env: Record<string, string | undefined>, hosted: bool
     hosted,
     maxProjectBytes: 4_000_000,
     maxThumbBytes: 200_000,
-    // A whole classroom can be behind one IP.
-    shareLimit: hosted ? 60 : 0,
-    likeLimit: hosted ? 600 : 0,
+    // A whole classroom can be behind one IP: 40 children who each share a game and update it a few
+    // times in the hour (an update counts as a share), and like each other's.
+    shareLimit: hosted ? 240 : 0,
+    likeLimit: hosted ? 2400 : 0,
     adminKey: (env.AMBLE_HUB_ADMIN_KEY ?? '').trim(),
   };
 }
@@ -234,8 +235,8 @@ async function readIndex(store: HubStore): Promise<{ index: HubIndex; etag?: str
   return { index, etag: r.etag };
 }
 
-/** Changes the index, again on a fresh copy if someone else changed it meanwhile. */
-async function updateIndex<T>(store: HubStore, change: (index: HubIndex) => T): Promise<T> {
+/** Reads the index, changes it and writes it, again on a fresh copy if another server changed it meanwhile. */
+async function writeIndex<T>(store: HubStore, change: (index: HubIndex) => T): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     const { index, etag } = await readIndex(store);
     const out = change(index);
@@ -243,11 +244,57 @@ async function updateIndex<T>(store: HubStore, change: (index: HubIndex) => T): 
       await store.write(INDEX, new TextEncoder().encode(JSON.stringify(index)), 'application/json', etag);
       return out;
     } catch (err) {
-      // (A class sharing and liking in the same seconds: every writer gets through, a little later each time.)
       if (!(err instanceof StaleError) || attempt >= 19) throw err;
       await new Promise((r) => setTimeout(r, 30 + Math.random() * (120 + attempt * 60)));
     }
   }
+}
+
+interface IndexJob {
+  change: (index: HubIndex) => unknown;
+  resolve: (out: unknown) => void;
+  reject: (err: unknown) => void;
+}
+/** Changes waiting for a store's index while it is being written. */
+const waiting = new WeakMap<HubStore, { jobs: IndexJob[]; writing: boolean }>();
+
+/**
+ * Changes the index. A class sharing and liking in the same seconds would each read the list, change
+ * it and find it changed by someone else, over and over; so the changes that arrive on this server
+ * while the list is being written wait for it, and then go in together, as one read and one write.
+ * (Another server instance writing at the same moment is what writeIndex's fresh copy is for.)
+ */
+function updateIndex<T>(store: HubStore, change: (index: HubIndex) => T): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let line = waiting.get(store);
+    if (!line) waiting.set(store, (line = { jobs: [], writing: false }));
+    line.jobs.push({ change, resolve: resolve as (out: unknown) => void, reject });
+    if (line.writing) return;
+    line.writing = true;
+    const mine = line;
+    void (async () => {
+      while (mine.jobs.length) {
+        const jobs = mine.jobs;
+        mine.jobs = [];
+        try {
+          // (On a fresh copy every change is made again: the results of the last try are the ones that count.)
+          const outs = await writeIndex(store, (index) =>
+            jobs.map((job) => {
+              try {
+                return { out: job.change(index) };
+              } catch (err) {
+                return { err };
+              }
+            }),
+          );
+          jobs.forEach((job, i) => ('err' in outs[i] ? job.reject(outs[i].err) : job.resolve(outs[i].out)));
+        } catch (err) {
+          for (const job of jobs) job.reject(err);
+        }
+      }
+      mine.writing = false;
+    })();
+  });
 }
 
 // Games shared before may still have an "about" line in the index: it isn't sent either.
@@ -458,9 +505,11 @@ export async function handleHubApi(request: Request, opts: HubOptions): Promise<
   }
 }
 
-// The Vercel function (Web standard `fetch` export, Node.js runtime).
+// The Vercel function (Web standard `fetch` export, Node.js runtime). One store for the instance's
+// whole life, so the requests it serves at the same time share one line for the index (updateIndex).
+let hostedHub: HubOptions | undefined;
 export default {
   fetch(request: Request): Promise<Response> {
-    return handleHubApi(request, hubOptions(process.env, true));
+    return handleHubApi(request, (hostedHub ??= hubOptions(process.env, true)));
   },
 };

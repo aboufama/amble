@@ -169,6 +169,34 @@ describe('the hub', () => {
     expect((await like(id)).status).toBe(429);
   });
 
+  it('takes a class of 40 sharing and liking in the same second, in a few writes of the list', async () => {
+    const { store, opts } = options({ shareLimit: 240, likeLimit: 2400 });
+    // Storage that takes a moment, as real storage does, and counts how often the list is written.
+    const wait = () => new Promise((r) => setTimeout(r, 3));
+    let listWrites = 0;
+    const slow: typeof store = {
+      ...store,
+      read: async (name) => (await wait(), store.read(name)),
+      write: async (name, body, type, ifMatch) => {
+        await wait();
+        if (name === 'hub/index.json') listWrites++;
+        return store.write(name, body, type, ifMatch);
+      },
+    };
+    const o = { ...opts, store: slow };
+    const first = await (await handleHubApi(own('', { method: 'POST', body: form({ project: game(), title: 'Slime Towers' }) }), o)).json();
+    listWrites = 0;
+    const shares = Array.from({ length: 40 }, (_, i) => handleHubApi(own('', { method: 'POST', body: form({ project: game(`Game ${'abcdefghij'[i % 10]}${'abcd'[Math.floor(i / 10)]}`) }) }), o));
+    const likes = Array.from({ length: 40 }, () => handleHubApi(own(`/like/${first.id}`, { method: 'POST' }), o));
+    const answers = await Promise.all([...shares, ...likes]);
+    expect(answers.map((r) => r.status).filter((st) => st !== 201 && st !== 200)).toEqual([]);
+    const list = await (await handleHubApi(new Request(`${SITE}/api/hub`), o)).json();
+    expect(list.projects).toHaveLength(41);
+    expect(list.likes[first.id]).toBe(40);
+    // 80 changes, each of which used to be a read and a write of its own (and again whenever two crossed).
+    expect(listWrites).toBeLessThan(12);
+  });
+
   it('says when the site has no hub', async () => {
     const res = await handleHubApi(new Request(`${SITE}/api/hub`), { ...options().opts, store: null });
     expect(res.status).toBe(503);

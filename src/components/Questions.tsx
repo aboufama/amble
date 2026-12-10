@@ -3,6 +3,7 @@ import { useStore } from '../store';
 import { submitAnswers, writeAnswer } from '../asking';
 import { cancelCompile } from '../actions';
 import { removeGame } from '../games';
+import { MicKey, useDictation } from './Dictation';
 
 /**
  * Before a new game is written: open questions about the idea, one after another, each answered in
@@ -30,6 +31,10 @@ export function Questions() {
     return () => window.clearTimeout(t);
   }, [nudge]);
 
+  // Talking instead of typing: what is said is the answer to the question showing.
+  const spoken = String(ask?.answers[at] ?? '');
+  const talk = useDictation(spoken, (text) => writeAnswer(at, text.replace(/\n/g, ' ')), 200);
+
   if (!showing || !ask) return null;
   const q = questions?.[at];
   const answer = String(ask.answers[at] ?? '');
@@ -47,6 +52,7 @@ export function Questions() {
 
   const next = () => {
     if (!questions) return;
+    talk.stop();
     if (!answer.trim()) {
       setNudge(false);
       requestAnimationFrame(() => setNudge(true));
@@ -84,25 +90,29 @@ export function Questions() {
             <label className="question-ask" htmlFor="question-answer">
               {q.ask}
             </label>
-            <textarea
-              id="question-answer"
-              ref={boxRef}
-              className={`question-answer ${nudge ? 'shake' : ''}`}
-              rows={2}
-              maxLength={200}
-              value={answer}
-              placeholder={nudge ? 'Write an answer first' : 'Write your answer'}
-              onChange={(e) => {
-                writeAnswer(at, e.target.value.replace(/\n/g, ' '));
-                setNudge(false);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  next();
-                }
-              }}
-            />
+            <div className="question-answer-row">
+              <textarea
+                id="question-answer"
+                ref={boxRef}
+                className={`question-answer ${nudge ? 'shake' : ''}`}
+                rows={2}
+                maxLength={200}
+                value={answer}
+                placeholder={talk.listening ? 'Listening… say your answer' : nudge ? (talk.supported ? 'Type or say an answer first' : 'Write an answer first') : talk.supported ? 'Type your answer, or press the microphone and say it' : 'Write your answer'}
+                onChange={(e) => {
+                  talk.stop();
+                  writeAnswer(at, e.target.value.replace(/\n/g, ' '));
+                  setNudge(false);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    next();
+                  }
+                }}
+              />
+              <MicKey dictation={talk} what="your answer" />
+            </div>
           </div>
         )}
         <footer className="questions-foot">
@@ -111,7 +121,14 @@ export function Questions() {
           </button>
           <span className="questions-space" />
           {at > 0 && (
-            <button type="button" className="questions-back" onClick={() => setAt(at - 1)}>
+            <button
+              type="button"
+              className="questions-back"
+              onClick={() => {
+                talk.stop();
+                setAt(at - 1);
+              }}
+            >
               Back
             </button>
           )}

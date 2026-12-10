@@ -11,6 +11,7 @@
  * stranger's, in a shared project) can move the lock or run ahead of it.
  */
 import { CHANNEL } from './protocol';
+import { soundSwitch } from './sound';
 
 const THREE_VERSION = '0.187.0';
 /** Where Amble serves Three.js from (vite.config.ts copies it there). The version is in the address, so a copy can be kept for good. */
@@ -69,6 +70,8 @@ const SHIM = `(() => {
     window.requestAnimationFrame = (fn) => { const id = ++ids; queue.push({ id, fn }); if (!asked) { asked = true; raf(pump); } return id; };
     window.cancelAnimationFrame = (id) => { queue = queue.filter((q) => q.id !== id); };
   }
+  // The editor's speaker button: the page's sound goes through a gain of the frame's (src/player/sound.ts).
+  const setSound = (${soundSwitch.toString()})(SOUND_ON);
   const audio = [];
   for (const name of ['AudioContext', 'webkitAudioContext']) {
     const Real = window[name];
@@ -197,6 +200,7 @@ const SHIM = `(() => {
     else if (m.type === 'snapshot') picture(m.id);
     else if (m.type === 'stop') go(false);
     else if (m.type === 'greenFlag') go(true);
+    else if (m.type === 'sound') setSound(m.on === true);
   });
   post({ type: 'hello' });
   window.addEventListener('load', () => { post({ type: 'loaded' }); post({ type: 'status', state: running ? 'running' : 'idle' }); if (running) window.focus(); if (wantModels) setTimeout(() => askModels(0), 0); });
@@ -241,8 +245,9 @@ function withHead(page: string, head: string): string {
  * the lock in would let the page say where: `<!--<head>-->` put it in a comment.) No line break outside
  * the script, so the page's first line starts on the line the script ends on: see PAGE_LINE_OFFSET.
  */
-export function pageDocument(page: string, opts: { origin: string; base: string; run: boolean; models?: boolean; fast?: number }): string {
+export function pageDocument(page: string, opts: { origin: string; base: string; run: boolean; models?: boolean; fast?: number; sound?: boolean }): string {
   const shim = SHIM.replace('let running = RUN;', `let running = ${opts.run ? 'true' : 'false'};`)
+    .replace(')(SOUND_ON);', `)(${opts.sound === false ? 'false' : 'true'});`)
     .replace('const wantModels = MODELS;', `const wantModels = ${opts.models ? 'true' : 'false'};`)
     .replace('const fast = FAST;', `const fast = ${Math.max(1, Math.min(16, Math.round(opts.fast ?? 1)))};`);
   const head = `<meta http-equiv="Content-Security-Policy" content="${policy(opts.origin)}"><script>${shim}</script><script type="importmap">${importMap(`${opts.base}${THREE_PATH}`)}</script>`;

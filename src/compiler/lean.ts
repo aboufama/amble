@@ -134,7 +134,7 @@ export function leanSchema(balance: boolean, castWriter = false, spritesFirst = 
         ? 'One short line per character: what the game piece and the others use of it (its methods with arguments, its fields, the messages it sends and handles, with their data). Then the this.game.vars keys (meaning, start value). Its behavior is its cast description and the balance: no more here.'
         : 'For each character, a few lines: its behavior (how it moves and thinks, reacts, animates), then what others use of it: its methods (with arguments) and fields, the messages it sends and handles (with their data). Then every this.game.vars key (meaning, start value). Compact lines.',
     ),
-    balance: str('Before the code, a few short lines: each act or wave with its numbers (how long, how many, how fast), every timer and limit, and why a first-time player who plays well wins in about the time the dial asks (and how one who struggles still sees the next act). Fix the numbers here, then use them.'),
+    balance: str('Before the code, a few short lines: each act or wave with its numbers (how long, how many, how fast), every timer and limit, and why a child playing for the first time wins their first play more often than not, in about the time the dial asks (a rival the computer plays starts weaker than the player), and how one who struggles still sees the next act. Fix the numbers here, then use them.'),
   };
   return { ...LEAN_SCHEMA, required, properties: Object.fromEntries(required.map((k) => [k, all[k]])) } as unknown as typeof LEAN_SCHEMA;
 }

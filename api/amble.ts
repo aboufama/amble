@@ -45,9 +45,33 @@ export interface AmbleApiOptions {
   codex: boolean;
   /** How often a waiting compile sends a heartbeat (ms). */
   heartbeatMs?: number;
+  /**
+   * Told about every request to the model once it ends, and every one turned away (hosted mode writes
+   * them to the server's log as one JSON line each): what a class session looked like, afterwards.
+   */
+  log?: (entry: ProxyLog) => void;
   /** For tests. */
   fetch?: typeof fetch;
   now?: () => number;
+}
+
+/** One request through the proxy, as the log has it. Never the words of the request or the reply. */
+export interface ProxyLog {
+  amble: 'proxy';
+  path: string;
+  /** The reply schema's name ("amble_pieces", "svg_art"…), "plain" for a page or its edits, "image". */
+  kind: string;
+  /** What the model's service answered (200, 429…), 0 when the connection to it failed, or this server's own refusal. */
+  status: number;
+  /** Refused here, before the model was asked: "rate_limit" (this address) or "site_limit" (everyone). */
+  refused?: 'rate_limit' | 'site_limit';
+  /** Milliseconds: until the model's service answered, and until the reply was all sent. */
+  firstMs?: number;
+  ms: number;
+  /** Requests to the model running on this server instance when this one started (itself included). */
+  inFlight: number;
+  /** The visitor stopped it (closed the tab, pressed Stop). */
+  aborted?: boolean;
 }
 
 const MODELS = ['gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'];
@@ -80,12 +104,17 @@ export function hostedOptions(env: Record<string, string | undefined>): AmbleApi
     // Room for a game's whole code and the words about it, not for megabytes of someone's own prompt.
     maxBodyBytes: 600_000,
     priority: env.AMBLE_PRIORITY === '1',
-    // A classroom shares one address: 1,000 requests per 10 minutes is about 60 new games (a game is ~15 requests).
-    rateLimit: int(env.AMBLE_RATE_LIMIT, 1000),
+    // A classroom shares one address, and a class of 40 pressing "Make my game" together sends about
+    // 800 requests in its first minute (a 2D game is ~20: its code, and a drawing or a sheet per
+    // character), then about 3 for each change. 4,000 per 10 minutes is that class making two games
+    // each and changing them all the while, with room to spare; a bigger room sets AMBLE_RATE_LIMIT.
+    rateLimit: int(env.AMBLE_RATE_LIMIT, 4000),
     rateWindowMs: 10 * 60_000,
     // Everyone together: 20,000 requests an hour is over a thousand new games. Past that, something is draining the key.
     siteLimit: int(env.AMBLE_SITE_LIMIT, 20_000),
     codex: false,
+    // One line per request in the host's log (AMBLE_LOG=0 turns it off).
+    ...(env.AMBLE_LOG === '0' ? {} : { log: (entry: ProxyLog) => console.log(JSON.stringify(entry)) }),
   };
 }
 
@@ -122,13 +151,13 @@ const hits = new Map<string, number[]>();
 let siteHits: number[] = [];
 const SITE_WINDOW_MS = 60 * 60_000;
 
-function rateLimited(request: Request, opts: AmbleApiOptions): boolean {
+function rateLimited(request: Request, opts: AmbleApiOptions): false | 'rate_limit' | 'site_limit' {
   if (!opts.hosted) return false;
   const now = (opts.now ?? Date.now)();
   // The whole site first: a crowd of addresses can't spend more than this between them.
   if (opts.siteLimit > 0) {
     if (siteHits.length && now - siteHits[0] >= SITE_WINDOW_MS) siteHits = siteHits.filter((t) => now - t < SITE_WINDOW_MS);
-    if (siteHits.length >= opts.siteLimit) return true;
+    if (siteHits.length >= opts.siteLimit) return 'site_limit';
   }
   if (opts.rateLimit > 0) {
     const ip = (request.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || request.headers.get('x-real-ip') || 'unknown';
@@ -139,7 +168,7 @@ function rateLimited(request: Request, opts: AmbleApiOptions): boolean {
     }
     if (recent.length >= opts.rateLimit) {
       hits.set(ip, recent);
-      return true;
+      return 'rate_limit';
     }
     recent.push(now);
     hits.set(ip, recent);
@@ -148,10 +177,14 @@ function rateLimited(request: Request, opts: AmbleApiOptions): boolean {
   return false;
 }
 
+/** Requests to the model running right now on this server instance. */
+let inFlight = 0;
+
 /** For tests: forget the rate limit's history. */
 export function resetRateLimit(): void {
   hits.clear();
   siteHits = [];
+  inFlight = 0;
 }
 
 const hostOf = (url: string) => {
@@ -281,7 +314,11 @@ async function proxy(request: Request, path: string, opts: AmbleApiOptions): Pro
   if (!opts.key) return fail(401, 'There is no API key on the server: set OPENAI_API_KEY (or OPENCODE_API_KEY).');
   if (opts.hosted && !isOwnPage(request)) return fail(403, 'Not allowed.');
   if (request.method === 'POST' && !(request.headers.get('content-type') ?? '').includes('application/json')) return fail(415, 'Send JSON.');
-  if (rateLimited(request, opts)) return fail(429, 'Lots of builds from here in the last few minutes. Wait a little, then try again.', 'amble_rate_limit');
+  const refused = rateLimited(request, opts);
+  if (refused) {
+    opts.log?.({ amble: 'proxy', path, kind: 'refused', status: 429, refused, ms: 0, inFlight });
+    return fail(429, 'Lots of builds from here in the last few minutes. Wait a little, then try again.', 'amble_rate_limit');
+  }
 
   let body: string | undefined;
   if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -312,12 +349,16 @@ async function proxy(request: Request, path: string, opts: AmbleApiOptions): Pro
   // Compiles and images: answer at once and keep the line warm while the model thinks (see keepWarm).
   if (request.method === 'POST' && (path === 'chat/completions' || path === 'images/generations')) {
     let stream = false;
+    let kind = path === 'images/generations' ? 'image' : 'plain';
     try {
-      stream = (JSON.parse(body ?? '{}') as { stream?: unknown }).stream === true;
+      const sent = JSON.parse(body ?? '{}') as { stream?: unknown; response_format?: { json_schema?: { name?: unknown } } | null };
+      stream = sent.stream === true;
+      const name = sent.response_format?.json_schema?.name;
+      if (typeof name === 'string' && /^[\w.-]{1,40}$/.test(name)) kind = name;
     } catch {
       /* not JSON: the upstream says so */
     }
-    return keepWarm(send, stream, request.signal, opts.heartbeatMs ?? 5000);
+    return keepWarm(send, stream, request.signal, opts.heartbeatMs ?? 5000, opts.log ? { log: opts.log, path, kind, now: opts.now ?? Date.now } : undefined);
   }
 
   let upstream: Response;
@@ -352,8 +393,18 @@ async function proxy(request: Request, path: string, opts: AmbleApiOptions): Pro
  * JSON.parse skips). The status is settled by then, so an error from OpenAI comes in the body, as
  * `{ error: { message, code, status } }`, a `data:` event for streams.
  */
-function keepWarm(send: () => Promise<Response>, stream: boolean, signal: AbortSignal, heartbeatMs: number): Response {
+function keepWarm(
+  send: () => Promise<Response>,
+  stream: boolean,
+  signal: AbortSignal,
+  heartbeatMs: number,
+  told?: { log: (entry: ProxyLog) => void; path: string; kind: string; now: () => number },
+): Response {
   const encoder = new TextEncoder();
+  const started = told?.now() ?? 0;
+  const running = ++inFlight;
+  let status = 0;
+  let firstMs: number | undefined;
   const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
   const writer = writable.getWriter();
   const beat = encoder.encode(stream ? ': keep-alive\n\n' : ' ');
@@ -368,6 +419,8 @@ function keepWarm(send: () => Promise<Response>, stream: boolean, signal: AbortS
     try {
       const upstream = await send();
       clearInterval(timer);
+      status = upstream.status;
+      if (told) firstMs = told.now() - started;
       if (!upstream.ok) {
         const text = await upstream.text();
         let message = `${upstream.status} ${upstream.statusText}`.trim();
@@ -392,6 +445,8 @@ function keepWarm(send: () => Promise<Response>, stream: boolean, signal: AbortS
       if (!signal.aborted) await write(error(502, `Proxy error: ${(err as Error).message}`));
     } finally {
       clearInterval(timer);
+      inFlight--;
+      told?.log({ amble: 'proxy', path: told.path, kind: told.kind, status, ...(firstMs !== undefined ? { firstMs } : {}), ms: told.now() - started, inFlight: running, ...(signal.aborted ? { aborted: true } : {}) });
       await writer.close().catch(() => undefined);
     }
   })();

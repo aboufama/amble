@@ -1,6 +1,7 @@
 import { CHANNEL, type FromPlayer, type PlayerError, type RunPackage, type ToPlayer, type WorldMode } from './protocol';
 import { modelPictures, PAGE_LINE_OFFSET, pageDocument } from './pageFrame';
 import { hashString } from '../project/ids';
+import { keepSoundSetting, soundSetting } from './sound';
 
 export interface PlayerHandlers {
   onState?(state: 'idle' | 'running' | 'paused' | 'stopped'): void;
@@ -10,6 +11,27 @@ export interface PlayerHandlers {
   onSpriteMoved?(name: string, x: number, y: number): void;
   /** The pictures of the game's own 3D models, by character name in lower case ({}: it has none, or isn't a page game). */
   onModels?(pictures: Record<string, string>): void;
+}
+
+/** Every stage there is: the speaker button speaks to all of them. */
+const hosts = new Set<PlayerHost>();
+let soundOn = soundSetting();
+const soundListeners = new Set<(on: boolean) => void>();
+
+/** Is the games' sound on? */
+export const gameSound = (): boolean => soundOn;
+
+/** Turns the games' sound on or off, on every stage, now and for games opened later (kept for the next visit). */
+export function setGameSound(on: boolean): void {
+  soundOn = on;
+  keepSoundSetting(on);
+  for (const host of hosts) host.tellSound();
+  for (const listener of soundListeners) listener(on);
+}
+
+export function onGameSound(listener: (on: boolean) => void): () => void {
+  soundListeners.add(listener);
+  return () => soundListeners.delete(listener);
 }
 
 /** Each page's models as pictures, once a frame has drawn them (by the page's hash), so they are drawn once and not on every Play. */
@@ -112,6 +134,12 @@ export class PlayerHost {
     window.addEventListener('pointerup', this.onPointerUp, true);
     window.addEventListener('pagehide', this.settle);
     container.append(this.iframe);
+    hosts.add(this);
+  }
+
+  /** Tells the frame whether its sound is on (once it is listening). */
+  tellSound(): void {
+    if (this.ready) this.post({ type: 'sound', on: soundOn });
   }
 
   private makeFrame(doc: string = playerSrcdoc(this.mode)): HTMLIFrameElement {
@@ -162,7 +190,7 @@ export class PlayerHost {
     note(hash);
     this.loading = hash;
     this.handlers.onState?.('idle');
-    this.swap(pageDocument(page, { origin: window.location.origin, base: base(), run, models: !models, fast: this.fast }));
+    this.swap(pageDocument(page, { origin: window.location.origin, base: base(), run, models: !models, fast: this.fast, sound: soundOn }));
   }
 
   /** Rebuilds the iframe with the other player (2D or 3D); messages wait for its hello. */
@@ -179,6 +207,8 @@ export class PlayerHost {
     switch (msg.type) {
       case 'hello': {
         this.ready = true;
+        // Before anything else: a game that starts at once starts quiet, if the sound is off.
+        this.tellSound();
         const queued = this.queue;
         this.queue = [];
         queued.forEach((m) => this.post(m));
@@ -305,6 +335,7 @@ export class PlayerHost {
     window.removeEventListener('message', this.onMessage);
     window.removeEventListener('pointerup', this.onPointerUp, true);
     window.removeEventListener('pagehide', this.settle);
+    hosts.delete(this);
     this.settle();
     this.iframe.remove();
   }

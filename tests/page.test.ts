@@ -214,3 +214,20 @@ let x = 2;
     expect(map[1]).toMatchObject({ role: 'you', picture: 'data:image/svg+xml;utf8,<svg/>' });
   });
 });
+
+describe("a page game's sound", () => {
+  it('starts on or off as the speaker button is, and the switch is in the frame before the page', async () => {
+    const { pageDocument } = await import('../src/player/pageFrame');
+    const page = '<!doctype html>\n<html><head><title>T</title></head><body></body></html>';
+    const on = pageDocument(page, { origin: 'https://amble.example', base: 'https://amble.example/', run: true });
+    const off = pageDocument(page, { origin: 'https://amble.example', base: 'https://amble.example/', run: true, sound: false });
+    expect(on).toContain(')(true);');
+    expect(off).toContain(')(false);');
+    expect(off).not.toContain('SOUND_ON');
+    expect(off.indexOf('maxChannelCount')).toBeGreaterThan(0);
+    expect(off.indexOf('maxChannelCount')).toBeLessThan(off.indexOf('<title>T</title>'));
+    // The frame's script still parses with the switch in it.
+    const script = /<script>([\s\S]*?)<\/script>/.exec(off)![1];
+    expect(() => new Function(script)).not.toThrow();
+  });
+});

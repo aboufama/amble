@@ -217,6 +217,30 @@ describe('hosted proxy', () => {
     expect(upstream).toHaveBeenCalledTimes(4);
   });
 
+  it('lets a class of 40 behind one address all start a game in the same minute', async () => {
+    const { opts, upstream } = hosted();
+    // 40 children, a 2D game each: about 20 requests (its code, and the drawings), all at once, from the school's one address.
+    const sent = Array.from({ length: 40 * 20 }, () => handleAmbleApi(own('/api/openai/chat/completions', chat(), { 'x-forwarded-for': '203.0.113.7' }), opts));
+    const answers = await Promise.all(sent);
+    expect(answers.filter((r) => r.status !== 200)).toHaveLength(0);
+    await Promise.all(answers.map((r) => r.text()));
+    expect(upstream).toHaveBeenCalledTimes(800);
+  });
+
+  it('logs each request once it ends, and each one it turns away, without their words', async () => {
+    const lines: Array<Record<string, unknown>> = [];
+    const { opts } = hosted({ rateLimit: 1, log: (entry) => lines.push({ ...entry }) });
+    const schema = { type: 'json_schema', json_schema: { name: 'svg_art', strict: true, schema: {} } };
+    const first = await handleAmbleApi(own('/api/openai/chat/completions', chat('gpt-6.2-sol', { response_format: schema })), opts);
+    await first.text();
+    expect((await handleAmbleApi(own('/api/openai/chat/completions', chat()), opts)).status).toBe(429);
+    expect(lines).toEqual([
+      expect.objectContaining({ amble: 'proxy', path: 'chat/completions', kind: 'svg_art', status: 200, inFlight: 1 }),
+      expect.objectContaining({ amble: 'proxy', kind: 'refused', status: 429, refused: 'rate_limit' }),
+    ]);
+    expect(JSON.stringify(lines)).not.toContain('hi');
+  });
+
   it('limits how much the whole site can build in an hour, whoever asks', async () => {
     let now = 0;
     const { opts, upstream } = hosted({ siteLimit: 3, now: () => now });

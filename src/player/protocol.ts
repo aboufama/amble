@@ -90,6 +90,8 @@ export type ToPlayer =
   | { type: 'releaseKeys' }
   /** The mouse button went up in the editor (it may not reach the player while it drags a sprite). */
   | { type: 'pointerUp' }
+  /** The speaker button: the game's sound on or off (src/player/sound.ts). */
+  | { type: 'sound'; on: boolean }
   /** A picture of the stage as it is now (for the hub's card), answered with `snapshot`. */
   | { type: 'snapshot'; id: number };
 

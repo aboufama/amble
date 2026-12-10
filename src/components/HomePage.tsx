@@ -7,6 +7,7 @@ import { knownServerConfig } from '../compiler/devServer';
 import { DEFAULT_DIAL } from '../project/controls';
 import { EXAMPLES, blankProject, loadExample, type Example } from '../project/examples';
 import { guessMode, ideaProject } from '../project/idea';
+import { MicKey, useDictation } from './Dictation';
 import type { WorldMode } from '../project/types';
 import type { Project } from '../project/types';
 import { confirmUser } from '../prompt';
@@ -231,6 +232,8 @@ export function HomePage() {
   const mineFirst = games ? [...games.filter((g) => g.id === inEditor), ...games.filter((g) => g.id !== inEditor)] : [];
 
   const words = idea.trim();
+  // Talking instead of typing: what is said goes in the idea box.
+  const talk = useDictation(idea, setIdea, 600);
   // On "My blocks" Amble makes nothing: the sentence goes on the stage, and the blocks are the game.
   const makes = dial > 0;
   const makeGame = () => {
@@ -242,6 +245,7 @@ export function HomePage() {
       setDialog('settings');
       return;
     }
+    talk.stop();
     void open(() => ideaProject(words, dial, style, pickedMode ?? guessMode(words)), { keep: true, play: makes });
   };
   const openDemo = (ex: Example) => void open(() => loadExample(ex), { play: Boolean(ex.prebuilt) });
@@ -355,22 +359,28 @@ export function HomePage() {
             What do you want to make?
           </label>
           {/* The idea, and under it in the same box the dial, the art style and the button that makes the game. */}
-          <div className="home-composer">
-            <textarea
-              id="home-idea"
-              ref={input}
-              value={idea}
-              rows={2}
-              maxLength={600}
-              placeholder="Describe your game…"
-              onChange={(e) => setIdea(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  makeGame();
-                }
-              }}
-            />
+          <div className={`home-composer ${talk.listening ? 'listening' : ''}`}>
+            <div className="home-idea-row">
+              <textarea
+                id="home-idea"
+                ref={input}
+                value={idea}
+                rows={2}
+                maxLength={600}
+                placeholder={talk.listening ? 'Listening… say your game idea' : talk.supported ? 'Type your game idea here, or press Talk and say it' : 'Type your game idea here'}
+                onChange={(e) => {
+                  talk.stop();
+                  setIdea(e.target.value);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    makeGame();
+                  }
+                }}
+              />
+              <MicKey dictation={talk} label what="your game idea" disabled={busy} />
+            </div>
             <div className="home-knobs">
               <div className="home-knob-set">
               <div className="home-knob">
@@ -401,6 +411,23 @@ export function HomePage() {
             </div>
           </div>
           {makes && account === false && <p className="home-note">{knownServerConfig()?.hosted ? "Amble can't make games right now." : 'Needs an API key (Settings).'}</p>}
+          {/* Until the first game is made: exactly what to do, in order. */}
+          {games !== null && !games.length && (
+            <ol className="home-steps" aria-label="How to make a game">
+              <li>
+                <span className="home-step-n">1</span>
+                {talk.supported ? 'Type your game idea, or press Talk and say it' : 'Type your game idea in the box'}
+              </li>
+              <li>
+                <span className="home-step-n">2</span>
+                Press Make my game
+              </li>
+              <li>
+                <span className="home-step-n">3</span>
+                Play it, then ask for any change
+              </li>
+            </ol>
+          )}
         </div>
 
         {/* Your projects: always here, the one in the editor first. It is the way back to the editor. */}
