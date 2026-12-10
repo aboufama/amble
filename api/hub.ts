@@ -443,7 +443,8 @@ async function update(request: Request, id: string, opts: HubOptions, store: Hub
   const now = (opts.now ?? Date.now)();
   await updateIndex(store, (ix) => {
     const e = ix.projects.find((p) => p.id === id);
-    if (e) Object.assign(e, { title: form.title, author: form.author, about: form.about, updatedAt: now });
+    // (The nickname box starts empty every time, so the last child's name is never shown: left empty, the name it has stays.)
+    if (e) Object.assign(e, { title: form.title, author: form.author || e.author, about: form.about, updatedAt: now });
   });
   return json(200, { id });
 }

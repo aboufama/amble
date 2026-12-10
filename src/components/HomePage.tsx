@@ -182,7 +182,9 @@ export function HomePage() {
       covered = Boolean(s.dialog || s.prompt);
     };
     const after = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !covered) closeHome();
+      // (Not while typing: Escape in the idea box or the search must not throw the page, and the words, away.)
+      const typing = e.target instanceof HTMLElement && (e.target.matches('input, textarea, select') || e.target.isContentEditable);
+      if (e.key === 'Escape' && !covered && !typing) closeHome();
     };
     window.addEventListener('keydown', before, true);
     window.addEventListener('keydown', after);
@@ -321,7 +323,7 @@ export function HomePage() {
         <IdeaBox
           busy={busy}
           // (What it looks like is asked next, in the editor, before it is built: LookQuestion.tsx.)
-          onMake={({ words, dial, mode, makes }) => void open(() => ideaProject(words, dial, '', mode), { keep: true, play: makes, look: makes })}
+          onMake={({ words, dial, mode, makes }) => void open(() => ideaProject(words, dial, '', mode), { keep: !makes, play: makes, look: makes })}
         />
 
         {/* Your projects: a new one first, then the games made here (the one in the editor before the rest), then one example to play. */}
@@ -379,7 +381,7 @@ export function HomePage() {
         {!(hub && !hub.ok && hub.reason === 'off') && (
           <>
             <div className="home-section-head">
-              <h2 className="home-heading">Everyone's games</h2>
+              <h2 className="home-heading" id="everyones-games">Everyone's games</h2>
               <input type="search" className="home-search" value={search} maxLength={40} placeholder="Search games" aria-label="Search everyone's games" onChange={(e) => setSearch(e.target.value)} />
             </div>
             {hub === null ? (

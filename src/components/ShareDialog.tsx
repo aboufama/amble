@@ -82,6 +82,8 @@ export function ShareDialog() {
             onClick={() => {
               close();
               useStore.getState().openHome(true);
+              // (Down to the shared games themselves, which are below Your projects.)
+              window.setTimeout(() => document.getElementById('everyones-games')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 120);
             }}
           >
             See the hub

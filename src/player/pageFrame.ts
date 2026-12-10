@@ -202,6 +202,8 @@ const SHIM = `(() => {
     else if (m.type === 'greenFlag') go(true);
     else if (m.type === 'sound') setSound(m.on === true);
   });
+  // (Escape leaves full screen: the editor can't hear keys pressed in here, so it is told.)
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') post({ type: 'escape' }); }, true);
   post({ type: 'hello' });
   window.addEventListener('load', () => { post({ type: 'loaded' }); post({ type: 'status', state: running ? 'running' : 'idle' }); if (running) window.focus(); if (wantModels) setTimeout(() => askModels(0), 0); });
 })();`;

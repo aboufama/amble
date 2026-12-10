@@ -2831,3 +2831,23 @@ body,
   border-radius: 0;
   outline: 0;
 }
+
+/* Full screen is the whole window at any width (the narrow layout's limit on the stage's width is not for it). */
+.view-map .stage-panel.full-screen {
+  max-width: none;
+}
+
+/* Where later changes go: under the card's buttons, its arrow pointing down and out of the card at the change bar below. */
+.questions-later {
+  justify-content: flex-end;
+  margin: 0;
+  padding: 8px 20px 4px;
+  background: var(--surface-app);
+}
+
+/* (On a narrow window the questions are a sheet over the editor: the bar isn't under them to point at.) */
+@media (max-width: 1023px) {
+  .questions-later {
+    display: none;
+  }
+}

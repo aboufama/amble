@@ -6,7 +6,7 @@
  */
 import { useStore } from './store';
 import { fade } from './fade';
-import { cancelCompile, flushBlocks, getPlayer, onBuilt, startGame, type Built } from './actions';
+import { cancelCompile, flushBlocks, getPlayer, hasGameLine, onBuilt, startGame, type Built } from './actions';
 import { uid } from './project/ids';
 import { blankProject, isBlankProject } from './project/examples';
 import { deleteGame, gameLike, hasGame, keepGamesSafe, listGames, loadGame, saveGame, saveThumb, setOpenGameId, thumbsOf } from './project/myGames';
@@ -167,14 +167,21 @@ async function offerPicture(gameId: string, url: string): Promise<void> {
   if (best.gameId !== gameId || useStore.getState().project.id !== gameId) return;
   const score = await pictureScore(url).catch(() => 0);
   if (score <= best.score) return;
-  best.score = score;
   const { versionId } = best;
+  let kept = false;
   if (versionId) {
     await setVersionThumb(gameId, versionId, await smallPicture(url));
     await showVersions(gameId);
+    kept = true;
   }
   // A blank stage never pictures a card: its name shows instead.
-  if (score >= BLANK && (await hasGame(gameId))) await saveThumb(gameId, url);
+  if (score >= BLANK && (await hasGame(gameId))) {
+    await saveThumb(gameId, url);
+    kept = true;
+  }
+  // (Only a picture that was kept is one to beat: a game that isn't in Your projects yet has none, and its
+  // first picture after it joins must not lose to one that was never stored.)
+  if (kept) best.score = score;
 }
 
 /** Pictures the stage now (while the game plays, unless `any`) and offers it. */
@@ -291,10 +298,13 @@ export async function openGame(project: Project, opts: OpenOptions = {}): Promis
     setOpenGameId(game.id);
     if (opts.keep) await saveGame(useStore.getState().project);
   }
-  // (The editor fades in over Home, with the first question if there is one.)
+  // (The editor fades in over Home, with the first question if there is one. A game that has its idea but was
+  // never built, left during its questions, is asked them again: opened without them it was a dead, empty game.)
+  const now = useStore.getState().project;
+  const unbuilt = !now.compiled?.code.length && !now.compiled?.page && hasGameLine(now);
   fade(() => {
     useStore.getState().closeHome();
-    if (opts.play && opts.look) useStore.getState().setLook(true);
+    if ((opts.play && opts.look) || (!opts.play && unbuilt)) useStore.getState().setLook(true);
   });
   if (opts.play && !opts.look) window.setTimeout(startGame, 50);
   return useStore.getState().project;
@@ -308,8 +318,10 @@ export async function openGame(project: Project, opts: OpenOptions = {}): Promis
  */
 export async function makeGameHere(idea: Project, makes = true): Promise<Project> {
   const open = useStore.getState().project;
-  if (!isBlankProject(open)) return openGame(idea, { keep: true, play: makes, look: makes });
+  if (!isBlankProject(open)) return openGame(idea, { keep: !makes, play: makes, look: makes });
   await saveNow();
+  // (If the questions are cancelled, the empty project comes back as it was, name and all.)
+  emptyBefore = { id: open.id, title: open.title, saved: await hasGame(open.id) };
   // The new project's page fades into the editor, with the first question: what it looks like is asked first, and
   // its answer starts the build. (On "My blocks" nothing is built: the sentence is on the stage.)
   fade(() => {
@@ -320,6 +332,32 @@ export async function makeGameHere(idea: Project, makes = true): Promise<Project
   setOpenGameId(open.id);
   await saveGame(useStore.getState().project);
   return useStore.getState().project;
+}
+
+/** The empty project an idea was typed into (makeGameHere), for as long as its game hasn't been built. */
+let emptyBefore: { id: string; title: string; saved: boolean } | null = null;
+
+/**
+ * The questions about a new game were cancelled: nothing is built. An idea typed into an empty
+ * project leaves that project as it was (its name too: it used to be deleted, name and all). An idea
+ * typed on Home leaves nothing behind, and Home comes back.
+ */
+export async function cancelNewGame(): Promise<void> {
+  const game = useStore.getState().project;
+  cancelCompile();
+  useStore.getState().setLook(false);
+  if (game.compiled?.code.length || game.compiled?.page) return;
+  const was = emptyBefore?.id === game.id ? emptyBefore : null;
+  emptyBefore = null;
+  if (was) {
+    await saving;
+    useStore.getState().setProject({ ...blankProject(), id: was.id, title: was.title });
+    if (was.saved) await saveGame(useStore.getState().project).catch(() => undefined);
+    else await deleteGame(was.id).catch(() => undefined);
+    return;
+  }
+  await removeGame(game.id).catch(() => undefined);
+  useStore.getState().openHome(true);
 }
 
 /** Opens one of My games. */
@@ -343,8 +381,15 @@ export async function copyGame(id: string, open = false): Promise<Project> {
   } else game = await loadGame(id);
   if (!game) throw new Error("That game couldn't be copied.");
   const copy: Project = { ...structuredClone(game), id: uid('p'), title: `${game.title.trim() || 'Untitled game'} copy` };
-  if (open) return openGame(copy, { keep: true, fresh: false });
+  // (Its picture comes with it.)
+  const picture = (await thumbsOf([id]).catch(() => ({}) as Record<string, string | null>))[id];
+  if (open) {
+    const made = await openGame(copy, { keep: true, fresh: false });
+    if (picture) await saveThumb(copy.id, picture).catch(() => undefined);
+    return made;
+  }
   await saveGame(copy);
+  if (picture) await saveThumb(copy.id, picture).catch(() => undefined);
   return copy;
 }
 

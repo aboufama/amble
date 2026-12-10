@@ -6,6 +6,8 @@ export function post(msg: FromPlayer): void {
 }
 
 export function onEditorMessage(handler: (msg: ToPlayer) => void): void {
+  // (Escape leaves full screen: the editor can't hear keys pressed in here, so it is told.)
+  window.addEventListener('keydown', (e) => e.key === 'Escape' && post({ type: 'escape' }), true);
   window.addEventListener('message', (event) => {
     if (event.source !== window.parent) return;
     const data = event.data as (ToPlayer & { channel?: string }) | null;

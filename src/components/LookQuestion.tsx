@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { setStyle, startGame } from '../actions';
-import { removeGame } from '../games';
+import { cancelNewGame } from '../games';
 import { STYLE_PRESETS, type StylePreset } from '../project/styles';
 import { StyleArt } from './StyleArt';
 import { WorldArt } from './WorldArt';
@@ -46,12 +46,10 @@ const WORLDS = [
  */
 export function LookQuestion() {
   const open = useStore((s) => s.look);
-  const guessed = useStore((s) => (s.project.mode === '3d' ? '3d' : '2d'));
   /** Which question is showing: the kind of world, then the look. */
   const [step, setStep] = useState<'world' | 'look'>('world');
   const [own, setOwn] = useState('');
   const box = useRef<HTMLInputElement>(null);
-  const first = useRef<HTMLButtonElement>(null);
   // Drawn afresh each time the question opens.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const styles = useMemo(() => someStyles(STYLES_SHOWN), [open]);
@@ -61,15 +59,24 @@ export function LookQuestion() {
     setOwn('');
     setStep('world');
   }, [open]);
+  const card = useRef<HTMLFormElement>(null);
+  /** When the question showing appeared. */
+  const shownAt = useRef(0);
   useEffect(() => {
-    // The question has the keys: its first choice is a press of Enter away, and Escape cancels.
-    if (open) first.current?.focus({ preventScroll: true });
+    // The card has the keys (Escape cancels, Tab reaches the choices), but no choice has them yet: an Enter
+    // still on its way from the idea box, or pressed twice, must not pick an answer nobody has seen.
+    if (open) card.current?.focus({ preventScroll: true });
+    shownAt.current = performance.now();
   }, [open, step]);
 
   if (!open) return null;
 
+  /** A press that comes right after a question appeared is the second half of a double press on the one before: not an answer. */
+  const tooSoon = () => performance.now() - shownAt.current < 450;
+
   /** 2D or 3D: the game is made as that. */
   const world = (mode: '2d' | '3d') => {
+    if (tooSoon()) return;
     useStore.getState().update((p) => {
       if (mode === '3d') {
         p.mode = '3d';
@@ -83,21 +90,15 @@ export function LookQuestion() {
   };
 
   const choose = (words: string) => {
+    if (tooSoon()) return;
     setStyle(words);
     useStore.getState().setLook(false);
     // (A moment, so the style is in the stage's blocks before the build reads them.)
     window.setTimeout(startGame, 50);
   };
 
-  // Cancel: nothing is built, and the game that was never made isn't left behind: back to Home.
-  const cancel = () => {
-    const game = useStore.getState().project;
-    useStore.getState().setLook(false);
-    if (game.compiled?.code.length) return;
-    void removeGame(game.id)
-      .catch(() => undefined)
-      .then(() => useStore.getState().openHome(true));
-  };
+  // Cancel: nothing is built (games.ts: an empty project is left as it was; an idea from Home leaves nothing).
+  const cancel = () => void cancelNewGame();
 
   return (
     <section
@@ -113,6 +114,8 @@ export function LookQuestion() {
       }}
     >
       <form
+        ref={card}
+        tabIndex={-1}
         className="questions-card"
         onSubmit={(e) => {
           e.preventDefault();
@@ -128,7 +131,7 @@ export function LookQuestion() {
             </span>
             <div className="look-worlds" role="group" aria-labelledby="world-ask">
               {WORLDS.map((w) => (
-                <button key={w.mode} ref={w.mode === guessed ? first : undefined} type="button" className="look-world" onClick={() => world(w.mode)}>
+                <button key={w.mode} type="button" className="look-world" onClick={() => world(w.mode)}>
                   <WorldArt mode={w.mode} />
                   <span className="look-world-name">{w.name}</span>
                 </button>
@@ -141,8 +144,8 @@ export function LookQuestion() {
               What should it look like?
             </span>
             <div className="look-styles" role="group" aria-labelledby="look-ask">
-              {styles.map((p, i) => (
-                <button key={p.id} ref={i === 0 ? first : undefined} type="button" className="look-style" title={p.words} onClick={() => choose(p.words)}>
+              {styles.map((p) => (
+                <button key={p.id} type="button" className="look-style" title={p.words} onClick={() => choose(p.words)}>
                   <StyleArt id={p.id} />
                   <span className="look-style-name">{p.label}</span>
                 </button>

@@ -11,6 +11,8 @@ export interface PlayerHandlers {
   onSpriteMoved?(name: string, x: number, y: number): void;
   /** The pictures of the game's own 3D models, by character name in lower case ({}: it has none, or isn't a page game). */
   onModels?(pictures: Record<string, string>): void;
+  /** Escape was pressed while the keys were in the game. */
+  onEscape?(): void;
 }
 
 /** Every stage there is: the speaker button speaks to all of them. */
@@ -214,6 +216,9 @@ export class PlayerHost {
         queued.forEach((m) => this.post(m));
         break;
       }
+      case 'escape':
+        this.handlers.onEscape?.();
+        break;
       case 'loaded':
         this.settle();
         this.handlers.onLoaded?.();

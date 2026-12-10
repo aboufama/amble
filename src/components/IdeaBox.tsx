@@ -66,7 +66,7 @@ export function IdeaBox({ busy, onMake }: { busy: boolean; onMake(idea: { words:
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
-              make();
+              if (!e.repeat) make();
             }
           }}
         />

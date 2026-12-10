@@ -3,6 +3,7 @@
  * links that open a game straight away (#play/<id>, or #play/demo-<id> for a demo).
  */
 import { isProject } from '../project/persistence';
+import { inputHash } from '../compiler/compile';
 import { migrateProject } from '../project/migrate';
 import type { Project } from '../project/types';
 
@@ -27,7 +28,9 @@ export async function listHub(): Promise<HubList> {
     const res = await fetch(`/api/hub${fresh}`, { cache: 'no-store' });
     if (!res.ok || !(res.headers.get('content-type') ?? '').includes('json')) return { ok: false, reason: res.status === 503 || res.status === 404 ? 'off' : 'offline' };
     const body = (await res.json()) as { projects?: HubEntry[]; likes?: Record<string, number> };
-    return { ok: true, projects: Array.isArray(body.projects) ? body.projects : [], likes: body.likes && typeof body.likes === 'object' ? body.likes : {} };
+    const gone = new Set(reported());
+    const projects = (Array.isArray(body.projects) ? body.projects : []).filter((p) => p && typeof p.id === 'string' && !gone.has(p.id));
+    return { ok: true, projects, likes: body.likes && typeof body.likes === 'object' ? body.likes : {} };
   } catch {
     return { ok: false, reason: 'offline' };
   }
@@ -49,7 +52,11 @@ export async function openHubProject(id: string): Promise<Project> {
   const text = await new Response(res.body!.pipeThrough(new DecompressionStream('gzip'))).text();
   const data = JSON.parse(text) as unknown;
   if (!isProject(data)) throw new Error("That game couldn't be opened.");
-  return migrateProject(data);
+  // (Games shared before had their notes taken out altogether: none is the same as empty.)
+  const game = migrateProject({ ...data, notes: typeof data.notes === 'string' ? data.notes : '' });
+  // Its build stands for the game as it arrives: nothing is built again just for opening it.
+  if (game.compiled && (game.compiled.code.length || game.compiled.page)) game.compiled = { ...game.compiled, inputHash: inputHash(game) };
+  return game;
 }
 
 const SHARED = 'amble:shared';
@@ -96,9 +103,12 @@ export interface ShareDetails {
 export async function shareToHub(project: Project, details: ShareDetails, update?: string): Promise<string> {
   const form = new FormData();
   // (The game is shared, not what its author wrote to make it: their answers to the questions and their notes stay here.)
-  const shared: Project = { ...project };
+  // It goes by the name typed when sharing. Its build is stamped as the build of exactly this copy, so that
+  // opening it finds nothing to build again (a copy that "needed building" was built and saved as a new game
+  // of the opener's, every time it was opened).
+  const shared: Project = { ...project, title: details.title, notes: '' };
   delete shared.asked;
-  delete (shared as { notes?: unknown }).notes;
+  if (shared.compiled) shared.compiled = { ...shared.compiled, inputHash: inputHash(shared) };
   const gz = await new Response(new Blob([JSON.stringify(shared)]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
   form.append('project', gz, 'game.amble.gz');
   if (details.thumb) form.append('thumb', await (await fetch(details.thumb)).blob(), 'thumb.jpg');
@@ -143,9 +153,26 @@ function browserId(): string {
   }
 }
 
+const REPORTED = 'amble:reported';
+
+/** The games this browser reported: they stay off its list, whatever others decide. */
+function reported(): string[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(REPORTED) ?? '[]') as unknown;
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function reportHub(id: string): Promise<void> {
   const res = await fetch(`/api/hub/${encodeURIComponent(id)}/report`, { method: 'POST', headers: { 'x-amble-hub': '1', 'x-amble-who': browserId() } });
   if (!res.ok) throw await errorOf(res, "The report didn't go through.");
+  try {
+    localStorage.setItem(REPORTED, JSON.stringify([...new Set([...reported(), id])].slice(-200)));
+  } catch {
+    /* it is off the list for this visit at least */
+  }
 }
 
 const LIKED = 'amble:liked';

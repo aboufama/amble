@@ -18,7 +18,9 @@ interface GameDialProps {
  * The dial stops at "Wild": "Grand" (several acts, a boss in phases) costs several times as much to
  * make, and is off the dial. (A game already set to Grand shows as Wild here and stays as it is until the dial is moved.)
  */
-const STOPS = DIAL_STOPS.filter((s) => s.label !== 'Grand');
+const STOPS = DIAL_STOPS.filter((s) => s.label !== 'Grand' && s.dial !== 0);
+/** The dial's first stop, as the project counts stops: "My blocks" (0), where Amble makes nothing, is off this dial too. */
+const FIRST = STOPS[0].dial;
 /** The stop that goes off: the last one on the dial, "Wild". */
 const TOP = STOPS.length - 1;
 
@@ -77,14 +79,14 @@ const THUMB = 16;
 const clamp = (n: number) => Math.min(LAST, Math.max(0, n));
 
 /**
- * The dial: how much of the game Amble makes from the game: line, in four stops from "My blocks"
- * (nothing) to "Wild". A slider: drag the thumb, or press anywhere on the track and drag, and it
+ * The dial: how much of the game Amble makes from the game: line, in three stops from "Small" to "Wild". A slider: drag the thumb, or press anywhere on the track and drag, and it
  * snaps to the nearest stop when let go. The arrow keys (and Home and End) move it a stop at a time.
  * While a finger or the mouse moves it, the thumb follows by a transform only (no layout).
  */
-export function GameDial({ value: set, onChange, look = 'bar', onPreview }: GameDialProps) {
-  // (Never past the dial's own last stop.)
-  const value = Math.min(set, LAST) as Dial;
+export function GameDial({ value: set, onChange: tell, look = 'bar', onPreview }: GameDialProps) {
+  // Here the stops count from the dial's own first (0, 1, 2…), never past its ends; the project hears its own numbers.
+  const value = Math.max(0, Math.min(set - FIRST, LAST)) as Dial;
+  const onChange = (stop: Dial) => tell((stop + FIRST) as Dial);
   const track = useRef<HTMLDivElement>(null);
   /** The pointer that holds the thumb, while one does. */
   const holder = useRef<number | null>(null);
@@ -97,7 +99,7 @@ export function GameDial({ value: set, onChange, look = 'bar', onPreview }: Game
   const [keyboard, setKeyboard] = useState(false);
   const shown = landing ?? hover ?? (keyboard ? value : null);
 
-  useEffect(() => onPreview?.(shown), [shown, onPreview]);
+  useEffect(() => onPreview?.(shown === null ? null : ((shown + FIRST) as Dial)), [shown, onPreview]);
 
   // Reaching Wild, the last stop (dragged there, clicked, or by a key), sets off the burst; starting on it doesn't.
   const at = landing ?? value;

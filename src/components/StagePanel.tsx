@@ -241,7 +241,7 @@ export function WishBox({ busy, make = false }: { busy: boolean; make?: boolean 
         )}
         <input
           ref={inputRef}
-          value={busy ? '' : wish}
+          value={busy ? (building?.words ?? '') : wish}
           onChange={(e) => {
                     setWish(e.target.value);
             setNudge(false);
@@ -249,7 +249,7 @@ export function WishBox({ busy, make = false }: { busy: boolean; make?: boolean 
           onKeyDown={(e) => {
             if (e.key === 'Backspace' && !wish && aim) setAim(null);
           }}
-          placeholder={answering ? 'Answer the questions above first' : busy ? (building?.aim ? `Changing ${building.aim}…` : 'Changing your game…') : nudge ? (make ? 'Type your game idea first' : 'Type a change first') : make ? 'What do you want to make?' : aim ? (world ? 'Change the world…' : `Change ${aim}…`) : 'Change something…'}
+          placeholder={answering ? 'Answer the questions above first' : busy ? (building?.aim ? `Changing ${building.aim}…` : building ? 'Changing your game…' : 'Making your game…') : nudge ? (make ? 'Type your game idea first' : 'Type a change first') : make ? 'What do you want to make?' : aim ? (world ? 'Change the world…' : `Change ${aim}…`) : 'Change something…'}
           aria-label={make ? 'What do you want to make?' : aim ? `Change ${aim}` : 'Change something in the game'}
           className="composer-input"
           maxLength={300}
@@ -314,6 +314,8 @@ export function StagePanel() {
   const stageSize = useStore((s) => s.stageSize);
   const setStageSize = useStore((s) => s.setStageSize);
   const [fullscreen, setFullscreen] = useState(false);
+  // (A new game's first questions are open: Play waits for them.)
+  const asking = useStore((st) => st.look);
   const problems = useProblemCount();
   // New words (or a new brief) the flag will build first; exact blocks build instantly anyway.
   const needsAccount = useStore((s) => s.needsAccount);
@@ -339,6 +341,8 @@ export function StagePanel() {
       onLog: (level, message) => store().addLog(level, message),
       onSpriteMoved: moveSpriteFromStage,
       onModels: (pictures) => store().setModels(store().project.id, pictures),
+      // (Escape pressed while the keys are in the game: the same as Escape pressed on the page.)
+      onEscape: () => setFullscreen(false),
     });
     hostRef.current = host;
     registerPlayer(host);
@@ -430,7 +434,7 @@ export function StagePanel() {
         kind={running && !building ? 'device' : 'accent'}
         aria-busy={building}
         aria-label={running && !building ? 'Restart' : 'Play'}
-        disabled={compiling}
+        disabled={compiling || asking}
         title={building ? 'Building your game. Stop cancels.' : dirty ? 'Play: your change is built first' : running ? 'Start again from the beginning' : 'Play'}
         onClick={startGame}
       >

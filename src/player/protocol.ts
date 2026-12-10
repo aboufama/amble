@@ -107,6 +107,8 @@ export interface PlayerError {
 /** Messages the player sends to the editor. */
 export type FromPlayer =
   | { type: 'hello' }
+  /** Escape was pressed in the game (the page never hears keys pressed in the frame). */
+  | { type: 'escape' }
   | { type: 'loaded' }
   | { type: 'status'; state: 'idle' | 'running' | 'paused' | 'stopped' }
   | ({ type: 'error' } & PlayerError)

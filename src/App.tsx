@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { useStore, findTarget, type Tab } from './store';
-import { loadStartingGame } from './project/myGames';
+import { loadStartingGame, openGameId } from './project/myGames';
+import { hasGameLine } from './actions';
 import { startAutosave } from './games';
 import { MenuBar } from './components/MenuBar';
 import { BlocksEditor } from './components/BlocksEditor';
@@ -21,17 +22,23 @@ import { TopBar } from './components/TopBar';
 import { CodeView } from './components/CodeView';
 import { Questions } from './components/Questions';
 import { LookQuestion } from './components/LookQuestion';
-import { NewProjectStart } from './components/NewProjectStart';
+import { NewProjectStart, useNewProject } from './components/NewProjectStart';
 
 function useAutosave() {
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
+    const wanted = openGameId();
     void loadStartingGame().then((p) => {
       if (p) useStore.getState().setProject(p);
+      // The game that was open here isn't one of Your projects (an example or a shared game that was only being
+      // played, so never saved): the page starts on Home, not in some other game, or an empty one, in its place.
+      const lost = Boolean(wanted) && p?.id !== wanted;
       // A new visit starts on Home ("What do you want to make?", Your projects, the demos), whatever game was open
       // here last; so does a page loaded at Home's address. A reload in the editor stays in the editor.
-      if (newVisit()) useStore.getState().openHome(false);
+      if (newVisit() || lost) useStore.getState().openHome(false);
       else if (atHome()) useStore.getState().openHome(Boolean(p));
+      // A game with its idea and nothing built (the page was reloaded during its questions) is asked them again.
+      else if (p && hasGameLine(p) && !p.compiled?.code.length && !p.compiled?.page) useStore.getState().setLook(true);
       setLoaded(true);
     });
   }, []);
@@ -52,6 +59,7 @@ export function App() {
   const stageSize = useStore((s) => s.stageSize);
   const isStage = useStore((s) => findTarget(s.project, s.selectedId)?.kind === 'stage');
   const view = useStore((s) => s.view);
+  const fresh = useNewProject();
   const setView = useStore((s) => s.setView);
 
   const tabs: Array<{ id: Tab; label: string; icon: ReactElement }> = [
@@ -65,9 +73,10 @@ export function App() {
   return (
     <>
       {/* The editor. Under Home it stays as it is (its blocks, the open project), out of sight and out of reach. */}
-      <div className="app" inert={home}>
+      <div className="app" inert={home || undefined}>
         {view === 'map' ? <TopBar /> : <MenuBar />}
-        <main className={`gui-body stage-${stageSize} view-${view}`}>
+        {/* (A new project's own page lies over the editor: nothing under it is to be reached, by Tab either.) */}
+        <main className={`gui-body stage-${stageSize} view-${view}`} inert={(fresh && view === 'map') || undefined}>
           {view === 'map' && (
             <section className="map-area">
               <div className="map-area-main">

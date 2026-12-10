@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { submitAnswers, writeAnswer } from '../asking';
-import { cancelCompile } from '../actions';
-import { removeGame } from '../games';
+import { cancelNewGame } from '../games';
 
 /**
  * Before a new game is written: open questions about the idea, one after another, each answered in
@@ -35,15 +34,8 @@ export function Questions() {
   const answer = String(ask.answers[at] ?? '');
   const last = Boolean(questions && at === questions.length - 1);
 
-  // Cancel: nothing is built. A game that was never made isn't left behind as an empty one: back to Home it goes.
-  const cancel = () => {
-    const game = useStore.getState().project;
-    cancelCompile();
-    if (game.compiled?.code.length) return;
-    void removeGame(game.id)
-      .catch(() => undefined)
-      .then(() => useStore.getState().openHome(true));
-  };
+  // Cancel: nothing is built (games.ts: an empty project is left as it was; an idea from Home leaves nothing).
+  const cancel = () => void cancelNewGame();
 
   const next = () => {
     if (!questions) return;
@@ -110,16 +102,6 @@ export function Questions() {
             </div>
           </div>
         )}
-        {/* After this one question, everything else is a change: said in the bar below, which the arrow points at. */}
-        {questions && q && last && (
-          <p className="questions-later">
-            Change anything else later, down here
-            <svg viewBox="0 0 44 40" aria-hidden="true">
-              <path d="M5 6C20 3 34 10 33 31" />
-              <path d="M25 23 33 33 41 22" />
-            </svg>
-          </p>
-        )}
         <footer className="questions-foot">
           <button type="button" className="questions-cancel" onClick={cancel}>
             Cancel
@@ -140,6 +122,16 @@ export function Questions() {
             {last ? 'Build my game' : 'Next'}
           </button>
         </footer>
+        {/* After this one question, everything else is a change: said in the bar below, which the arrow points at. */}
+        {questions && q && last && (
+          <p className="questions-later">
+            Change anything else later, down here
+            <svg viewBox="0 0 44 40" aria-hidden="true">
+              <path d="M5 6C20 3 34 10 33 31" />
+              <path d="M25 23 33 33 41 22" />
+            </svg>
+          </p>
+        )}
       </form>
     </section>
   );

@@ -47,6 +47,8 @@ export function getPlayer(): PlayerHost | null {
  * after typing), the game starts as soon as they are done.
  */
 export function startGame(): void {
+  // (A new game's first questions, 2D or 3D and its look, are still open: their answer is what starts it.)
+  if (useStore.getState().look) return;
   // Blocks changed in the last moment reach the project first (the editor saves them a little after each edit).
   flushBlocks();
   if (controller) {

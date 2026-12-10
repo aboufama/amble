@@ -419,7 +419,7 @@ export function piecesUserPrompt(input: PiecesPromptInput): string {
   const parts: string[] = [];
   parts.push(`Game title: ${project.title || 'Untitled'}`);
   parts.push(project.mode === '3d' ? 'World: 3D (meters, on a ground plane about 40 m across; the Amble 3D engine)' : 'World: 2D (480 x 360 stage)');
-  if (project.notes.trim()) parts.push(`The author's notes: ${project.notes.trim()}`);
+  if ((project.notes ?? '').trim()) parts.push(`The author's notes: ${project.notes.trim()}`);
   const brief = plans.flatMap((p) => p.brief);
   if (brief.length) parts.push(['Brief:', ...brief.map((b) => `- ${b}`)].join('\n'));
   const variables = projectVariables(project);
