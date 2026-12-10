@@ -14,10 +14,10 @@ interface GameDialProps {
   note?(stop: Dial): string | undefined;
 }
 
-/** The stop that goes off: "Wild". */
-const WILD = DIAL_STOPS.findIndex((s) => s.label === 'Wild');
+/** The stop that goes off: the last one, "Grand". */
+const GRAND = DIAL_STOPS.length - 1;
 
-/** What flies out of the thumb when the dial reaches Wild: small drawings in the pen and the marker tints of Home's sketchbook. */
+/** What flies out of the thumb when the dial reaches Grand: small drawings in the pen and the marker tints of Home's sketchbook. */
 const BURST: Array<{ shape: Shape; tint: 'a' | 'b' | 'c' | 'd' | null; size: number }> = [
   { shape: 'star', tint: 'a', size: 29 },
   { shape: 'spark', tint: null, size: 20 },
@@ -35,9 +35,9 @@ const BURST: Array<{ shape: Shape; tint: 'a' | 'b' | 'c' | 'd' | null; size: num
 
 /**
  * The burst: each drawing leaves the thumb on its own heading, turning as it goes, and fades at the
- * end of its flight. A new `go` (the dial reached Wild again) plays it again. Nothing for reduced motion (CSS).
+ * end of its flight. A new `go` (the dial reached Grand again) plays it again. Nothing for reduced motion (CSS).
  */
-function WildBurst({ go }: { go: number }) {
+function GrandBurst({ go }: { go: number }) {
   const bits = useMemo(
     () =>
       BURST.map((b, i) => {
@@ -51,7 +51,7 @@ function WildBurst({ go }: { go: number }) {
   );
   if (!go) return null;
   return (
-    <span key={go} className="dial-burst" aria-hidden="true" style={{ '--stop': WILD } as CSSProperties}>
+    <span key={go} className="dial-burst" aria-hidden="true" style={{ '--stop': GRAND } as CSSProperties}>
       {bits.map((b, i) => (
         <svg key={i} className="dial-burst-bit" viewBox="-8 -8 116 116" style={{ '--s': `${b.size}px`, '--bx': `${b.x.toFixed(1)}px`, '--by': `${b.y.toFixed(1)}px`, '--br': `${b.turn}deg`, '--d': `${b.late}ms` } as CSSProperties}>
           {b.tint && b.fill && <path className={`doodle-tint--${b.tint}`} d={b.fill} transform="translate(4.5 3.5)" opacity={0.75} />}
@@ -92,12 +92,12 @@ export function GameDial({ value, onChange, look = 'bar', onPreview }: GameDialP
 
   useEffect(() => onPreview?.(shown), [shown, onPreview]);
 
-  // Reaching Wild (dragged there, clicked, or by a key) sets off the burst; starting on it doesn't.
+  // Reaching Grand (dragged there, clicked, or by a key) sets off the burst; starting on it doesn't.
   const at = landing ?? value;
   const was = useRef(at);
   const [burst, setBurst] = useState(0);
   useEffect(() => {
-    if (at === WILD && was.current !== WILD) setBurst((n) => n + 1);
+    if (at === GRAND && was.current !== GRAND) setBurst((n) => n + 1);
     was.current = at;
   }, [at]);
 
@@ -189,7 +189,7 @@ export function GameDial({ value, onChange, look = 'bar', onPreview }: GameDialP
           <span key={s.dial} className="dial-notch" style={{ '--stop': s.dial } as CSSProperties} />
         ))}
         <span className="dial-thumb" />
-        <WildBurst go={burst} />
+        <GrandBurst go={burst} />
       </div>
       <span className="dial-name" aria-hidden="true">
         {stop.label}
