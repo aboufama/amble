@@ -1,6 +1,6 @@
 import { compileNeedsRequest, compileProject, inputHash, NO_ACCOUNT, piecesToWrite, WORLD_AIM, type BuildPreview, type CompileOptions } from './compiler/compile';
 import { startersGuide } from './compiler/starters';
-import { isPageGame, writeAhead } from './compiler/pageBuild';
+import { pageRules, writeAhead } from './compiler/pageBuild';
 import { pageNotes, type Ahead } from './compiler/page';
 import { drawModels } from './player/modelFrame';
 import { modelKey } from './player/pageFrame';
@@ -17,8 +17,8 @@ import type { PlayerHost } from './player/host';
 import { findTarget, useStore } from './store';
 import { uniqueName } from './project/ids';
 import { block, workspace, type JsonBlock } from './project/defaults';
-import { applyDial, projectDial, projectStyle, withBlockBelow, withStyle } from './project/controls';
-import { gameMap } from './project/gameMap';
+import { applyDial, projectDial, projectStyle, withBlockBelow, withoutFailedWish, withStyle } from './project/controls';
+import { gameMap, is3d } from './project/gameMap';
 import { UNTITLED } from './project/idea';
 import { pickFile } from './project/importers';
 import { readProjectFile } from './project/persistence';
@@ -116,6 +116,9 @@ let lastPreviewKey = '';
 
 /** Shows the current project on the stage without running it (skipped when nothing visible changed). */
 export function previewProject(project: Project, force = false): void {
+  // A change of world can leave the previous build attached until the new one passes its trial.
+  // Never send that build's costumes to the other runtime.
+  if (project.compiled && project.compiled.mode !== project.mode) return;
   const key = packageKey(project);
   if (!force && key === lastPreviewKey) return;
   lastPreviewKey = key;
@@ -152,7 +155,10 @@ let accountTimer: number | null = null;
 
 useStore.subscribe((s, prev) => {
   // Opening another project stops a build of the one before.
-  if (s.projectLoads !== prev.projectLoads) controller?.abort();
+  if (s.projectLoads !== prev.projectLoads) {
+    lastWish = null;
+    controller?.abort();
+  }
   // A new key or sign-in: words that were waiting for one build quietly.
   if (prev.needsAccount && !s.needsAccount) {
     if (accountTimer !== null) window.clearTimeout(accountTimer);
@@ -197,7 +203,7 @@ export function onBuilt(fn: (b: Built) => void): () => void {
 }
 
 /** The last change typed: its rule's words, the author's words, the character it was aimed at, and the game before it. */
-let lastWish: { rule: string; words: string; aim?: string; aimAt?: string; before: Project; picture?: Promise<string | null>; /** A change typed in the change bar: if it doesn't build, its rule is taken back out. */ undo?: boolean } | null = null;
+let lastWish: { rule: string; words: string; aim?: string; aimAt?: string; before: Project; picture?: Promise<string | null>; /** A change typed in the change bar: if it doesn't build, its rule is taken back out. */ undoBlockId?: string } | null = null;
 
 /** What made this build, in a few words: the change typed, the idea, or the blocks' words. */
 function buildWords(building: Array<{ targetId: string; words: string }>, idea: string | null): { words: string; aim?: string; aimAt?: string; before?: Project; picture?: Promise<string | null> } {
@@ -253,6 +259,7 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
       });
   /** After this build: the flag was pressed for blocks that changed while it ran, so build those and play. */
   let playAgain = false;
+  let editedDuringBuild = false;
   /** Something to note in the trace once the game is built. */
   let afterBuild: (() => void) | null = null;
   // A whole new game from an idea: the author is asked a few open questions first, and the game is
@@ -278,7 +285,7 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
         style: projectStyle(project),
         // A 3D game starts being written the moment its questions are up: from the idea alone, with the answers added after.
         onQuestions: (questions) => {
-          if (!harness().writeAhead || !isPageGame(project) || ahead) return;
+          if (!harness().writeAhead || !is3d(project) || ahead) return;
           const preview: BuildPreview = { drawings: [], cast: [], notes: [] };
           const show = () => {
             seed = { cast: [...(preview.cast ?? [])], drawings: [...preview.drawings], notes: [...(preview.notes ?? [])] };
@@ -296,7 +303,7 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
               traceEvent('writing ahead', questions.map((q) => q.ask));
               const writing = writeAhead({
                 idea: idea!,
-                rules: [],
+                rules: pageRules(project),
                 questions: questions.map((q) => q.ask),
                 transport: t,
                 settings: effectiveSettings(store.settings, t),
@@ -309,19 +316,20 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
                     preview.cast = info.characters.map((c) => ({ name: c.name, description: c.role, x: 0, y: 0 }));
                     show();
                   },
-                  icon: (name, svg) => draw({ target: name, name: 'portrait', kind: 'costume', svg, done: true }),
                 },
               });
-              // Written before the answers are in: its characters' own 3D models go on the map in place of their flat portraits.
+              // Written before the answers are in: its characters' own 3D models go straight onto the map.
               void writing.page.then(async (page) => {
                 if (!page || signal.aborted) return;
                 const pictures = await drawModels(page, signal);
-                if (signal.aborted || useStore.getState().projectLoads !== loads || !Object.keys(pictures).length) return;
+                const current = useStore.getState();
+                if (signal.aborted || current.projectLoads !== loads || current.compile.status !== 'running' || !Object.keys(pictures).length) return;
                 for (const c of preview.cast ?? []) {
                   const url = pictures[modelKey(c.name)];
                   if (url) draw({ target: c.name, name: 'portrait', kind: 'costume', svg: '', url, done: true });
                 }
-                useStore.getState().setModels(project.id, pictures);
+                // Only seed an unbuilt game's portraits. A late draft must never replace the finished page.
+                if (!current.project.compiled?.page) current.setModels(project.id, pictures);
               });
               return writing;
             })(),
@@ -367,7 +375,10 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
   // (The older way of asking, with choices while the game is written, is for builds that ask nothing first: a game made again keeps its answers and asks nothing.)
   const picks = idea && !first && kept === undefined ? askPlayer(idea, store.settings, controller.signal) : undefined;
   const made = instant ? null : buildWords(building, idea);
+  const wish = lastWish && made?.before === lastWish.before ? lastWish : null;
+  if (wish) lastWish = null;
   const done = (compiled: CompiledGame, wrote = true) => {
+    if (wrote && controller?.signal.aborted) throw new DOMException('Stopped', 'AbortError');
     // Another project was opened meanwhile: this build was for the one before.
     if (useStore.getState().projectLoads !== loads) return;
     useStore.getState().update((p) => {
@@ -376,7 +387,7 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
       if (compiled.title && (!p.title.trim() || p.title === UNTITLED)) {
         p.title = compiled.title;
         // (The name is part of what a build reads: this build stays the build of the named project.)
-        p.compiled.inputHash = inputHash(p as Project);
+        p.compiled.inputHash = inputHash({ ...project, title: compiled.title });
       }
     });
     useStore.getState().setCompile({ status: 'done', progress: null, building: [], forPlay: false });
@@ -388,8 +399,8 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
     // A quiet build only shows the new version on the stage, unless the flag was pressed meanwhile.
     // Blocks may have changed while it ran: then the flag builds those first, instead of playing the old ones.
     flushBlocks();
-    const stale = needsCompile(useStore.getState().project);
-    if (playWhenBuilt && stale) playAgain = true;
+    editedDuringBuild = needsCompile(useStore.getState().project);
+    if (playWhenBuilt && editedDuringBuild) playAgain = true;
     else if (playWhenBuilt) runGame();
     else if (useStore.getState().run.state !== 'running') previewProject(useStore.getState().project, true);
     playWhenBuilt = false;
@@ -442,9 +453,9 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
       const message = (err instanceof Error ? err.message : String(err)).replace(/\s*(?:Manage it using\s*)?https?:\/\/\S+/gi, '').trim();
       s.setCompile({ status: 'error', progress: null, error: message, building: [], forPlay: false, failed: building });
       // A change that didn't build is taken back out, so the game that was there still plays (the flag would otherwise build the change again, every time).
-      const undone = lastWish;
-      if (undone?.undo && building.some((b) => b.words.includes(undone.rule)) && s.projectLoads === loads && s.project.compiled?.code.length && live?.targetId() !== s.project.stage.id) {
-        s.update((p) => void (p.stage.blocks = undone.before.stage.blocks));
+      const undo = wish?.undoBlockId;
+      if (undo && s.projectLoads === loads && s.project.compiled?.code.length && live?.targetId() !== s.project.stage.id) {
+        s.update((p) => void (p.stage.blocks = withoutFailedWish(p.stage.blocks, undo, wish.rule)));
       }
     }
   } finally {
@@ -458,7 +469,8 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
   if (playAgain) startGame();
   // Words typed while this build ran build quietly too (after a successful build only, so a failing one doesn't repeat).
   // Only if there are some now: a drawing deleted after the build waits for the flag, as it always does.
-  else if (useStore.getState().compile.status === 'done' && useStore.getState().projectLoads === loads && compileNeedsRequest(useStore.getState().project)) scheduleQuietBuild();
+  // A piece still missing after repair also needs a request. Never retry that same input in a loop.
+  else if (editedDuringBuild && useStore.getState().compile.status === 'done' && useStore.getState().projectLoads === loads && compileNeedsRequest(useStore.getState().project)) scheduleQuietBuild();
 }
 
 let quietTimer: number | null = null;
@@ -476,15 +488,23 @@ function scheduleQuietBuild(): void {
 }
 
 /** Builds what changed without starting the game (e.g. to export it), and returns the project as built. */
-export async function buildNow(): Promise<Project> {
+export async function buildNow(action: 'exported' | 'shared' = 'exported'): Promise<Project> {
   flushBlocks();
-  while (controller) await new Promise((r) => window.setTimeout(r, 100));
+  const loads = useStore.getState().projectLoads;
+  const checkProject = () => {
+    if (useStore.getState().projectLoads !== loads) throw new Error(`The open game changed, so it wasn't ${action}.`);
+  };
+  while (controller) {
+    await new Promise((r) => window.setTimeout(r, 100));
+    checkProject();
+  }
   const s = useStore.getState();
   if (needsCompile(s.project) || (compileNeedsRequest(s.project) && !s.needsAccount)) await compile(undefined, { play: false });
+  checkProject();
   const after = useStore.getState();
   // Exporting a game that didn't build would quietly ship the last version (or nothing).
-  if (after.compile.status === 'error') throw new Error(`The game didn't build, so it wasn't exported: ${after.compile.error ?? 'unknown problem'}`);
-  if (needsCompile(after.project)) throw new Error("The game didn't finish building, so it wasn't exported. Try again.");
+  if (after.compile.status === 'error') throw new Error(`The game didn't build, so it wasn't ${action}: ${after.compile.error ?? 'unknown problem'}`);
+  if (needsCompile(after.project) || compileNeedsRequest(after.project)) throw new Error(`The game didn't finish building, so it wasn't ${action}. Try again.`);
   return after.project;
 }
 
@@ -527,7 +547,7 @@ let selfFixTimer: ReturnType<typeof setTimeout> | null = null;
 export function gameWentWrong(): void {
   const s = useStore.getState();
   const id = s.project.id;
-  if (selfFixTimer || controller || s.needsAccount || !isPageGame(s.project) || !s.project.compiled?.page) return;
+  if (selfFixTimer || controller || s.needsAccount || !is3d(s.project) || !s.project.compiled?.page) return;
   if ((selfFixed.get(id) ?? 0) >= SELF_FIXES) return;
   selfFixTimer = setTimeout(() => {
     selfFixTimer = null;
@@ -752,10 +772,10 @@ export function addWish(words: string, aim: string | null = useStore.getState().
   const text = aim ? `${world ? 'The world' : aim}: ${said}` : said;
   // The stage as it is now pictures the game before the change (its first version, if it has none yet).
   const picture = store.versions.length ? undefined : (player?.snapshot() ?? undefined);
-  lastWish = { rule: text, words: said, ...(aim ? { aim, aimAt: world ? WORLD_AIM : aim } : {}), before: store.project, picture, undo: true };
+  const rule = block('ga_rule', { RULE: text });
+  lastWish = { rule: text, words: said, ...(aim ? { aim, aimAt: world ? WORLD_AIM : aim } : {}), before: store.project, picture, undoBlockId: rule.id };
   store.setWish({ words: said, aim });
   const stageId = store.project.stage.id;
-  const rule = block('ga_rule', { RULE: text });
   if (live?.targetId() === stageId) live.append(rule);
   else store.update((p) => void (p.stage.blocks = withBlockBelow(p.stage.blocks, rule)));
   startGame();

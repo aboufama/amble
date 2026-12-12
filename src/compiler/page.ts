@@ -6,7 +6,7 @@
  *
  *   <title>             the game's name
  *   #amble-game         JSON: how to play, the world, and each character (its part, what it does, who it meets)
- *   #amble-icons        an SVG <symbol> per character: its portrait, for the map while the page is written
+ *   #amble-icons        optional SVG portraits from older builds
  *
  * and its script names the function that builds each character (window.ambleModels), so the map can
  * show the game's own 3D models once the page runs (the frame draws them: src/player/pageFrame.ts).
@@ -55,9 +55,7 @@ const START = `# What the page starts with (Amble reads these as you write them,
      "world": { "name": the place's name, "does": [2 or 3 things about it, 2 to 4 words each] },
      "characters": [ { "name": one or two words, "role": its part, 1 to 3 words a kid would say ("you", "chases you", "the prize", "the boss"), "does": [2 or 3 things it does, 2 to 4 words each], "meets": [ { "who": another character's name, "then": what happens and then its score or effect after a colon ("catches you: -1 heart", "collects it: +1") } ] } ] }
    Every kind of thing that acts in the game is a character: the player first, at most 8. Scenery is not. Each meeting is told once, by the one that does it.
-3. First in the <body>: <svg id="amble-icons" width="0" height="0" style="position:absolute" aria-hidden="true"> with one <symbol data-name="the character's name" viewBox="0 0 64 64"> per character: its portrait, flat, in the same shapes and colours as its 3D model, bold and simple, filling the box.
-Then the rest: the styles, the HUD, the game.
-4. In the game's script, each character is built by a function of its own. It takes nothing, returns a new THREE.Group with the whole character in it (standing on y = 0, its face and front toward +Z, at the size it has in the game) and touches nothing else: no scene.add, no game state. It is built as a skeleton: every part that moves hangs from a joint, an empty THREE.Group placed where the part is attached (the shoulder, the hip, the neck, the base of the tail, a wheel's hub), with the part's meshes as its children reaching away from it, and joints hang from joints. group.userData.rig = { type: 'biped' | 'quadruped' | 'vehicle' | 'flyer' | 'other', joints: { name: thatGroup } } (hips, chest, head, jaw, shoulderL, elbowL, handL, hipL, kneeL, tail1, wingL, wheelFL, propeller... and R for each L), and group.userData.animate = (t, speed) => { ... } turns joints only: an idle that is alive, blending as speed goes from 0 to 1 into its way of going (a stride, a spin, a flap, a lean). The game makes its characters by calling these same functions, calls animate on each every frame, and plays its own moves (a strike, a hit, a jump) by turning the same joints. Right after them, when the script first runs (not when the game starts): window.ambleModels = { "the character's name": itsFunction, ... } with every name in "characters". Amble calls each one and draws what it returns on the map, so the map shows the game's real models.`;
+3. The editor renders the characters directly from the game. Skip separate SVG portraits. In the game's script, each character is built by a function of its own. It takes nothing, returns a new THREE.Group with the whole character in it (standing on y = 0, its face and front toward +Z, at the size it has in the game) and touches nothing else: no scene.add, no game state. It is built as a skeleton: every part that moves hangs from a joint, an empty THREE.Group placed where the part is attached (the shoulder, the hip, the neck, the base of the tail, a wheel's hub), with the part's meshes as its children reaching away from it, and joints hang from joints. group.userData.rig = { type: 'biped' | 'quadruped' | 'vehicle' | 'flyer' | 'other', joints: { name: thatGroup } } (hips, chest, head, jaw, shoulderL, elbowL, handL, hipL, kneeL, tail1, wingL, wheelFL, propeller... and R for each L), and group.userData.animate = (t, speed) => { ... } turns joints only: an idle that is alive, blending as speed goes from 0 to 1 into its way of going (a stride, a spin, a flap, a lean). The game makes its characters by calling these same functions, calls animate on each every frame, and plays its own moves (a strike, a hit, a jump) by turning the same joints. Right after them, when the script first runs (not when the game starts): window.ambleModels = { "the character's name": itsFunction, ... } with every name in "characters". Amble calls each one and draws what it returns on the map, so the map shows the game's real models.`;
 
 export const PAGE_SYSTEM = `You make complete, polished, original 3D browser games for Amble, a game maker for kids. A child gave you their idea; you write the game they pictured as ONE self-contained HTML page with Three.js. It should look and feel like a real game someone would want to keep playing, not a tech demo.
 
@@ -102,7 +100,7 @@ what they become
 - Never the whole page again, unless the change truly rewrites most of it: then reply with the whole HTML document, starting with <!doctype html>.
 
 # Keep the page true
-- Its start is what Amble shows of the game: the "amble-game" JSON (how to play, the world, each character with what it does and who it meets) and the "amble-icons" symbols (a portrait per character, data-name its name). Keep them in step with the game: a new character gets an entry and a symbol, one that is removed loses both, one that looks different gets a new portrait.
+- Keep the "amble-game" JSON (how to play, the world, each character with what it does and who it meets) in step with the game. Match each character name exactly in window.ambleModels.
 - window.ambleModels names the function that builds each character (it takes nothing, returns a new THREE.Group with the character facing +Z, and touches nothing else): Amble draws those on the map. A character is a skeleton of joints (empty groups where its parts are attached, in userData.rig.joints) with userData.animate(t, speed); one you add or reshape is built the same way, sculpted from extruded outlines, lathes and tubes, not stacked balls. Keep it in step too: a new character gets a function and an entry, one that is removed loses its entry. A page without window.ambleModels gets one with your edits when its characters are already built by functions like that; otherwise leave it out.
 ${RULES}
 - What you add is held to the game's own standard. Few words on screen: a card is a heading and the one line that is needed, with no subtitles, taglines, tips or labels above headings. Effects are layered and impressive (a core, embers, smoke, debris, a flare of light, a sound), never a few plain dots. Every new meeting between two things gets an effect of its own, however small, and a sound.
@@ -136,7 +134,7 @@ Their answers are added to the game after you finish, as changes to your page. S
 
 /** The author's answers, as a change to a game written before they gave them. */
 export function answersChange(answers: string): string {
-  return `Before this game was finished, its author answered these questions about it, in their own words. Build every answer in, plainly and generously: they are what makes this game theirs (their names, powers, places and twists). Where an answer is about a character or the world, the "amble-game" notes and the portraits follow it too.\n${answers}`;
+  return `Before this game was finished, its author answered these questions about it, in their own words. Build every answer in, plainly and generously: they are what makes this game theirs (their names, powers, places and twists). Where an answer is about a character or the world, the "amble-game" notes and the models follow it too.\n${answers}`;
 }
 
 /** The message for a change (or a fix): the page, and what is asked. */
@@ -248,6 +246,7 @@ export function watchPage(on: { title?(title: string): void; game?(info: Omit<Pa
         if (manifest) on.game?.(manifest);
       }
     }
+    if (!on.icon) return;
     const all = [...soFar.matchAll(SYMBOL)];
     for (; icons < all.length; icons++) {
       const s = all[icons];

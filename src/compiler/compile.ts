@@ -1,9 +1,10 @@
 import { AiError, CHATGPT_MODEL_NAME, chatJson, effectiveSettings, isRoutedModel, parseJsonReply, resolveTransport, type AiSettings, type Transport } from './openai';
 import { fetchCodexStatus } from './chatgpt';
-import { classNameFor, classNames, EDITS_GUIDE, freedomSize, piecesSystemPrompt, piecesUserPrompt, type PieceTask } from './prompt';
-import { planTarget, type PieceRequest, type TargetPlan } from './codegen';
+import { classNameFor, EDITS_GUIDE, freedomSize, piecesSystemPrompt, piecesUserPrompt, type PieceTask } from './prompt';
+import type { TargetPlan } from './codegen';
 import { checkPiece } from './pieces';
-import { serializeBlocks } from './serialize';
+import { briefChanged, briefOf, inputHash, piecesInUse, planProject, styleOf } from './plan';
+export { compileNeedsRequest, inputHash, piecesToWrite } from './plan';
 import { EDITS_SCHEMA, EDITS_STREAM_SCHEMA, PIECES_SCHEMA, type AssetRequest, type CodeEdit, type PiecesReply } from './schema';
 import { instrumentTargetCode } from './transform';
 import { svgFromDataUrl } from '../project/images';
@@ -16,13 +17,13 @@ import { writeGameSplit } from './split';
 import { writeGameFanout } from './fanout';
 import { answersGuide, ASKING_GUIDE } from './ask';
 import { creativeSeed, sparksGuide } from './sparks';
-import { buildPageGame, isPageGame } from './pageBuild';
+import { buildPageGame } from './pageBuild';
 import { leanHeaderSchema, parseSections, SECTIONS_GUIDE, sectionsStart, watchSections } from './lean';
 import { LEAN_GUIDE_3D, LEAN_SCHEMA_3D } from './lean';
 import { CAST_SCHEMA, CAST_WRITER_GUIDE, CAST_WRITER_GUIDE_SLIM, castWriterPart, fromLean, headerAssets, LEAN_GUIDE, LEAN_GUIDE_SPRITES_FIRST, leanSchema, watchLean, type LeanHeader, type LeanReply } from './lean';
 import { artBrief, styleWords } from '../project/styles';
-import { cleanNotes, mapAfterBuild } from '../project/gameMap';
-import { hashString, uid } from '../project/ids';
+import { cleanNotes, is3d, mapAfterBuild } from '../project/gameMap';
+import { uid } from '../project/ids';
 import type { Ahead } from './page';
 import type { CompiledAsset, CompiledCode, CompiledGame, CompiledPiece, CompiledQuestion, CompiledSprite, MapNote, Project } from '../project/types';
 
@@ -170,81 +171,6 @@ const STREAM_SCHEMA = (() => {
   return { ...PIECES_SCHEMA, required: [...first, ...PIECES_SCHEMA.required.filter((k) => !first.includes(k))], properties: { title, howToPlay, assets, ...rest } };
 })();
 
-/** Everything the compiler reads from a project; changes here mean the game needs compiling again. */
-export function inputHash(project: Project): string {
-  const t = (x: Project['stage'] | Project['sprites'][number]) => ({
-    n: x.name,
-    d: x.description,
-    // What the compiler sees, so moving scripts around or loose blocks don't call for a compile.
-    b: serializeBlocks(x.blocks).text,
-    v: x.kind === 'sprite' ? (x.variables ?? []) : [],
-    c: x.costumes.map((c) => [c.name, c.kind, c.kind === 'image' ? [c.width, c.height] : 0]),
-    s: x.sounds.map((s) => s.name),
-    p: x.kind === 'sprite' ? [x.x, x.y, x.z, x.size, x.direction, x.visible, x.rotationStyle] : 0,
-  });
-  // e: the engine the game was built for (Phaser now): a game built for another one builds again.
-  // d: the dial (how much of the game the compiler makes). Projects from before the dial have none, and hash as they did.
-  return hashString(JSON.stringify({ e: 'phaser', m: project.mode, t: project.title, n: project.notes, v: project.variables ?? [], s: t(project.stage), sp: project.sprites.map(t), d: project.dial }));
-}
-
-function planProject(project: Project): TargetPlan[] {
-  const names = classNames(project);
-  return [project.stage, ...project.sprites].map((t) => planTarget(project, t, names.get(t.id)!));
-}
-
-/** Every piece in use, once each. */
-function piecesInUse(plans: TargetPlan[]): PieceRequest[] {
-  const seen = new Map<string, PieceRequest>();
-  for (const p of plans) for (const r of p.pieces) if (!seen.has(r.key)) seen.set(r.key, r);
-  return [...seen.values()];
-}
-
-/** The brief (game, made for, art style): everything the words are written to fit. */
-function briefOf(plans: TargetPlan[]): string {
-  return plans.flatMap((p) => p.brief).join('\n');
-}
-
-/** The art style, which the compiler's own art is made in. */
-function styleOf(plans: TargetPlan[]): string {
-  return plans
-    .flatMap((p) => p.brief)
-    .filter((line) => line.startsWith('art style:'))
-    .join('\n');
-}
-
-/** The brief changed since the last compile (games compiled before briefs were kept don't know). */
-function briefChanged(previous: CompiledGame | null, plans: TargetPlan[]): boolean {
-  return previous?.brief !== undefined && previous.brief !== briefOf(plans);
-}
-
-/**
- * Does compiling need a compile request? New or changed words do, and so does a new brief (the
- * words already written may need to change to fit it). Otherwise compiling is instant and works
- * offline (no key or sign-in needed).
- */
-export function compileNeedsRequest(project: Project): boolean {
-  // Compiled art or sounds were deleted: they're made again.
-  if (project.compiled?.remake?.length) return true;
-  const plans = planProject(project);
-  const inUse = piecesInUse(plans);
-  if (project.compiled && !project.compiled.pieces) return inUse.length > 0;
-  const known = new Set((project.compiled?.pieces ?? []).map((p) => p.key));
-  if (inUse.some((r) => !known.has(r.key))) return true;
-  return inUse.length > 0 && briefChanged(project.compiled, plans);
-}
-
-/**
- * The words a compile request would write now, for showing them being built: new or changed words,
- * or every word when the brief changed, everything is written again (`all`), or older games kept no pieces.
- */
-export function piecesToWrite(project: Project, all = false): Array<Pick<PieceRequest, 'targetId' | 'words'>> {
-  const plans = planProject(project);
-  const inUse = piecesInUse(plans);
-  const known = new Set((project.compiled?.pieces ?? []).map((p) => p.key));
-  const every = all || (project.compiled && !project.compiled.pieces) || briefChanged(project.compiled, plans);
-  return inUse.filter((r) => every || !known.has(r.key)).map((r) => ({ targetId: r.targetId, words: r.words }));
-}
-
 /** The targets that problems mention ("Amble (when ⚑ clicked): ..."); all of them when none match. */
 function targetsInProblems(plans: TargetPlan[], problems: string[]): Set<string> {
   const names = new Set<string>();
@@ -310,7 +236,10 @@ function applyEdits(reply: PiecesReply, edits: CodeEdit[], project: Project, rev
     const where = String(e.in ?? '').trim();
     const find = String(e.find ?? '');
     const replace = String(e.replace ?? '');
-    if (!find.trim()) continue;
+    if (!find.trim()) {
+      missed.push(`in ${where || 'the code'}: the text to find was empty`);
+      continue;
+    }
     const task = revisable.find((t) => t.id === where);
     const sprite = task ? undefined : compiled?.sprites.find((s) => s.name === where);
     const places: Array<{ code: string; set: (code: string) => void }> = task
@@ -499,7 +428,7 @@ async function writePieces(
     const failed: Array<{ task: PieceTask; error: string }> = [];
     for (const task of which) {
       const raw = byId.get(task.id);
-      if (raw === undefined) {
+      if (raw === undefined || (task.request.kind === 'game' && !raw.trim())) {
         failed.push({ task, error: 'it was missing from the reply' });
         continue;
       }
@@ -553,12 +482,14 @@ async function writePieces(
   lean = false;
   if (editing) {
     // Edits become the whole new code of what they change (as if it had been written out again).
-    let missed = applyEdits(reply, reply.edits ?? [], project, revisable, written);
+    const missed = applyEdits(reply, reply.edits ?? [], project, revisable, written);
     if (missed.length) {
       opts.onProgress?.({ stage: 'repairing', message: 'Fixing an edit' });
       const again = await ask(`${user}\n\n## Edits that didn't apply\n${missed.map((m) => `- ${m}`).join('\n')}\nThe "find" text must be copied exactly from the code above (as it is now: your other edits are made). Send only those edits again, and leave "pieces" and "sprites" empty.`);
-      missed = applyEdits(reply, again.edits ?? [], project, revisable, written);
-      for (const m of missed) warnings.push(`A change couldn't be made: ${m}`);
+      const retry = again.edits ?? [];
+      if (!retry.length || applyEdits(reply, retry, project, revisable, written).length) {
+        throw new AiError("That change couldn't be applied completely. Try saying it another way.");
+      }
     }
   }
   opts.onProgress?.({ stage: 'checking', message: 'Checking the code' });
@@ -569,7 +500,12 @@ async function writePieces(
     const raw = replied.get(r.id);
     if (raw === undefined || !raw.trim()) continue;
     const checked = checkPiece(r.request.kind, raw);
-    if ('error' in checked || checked.code === written.get(r.request.key)?.code) continue;
+    if ('error' in checked) {
+      // An optional rewrite can be skipped safely. Keep the working code and tell the author.
+      warnings.push(`Kept the previous code for ${r.request.targetName} because its rewrite did not compile.`);
+      continue;
+    }
+    if (checked.code === written.get(r.request.key)?.code) continue;
     code.set(r.request.key, checked.code);
     revised.push(`${r.request.targetName}: ${r.request.block}`);
   }
@@ -598,6 +534,15 @@ async function writePieces(
     reply.assets = [...(reply.assets ?? []), ...(second.assets ?? [])];
     reply.warnings = [...(reply.warnings ?? []), ...(second.warnings ?? [])];
     reply.questions = [...(reply.questions ?? []), ...(second.questions ?? [])];
+  }
+  if (failed.some((f) => f.task.request.kind === 'game') || (failed.length && editing)) {
+    throw new AiError("The game code was still incomplete after repair. Press Play to try again.");
+  }
+  for (const { name } of brokenSprites) {
+    const fixed = reply.sprites.find((sp) => String(sp.name).trim() === name);
+    if (instrumentTargetCode(String(fixed?.code ?? ''), 'sprite').errors.length) {
+      throw new AiError(`The code for ${name} still didn't work after repair. Press Play to try again.`);
+    }
   }
   for (const f of failed) warnings.push(`${f.task.request.targetName}: couldn't compile "${f.task.request.block}" (${f.error}). It does nothing for now.`);
   return { code, reply, revised };
@@ -1039,7 +984,7 @@ export async function compileProject(project: Project, options: CompileOptions):
   const brief = briefOf(plans);
   const style = styleOf(plans);
   // A 3D game is a page the model writes whole (page.ts): its own build.
-  if (isPageGame(project)) {
+  if (is3d(project)) {
     const game = await buildPageGame(project, opts, {
       previous: previous ?? null,
       fresh,

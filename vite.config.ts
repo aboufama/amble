@@ -228,6 +228,8 @@ export default defineConfig(({ mode }) => {
     base: './',
     plugins: [react(), playerRuntime(), threeForPages(), openaiProxy(env)],
     server: {
+      // A dependency refresh during a test would navigate away from the game under test.
+      ...(env.AMBLE_E2E === '1' ? { hmr: false as const } : {}),
       headers: SITE_HEADERS,
       // Benchmarks serve over HTTPS (so HTTP/2, like the hosted site, without browsers' six requests at a time
       // per site over HTTP/1.1): AMBLE_DEV_CERT and AMBLE_DEV_KEY name a certificate and its key.

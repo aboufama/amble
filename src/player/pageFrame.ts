@@ -36,7 +36,12 @@ const SHIM = `(() => {
   for (const name of ['localStorage', 'sessionStorage']) { try { Object.defineProperty(window, name, { value: memory(), configurable: true }); } catch (e) {} }
   // A picture of the stage can be taken at any time: WebGL keeps what it drew.
   const getContext = HTMLCanvasElement.prototype.getContext;
-  HTMLCanvasElement.prototype.getContext = function (type, attrs) { return getContext.call(this, type, /webgl/.test(String(type)) ? Object.assign({}, attrs, { preserveDrawingBuffer: true }) : attrs); };
+  const initialized = new WeakSet();
+  HTMLCanvasElement.prototype.getContext = function (type, attrs) {
+    const ctx = getContext.call(this, type, /webgl/.test(String(type)) ? Object.assign({}, attrs, { preserveDrawingBuffer: true }) : attrs);
+    if (ctx) initialized.add(this);
+    return ctx;
+  };
   // Stopped, the page's frames wait (after the first few, which draw the stage) and its sound is quiet.
   let running = RUN;
   let drawn = 0;
@@ -94,7 +99,10 @@ const SHIM = `(() => {
   }
   const picture = (id) => {
     let best = null;
-    for (const c of document.querySelectorAll('canvas')) if (c.width * c.height > 4 && (!best || c.width * c.height > best.width * best.height)) best = c;
+    for (const c of document.querySelectorAll('canvas')) {
+      if (fast > 1 && (!initialized.has(c) || !c.clientWidth || !c.clientHeight || getComputedStyle(c).visibility === 'hidden')) continue;
+      if (c.width * c.height > 4 && (!best || c.width * c.height > best.width * best.height)) best = c;
+    }
     let url = null;
     try {
       if (best) {
@@ -205,7 +213,7 @@ const SHIM = `(() => {
   // (Escape leaves full screen: the editor can't hear keys pressed in here, so it is told.)
   window.addEventListener('keydown', (e) => { if (e.key === 'Escape') post({ type: 'escape' }); }, true);
   post({ type: 'hello' });
-  window.addEventListener('load', () => { post({ type: 'loaded' }); post({ type: 'status', state: running ? 'running' : 'idle' }); if (running) window.focus(); if (wantModels) setTimeout(() => askModels(0), 0); });
+  window.addEventListener('load', () => { post({ type: 'loaded' }); post({ type: 'status', state: running ? 'running' : 'idle' }); if (running && fast === 1) window.focus(); if (wantModels) setTimeout(() => askModels(0), 0); });
 })();`;
 
 /** The name a character's model picture goes by. */

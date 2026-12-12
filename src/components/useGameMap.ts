@@ -8,8 +8,8 @@ const NONE: Record<string, string> = {};
 
 /**
  * The game's map as the editor shows it. A 3D world's picture is the version's snapshot of it being
- * played, and a 3D game's characters are its own models, as its page drew them on the stage (until
- * then, and for a game that names no models, the flat portraits the page came with).
+ * played. Keep 2D costumes out of every 3D character surface, including the change bar and sheet.
+ * A missing portrait reserves space until the page supplies a rendered model.
  */
 export function useGameMap(): MapCharacter[] {
   const project = useStore((s) => s.project);
@@ -17,10 +17,10 @@ export function useGameMap(): MapCharacter[] {
   const models = useStore((s) => (s.models.game === s.project.id && is3d(s.project) ? s.models.pictures : NONE));
   return useMemo(() => {
     const map = gameMap(project, snapshot);
-    if (models === NONE) return map;
+    if (!is3d(project)) return map;
     return map.map((c) => {
-      const model = c.world ? undefined : models[modelKey(c.name)];
-      return model ? { ...c, picture: model } : c;
+      if (c.world) return c;
+      return { ...c, picture: models[modelKey(c.name)] ?? '' };
     });
   }, [project, snapshot, models]);
 }

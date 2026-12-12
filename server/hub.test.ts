@@ -49,6 +49,21 @@ describe('the hub', () => {
     expect(new Uint8Array(await thumb.arrayBuffer())).toEqual(JPEG);
   });
 
+  it('reads other instances’ shares and removals even after a recent local write', async () => {
+    const { store, opts } = options();
+    const other = { ...opts, store: { ...store } };
+    const publish = (owner: HubOptions, title: string) =>
+      handleHubApi(own('', { method: 'POST', body: form({ project: game(title), title }) }), owner);
+    await publish(opts, 'Sun');
+    const { id, key } = await (await publish(other, 'Moon')).json();
+    const listing = await handleHubApi(own('?after=42'), opts);
+    expect(listing.headers.get('cache-control')).toBe('no-store');
+    expect((await listing.json()).projects).toHaveLength(2);
+    expect((await handleHubApi(own('/' + id), opts)).status).toBe(200);
+    await handleHubApi(own('/' + id, { method: 'DELETE', headers: { 'x-amble-key': key } }), other);
+    expect((await (await handleHubApi(own(''), opts)).json()).projects).toHaveLength(1);
+  });
+
   it('lets only the browser that shared a game change or remove it (or the admin)', async () => {
     const { opts } = options();
     const { id, key } = await (await handleHubApi(own('', { method: 'POST', body: form({ project: game() }) }), opts)).json();

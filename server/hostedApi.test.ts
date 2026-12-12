@@ -387,3 +387,20 @@ describe('waiting for a model that thinks for a long time', () => {
     }
   });
 });
+
+it('cancels the provider if the browser stops reading before generation starts', async () => {
+  const aborted = vi.fn();
+  const { opts } = hosted({
+    fetch: async (_, init) => new Promise<Response>((_, reject) => {
+      init!.signal!.addEventListener('abort', () => {
+        aborted();
+        reject(new DOMException('Stopped', 'AbortError'));
+      });
+    }),
+  });
+  const response = await handleAmbleApi(own('/api/openai/chat/completions', chat()), opts);
+  const reader = response.body!.getReader();
+  await reader.read(); // initial heartbeat
+  await reader.cancel();
+  await vi.waitFor(() => expect(aborted).toHaveBeenCalledTimes(1));
+});

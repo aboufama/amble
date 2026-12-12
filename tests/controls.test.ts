@@ -4,7 +4,7 @@ import { planTarget, projectFreedom } from '../src/compiler/codegen';
 import { compileNeedsRequest, inputHash } from '../src/compiler/compile';
 import { classNames, piecesSystemPrompt, piecesUserPrompt } from '../src/compiler/prompt';
 import { isDisabled, serializeBlocks, topBlocks } from '../src/compiler/serialize';
-import { DEFAULT_DIAL, DIAL_STOPS, applyDial, projectDial, projectIdea, projectStyle, withStyle } from '../src/project/controls';
+import { DEFAULT_DIAL, DIAL_STOPS, applyDial, projectDial, projectIdea, projectStyle, withoutFailedWish, withStyle } from '../src/project/controls';
 import { block, newProject, workspace } from '../src/project/defaults';
 import { ideaProject } from '../src/project/idea';
 import { STYLE_PRESETS, presetOf } from '../src/project/styles';
@@ -344,4 +344,12 @@ describe('the idea of a project', () => {
     none.stage.blocks = workspace(block('br_game', { WHAT: '  ' }), block('br_audience', { WHO: 'kids' }));
     expect(projectIdea(none)).toBe('');
   });
+});
+
+it('rolls back only the failed rule and keeps later edits, including edits to that rule', () => {
+  const wish = block('ga_rule', { RULE: 'jump' });
+  const other = block('ga_rule', { RULE: 'jump' });
+  const state = workspace(wish, other);
+  expect(topBlocks(withoutFailedWish(state, wish.id!, 'jump')).map((b) => b.id)).toEqual([other.id]);
+  expect(withoutFailedWish(state, wish.id!, 'jump higher')).toBe(state);
 });

@@ -42,6 +42,6 @@ export default defineConfig({
     url: `http://localhost:${port}`,
     reuseExistingServer: true,
     timeout: 60_000,
-    env: { OPENAI_API_KEY: '' },
+    env: { OPENAI_API_KEY: '', AMBLE_E2E: '1' },
   },
 });

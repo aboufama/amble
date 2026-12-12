@@ -141,6 +141,11 @@
   font-weight: var(--weight-regular);
 }
 
+.home-live {
+  margin-left: auto;
+  color: var(--ink-2);
+}
+
 .home-brand {
   display: flex;
   align-items: center;
@@ -161,6 +166,8 @@
 }
 
 .home-page {
+  position: relative;
+  z-index: 1;
   max-width: 1160px;
   margin: 0 auto;
   padding: var(--space-12) var(--space-8) var(--space-12);
@@ -754,7 +761,8 @@
 
 .home-section-actions {
   display: flex;
-  flex-wrap: wrap;
+  width: min(380px, 100%);
+  align-items: center;
   gap: var(--space-2);
 }
 
@@ -1705,93 +1713,13 @@
 
 
 
-/*
- * Home's background (HomeDoodles.tsx): game things drawn in one pen, with a marker tint printed a
- * little off the line. A band at the top of the page, behind it; it scrolls away with the page.
- * Three motions, each slow or small: the line boils (three drawings of it take turns), each drawing
- * drifts in its place, and a paper plane crosses now and then. All of it holds still for reduced motion.
- */
-.home-doodles {
-  --doodle-ink: color-mix(in srgb, var(--ink-1) 62%, transparent);
-  --doodle-a: #eab23a; /* marigold */
-  --doodle-b: #6aa7dc; /* sky */
-  --doodle-c: #78b56f; /* leaf */
-  --doodle-d: #e56f86; /* berry */
-  --doodle-tint: 0.5;
-  --boil: 0.72s;
-  position: absolute;
-  top: var(--topbar-h);
-  left: 0;
-  right: 0;
-  height: 470px;
-  overflow: hidden;
-  pointer-events: none;
-  z-index: 0;
-}
-
-:root[data-theme='dark'] .home-doodles {
-  --doodle-tint: 0.38;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .home-doodles {
-    --doodle-tint: 0.38;
-  }
-}
-
-.home-page {
-  position: relative;
-  z-index: 1;
-}
-
-.doodle {
-  position: absolute;
-  rotate: var(--turn);
-  animation: doodle-drift var(--drift) ease-in-out var(--late) infinite alternate;
-}
-
-.doodle svg {
-  display: block;
-  overflow: visible;
-}
-
-.doodle-line,
-.doodle-dot {
+.doodle-line {
   fill: none;
   stroke: var(--doodle-ink);
   stroke-width: 2.6;
   stroke-linecap: round;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
-}
-
-/* Every line is the same pen, whatever the size of its drawing. */
-.doodle .doodle-line,
-.doodle .doodle-dot,
-.doodle-plane .doodle-line {
-  stroke-width: 1.6px;
-}
-
-.doodle-dot {
-  fill: var(--doodle-ink);
-}
-
-/* Drawn in when the page opens: the line first, each drawing a moment after the last, then its tint. */
-.doodle .doodle-line {
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  animation: doodle-draw 700ms var(--ease-out) var(--draw-late) forwards;
-}
-
-.doodle .doodle-dot {
-  opacity: 0;
-  animation: doodle-show 200ms var(--ease-out) calc(var(--draw-late) + 500ms) forwards;
-}
-
-.doodle-tint {
-  stroke: none;
-  opacity: 0;
-  animation: doodle-tint 500ms var(--ease-out) calc(var(--draw-late) + 450ms) forwards;
 }
 
 .doodle-tint--a {
@@ -1805,218 +1733,6 @@
 }
 .doodle-tint--d {
   fill: var(--doodle-d);
-}
-
-/* The boil: one drawing of the three shows at a time. */
-.doodle-frame {
-  visibility: hidden;
-  animation: doodle-boil var(--boil) steps(1) var(--boil-late) infinite;
-}
-.doodle-frame--1 {
-  animation-delay: calc(var(--boil-late) - var(--boil) / 3);
-}
-.doodle-frame--2 {
-  animation-delay: calc(var(--boil-late) - var(--boil) * 2 / 3);
-}
-
-@keyframes doodle-boil {
-  0% {
-    visibility: visible;
-  }
-  33.4%,
-  100% {
-    visibility: hidden;
-  }
-}
-
-@keyframes doodle-draw {
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-@keyframes doodle-show {
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes doodle-tint {
-  to {
-    opacity: var(--doodle-tint);
-  }
-}
-
-@keyframes doodle-drift {
-  from {
-    translate: 0 0;
-    rotate: calc(var(--turn) - var(--sway));
-  }
-  to {
-    translate: var(--dx) var(--dy);
-    rotate: calc(var(--turn) + var(--sway));
-  }
-}
-
-/* The paper plane and its path, measured from the middle of the page's top. */
-.doodle-flight,
-.doodle-plane {
-  position: absolute;
-  top: 0;
-  left: 50%;
-}
-
-.doodle-flight {
-  overflow: visible;
-}
-
-.doodle-trail {
-  fill: none;
-  stroke: var(--doodle-ink);
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-dasharray: 0.1 9;
-  opacity: 0;
-}
-
-.home-doodles.flying .doodle-trail {
-  animation: doodle-trail 11s linear both;
-}
-
-.doodle-flown {
-  fill: none;
-  stroke: #fff;
-  stroke-width: 10;
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-}
-
-.home-doodles.flying .doodle-flown {
-  animation: doodle-flown 6.7s linear both;
-}
-
-.doodle-plane {
-  offset-rotate: auto;
-  offset-distance: 0%;
-  opacity: 0;
-}
-
-.home-doodles.flying .doodle-plane {
-  animation: doodle-fly 6.7s linear both;
-}
-
-.doodle-plane svg {
-  display: block;
-  overflow: visible;
-  translate: -50% -50%;
-}
-
-/* One flight: across in 6.7 s, the dotted path showing behind it, then the path fades. Between flights none of this runs. */
-@keyframes doodle-fly {
-  from {
-    offset-distance: 0%;
-    opacity: 1;
-  }
-  99% {
-    opacity: 1;
-  }
-  to {
-    offset-distance: 100%;
-    opacity: 0;
-  }
-}
-
-@keyframes doodle-flown {
-  from {
-    stroke-dashoffset: 1;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-@keyframes doodle-trail {
-  0%,
-  66% {
-    opacity: 0.8;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-
-/* Less room beside the idea box: fewer drawings, and the plane stays home on a phone. */
-@media (max-width: 1240px) {
-  .doodle--wide {
-    display: none;
-  }
-}
-
-@media (max-width: 860px) {
-  .doodle--mid {
-    display: none;
-  }
-  .doodle--any {
-    scale: 0.8;
-  }
-}
-
-@media (max-width: 640px) {
-  .doodle-flight,
-  .doodle-plane,
-  .doodle--any {
-    display: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .doodle,
-  .doodle-frame,
-  .doodle .doodle-line,
-  .doodle .doodle-dot,
-  .doodle-tint {
-    animation: none;
-  }
-  .doodle .doodle-line {
-    stroke-dashoffset: 0;
-  }
-  .doodle .doodle-dot {
-    opacity: 1;
-  }
-  .doodle-tint {
-    opacity: var(--doodle-tint);
-  }
-  .doodle-frame--0 {
-    visibility: visible;
-  }
-  .doodle-flight,
-  .doodle-plane {
-    display: none;
-  }
-}
-
-:root[data-motion='reduce'] .doodle,
-:root[data-motion='reduce'] .doodle-frame,
-:root[data-motion='reduce'] .doodle .doodle-line,
-:root[data-motion='reduce'] .doodle .doodle-dot,
-:root[data-motion='reduce'] .doodle-tint {
-  animation: none;
-}
-:root[data-motion='reduce'] .doodle .doodle-line {
-  stroke-dashoffset: 0;
-}
-:root[data-motion='reduce'] .doodle .doodle-dot {
-  opacity: 1;
-}
-:root[data-motion='reduce'] .doodle-tint {
-  opacity: var(--doodle-tint);
-}
-:root[data-motion='reduce'] .doodle-frame--0 {
-  visibility: visible;
-}
-:root[data-motion='reduce'] .doodle-flight,
-:root[data-motion='reduce'] .doodle-plane {
-  display: none;
 }
 
 /*
@@ -2075,7 +1791,8 @@
 
 /* Everyone's games: the search, in the section's head beside its name. */
 .home-search {
-  width: min(280px, 100%);
+  flex: 1;
+  min-width: 0;
   height: 32px;
   padding: 0 12px;
   border: 0;
@@ -2096,8 +1813,7 @@
   box-shadow: inset 0 0 0 1px var(--ink-2);
 }
 
-/* The sketchbook's pen and marker tints, wherever its drawings are used (Home's background, the dial's burst). */
-.home-doodles,
+/* The sketchbook's pen and marker tints, for the dial's burst. */
 .dial-burst {
   --doodle-ink: color-mix(in srgb, var(--ink-1) 62%, transparent);
   --doodle-a: #eab23a;
@@ -2131,8 +1847,7 @@
   animation: dial-burst 820ms cubic-bezier(0.14, 0.8, 0.3, 1) var(--d) both;
 }
 
-.dial-burst-bit .doodle-line,
-.dial-burst-bit .doodle-dot {
+.dial-burst-bit .doodle-line {
   stroke: var(--ink-1);
   stroke-width: 1.5px;
 }
@@ -2164,23 +1879,6 @@
   display: none;
 }
 
-/* Out of sight (the page is scrolled to the games below): nothing in the band moves. */
-.home-doodles[data-paused] * {
-  animation-play-state: paused !important;
-}
-
-/* A computer with little memory: the drawings drift, but the line holds still and no plane flies. */
-.home-doodles.lite .doodle-frame {
-  animation: none;
-}
-.home-doodles.lite .doodle-frame--0 {
-  visibility: visible;
-}
-.home-doodles.lite .doodle-flight,
-.home-doodles.lite .doodle-plane {
-  display: none;
-}
-
 /*
  * A new project's page (NewProjectStart.tsx): Home's box where Home's is, under the editor's own top
  * bar (so the way back and the project's name stay in reach), over the empty map and stage.
@@ -2190,6 +1888,41 @@
   z-index: 15;
 }
 
-.new-start .home-doodles {
+.new-start .home-art {
   top: 0;
 }
+
+.hub-note {
+  color: var(--ink-3);
+  margin: 4px 0 0;
+  font-size: var(--text-sm);
+}
+.home-thumb .my-game-tile[hidden] { display: none; }
+.home-demo-desc.creator {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 5px;
+}
+.creator bdi {
+  color: var(--ink-2);
+  font-weight: var(--weight-medium);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.creator > span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-right: 2px;
+  border-radius: 50%;
+  background: #d9d0fa;
+  color: #523e80;
+  font-size: 11px;
+  font-weight: 700;
+}
+.hub-card:nth-child(3n+2) .creator > span { background: #bce9d9; color: #205947; }
+.hub-card:nth-child(3n) .creator > span { background: #ffdcab; color: #844220; }

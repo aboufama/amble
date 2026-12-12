@@ -1,0 +1,62 @@
+/* Keep the large scenes outside the 820px composer. The two small ones live above it. */
+.home-art {
+  position: absolute;
+  inset: var(--topbar-h) 0 auto;
+  height: 296px;
+  overflow: hidden;
+  pointer-events: none;
+  color: var(--ink-2);
+}
+.home-art svg {
+  position: absolute;
+  height: 100%;
+  width: clamp(0px, 50% - 434px, 260px);
+}
+.orchard { right: max(50% + 424px, 50% + 424px + (100% - 1400px) / 14); }
+.orbit { left: max(50% + 424px, 50% + 424px + (100% - 1400px) / 14); }
+.home-art .ink, .home-art .paper {
+  top: 18px;
+  width: 132px;
+  height: 84px;
+}
+.home-art .ink { right: calc(50% + 236px); }
+.home-art .paper { left: calc(50% + 236px); }
+@media (max-width: 1040px) {
+  .home-art .orchard, .home-art .orbit { display: none; }
+}
+@media (max-width: 760px) {
+  .home-art { display: none; }
+}
+.home-art .hopper, .home-art .planet-eyes, .home-art .fold, .home-art .token {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.home-art .hopper { transform-origin: bottom; }
+@media (prefers-reduced-motion: no-preference) {
+  .hopper { animation: hop 4s ease-in-out infinite; }
+  .token { animation: token-turn 4s ease-in-out infinite; }
+  .pixel-cloud { animation: cloud-drift 7s steps(5) infinite alternate; }
+  .ink-ghost { animation: ghost-skip 3s ease-in-out infinite; }
+  .fold { animation: paper-lift 4s ease-in-out -1s infinite; }
+  .drifter { animation: space-float 5s ease-in-out infinite alternate; }
+  .moon { animation: space-float 3s ease-in-out -3s infinite alternate-reverse; }
+  .planet-eyes { animation: planet-blink 5s linear infinite; }
+  .gleam { animation: star-glow 1.75s ease-in-out infinite alternate; }
+}
+:root[data-motion='reduce'] .home-art * { animation: none; }
+@keyframes hop {
+  0%, 17%, 43%, 100% { transform: none; }
+  21%, 38% { transform: scale(1.08, .85); }
+  29% { transform: translateY(-33px) scale(.94, 1.06); }
+}
+@keyframes token-turn {
+  0%, 24%, 51%, 100% { transform: none; }
+  30%, 44% { transform: translateY(-7px) scaleX(.2); }
+  37% { transform: translateY(-10px); }
+}
+@keyframes cloud-drift { to { transform: translateX(20px); } }
+@keyframes ghost-skip { 50% { transform: translate(6px, -7px); } }
+@keyframes paper-lift { 50% { transform: translate(6px, -6px) rotate(5deg); } }
+@keyframes space-float { from { transform: translateY(7px); } to { transform: translateY(-8px); } }
+@keyframes planet-blink { 0%, 68%, 72%, 100% { transform: none; } 70% { transform: scaleY(.09); } }
+@keyframes star-glow { to { opacity: .42; } }

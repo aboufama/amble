@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { getPlayer } from '../actions';
 import { EXAMPLES, blankProject, loadExample, type Example } from '../project/examples';
@@ -35,7 +35,7 @@ let visit: boolean | undefined;
 
 function readVisit(): boolean {
   try {
-    if (localStorage.getItem(START) === 'editor') return false;
+    if (import.meta.env.DEV && localStorage.getItem(START) === 'editor') return false;
     if (sessionStorage.getItem(TAB)) return false;
     sessionStorage.setItem(TAB, '1');
     return true;
@@ -112,6 +112,16 @@ export function useHomeAddress(loaded: boolean): void {
   }, [loaded]);
 }
 
+function Credit({ author }: { author?: string }) {
+  const name = author?.trim() || 'Anonymous';
+  return (
+    <span className="home-demo-desc creator">
+      <span aria-hidden="true">{author?.trim() ? Array.from(name)[0].toUpperCase() : '?'}</span>
+      by <bdi>{name}</bdi>
+    </span>
+  );
+}
+
 /**
  * Home: a page of its own, in place of the editor (which stays as it is underneath). Say what you
  * want to make and set the dial (how much of the game Amble makes), and Amble makes
@@ -147,11 +157,35 @@ export function HomePage() {
     setThumbs(await thumbsOf(list.map((g) => g.id)));
   };
 
+  const [refreshing, setRefreshing] = useState(false);
+  const request = useRef(0);
+  const checkedAt = useRef(0);
+  const refreshHub = useCallback(async (fresh: boolean) => {
+    const id = ++request.current;
+    checkedAt.current = Date.now();
+    setRefreshing(true);
+    const result = await listHub(fresh);
+    if (id !== request.current) return;
+    setRefreshing(false);
+    setHub(result);
+    if (result.ok) setLikes(result.likes);
+  }, []);
+
   useEffect(() => {
-    void listHub().then((h) => {
-      setHub(h);
-      if (h.ok) setLikes((mine) => ({ ...h.likes, ...mine }));
-    });
+    void refreshHub(false);
+    const revisit = () => {
+      if (!document.hidden && Date.now() - checkedAt.current > 10_000) void refreshHub(true);
+    };
+    window.addEventListener('focus', revisit);
+    document.addEventListener('visibilitychange', revisit);
+    return () => {
+      request.current++;
+      window.removeEventListener('focus', revisit);
+      document.removeEventListener('visibilitychange', revisit);
+    };
+  }, [refreshHub]);
+
+  useEffect(() => {
     // The game in the editor first gets saved as it is now, and pictured, so its card is up to date.
     void saveNow()
       .then(refreshGames)
@@ -211,10 +245,17 @@ export function HomePage() {
   // The game in the editor comes first, marked as that. At the start of a visit nobody has opened one yet:
   // the game loaded underneath is one of Your projects like the rest.
   const inEditor = fromEditor ? openId : null;
+  const credits = new Map<string, string>();
+  if (hub?.ok) {
+    for (const entry of hub.projects) {
+      const local = mine[entry.id];
+      if (local && !credits.has(local.projectId)) credits.set(local.projectId, entry.author || 'Anonymous');
+    }
+  }
   const mineFirst = games ? [...games.filter((g) => g.id === inEditor), ...games.filter((g) => g.id !== inEditor)] : [];
 
   const openDemo = (ex: Example) => void open(() => loadExample(ex), { play: Boolean(ex.prebuilt) });
-  const openHub = (entry: HubEntry) => void open(() => openHubProject(entry.id), { play: true });
+  const openHub = (entry: HubEntry) => void open(() => openHubProject(entry.id, entry.updatedAt), { play: true });
   const openMine = async (game: GameInfo) => {
     if (busy) return;
     setBusy(true);
@@ -284,6 +325,8 @@ export function HomePage() {
     try {
       await removeFromHub(entry.id);
       setMine(myShares());
+      request.current++;
+      setRefreshing(false);
       setHub((h) => (h?.ok ? { ...h, projects: h.projects.filter((p) => p.id !== entry.id) } : h));
     } catch (err) {
       notify((err as Error).message, 'error');
@@ -294,6 +337,8 @@ export function HomePage() {
     try {
       await reportHub(entry.id);
       // It leaves the reporter's page at once.
+      request.current++;
+      setRefreshing(false);
       setHub((h) => (h?.ok ? { ...h, projects: h.projects.filter((p) => p.id !== entry.id) } : h));
       notify('Reported.', 'info');
     } catch (err) {
@@ -317,6 +362,9 @@ export function HomePage() {
           <AmbleMark size={28} inked />
           amble
         </h1>
+        {location.hostname === 'aboufama.github.io' && (
+          <a className="home-live" href="https://amble-virid.vercel.app/">Open live Amble to make and share games ↗</a>
+        )}
       </header>
       <HomeDoodles />
       <div className="home-page">
@@ -345,6 +393,7 @@ export function HomePage() {
                   {game.id === inEditor && <span className="my-game-open">In the editor</span>}
                 </span>
                 <span className="home-demo-title">{game.title}</span>
+                {credits.has(game.id) && <Credit author={credits.get(game.id)} />}
                 <span className="home-demo-desc">Changed {whenChanged(game.updatedAt)}</span>
               </button>
               <div className="hub-actions">
@@ -367,6 +416,7 @@ export function HomePage() {
                   <span className="my-game-open example">Example</span>
                 </span>
                 <span className="home-demo-title">{example.title}</span>
+                <Credit author="Amble" />
               </button>
             </div>
           )}
@@ -381,8 +431,16 @@ export function HomePage() {
         {!(hub && !hub.ok && hub.reason === 'off') && (
           <>
             <div className="home-section-head">
-              <h2 className="home-heading" id="everyones-games">Everyone's games</h2>
-              <input type="search" className="home-search" value={search} maxLength={40} placeholder="Search games" aria-label="Search everyone's games" onChange={(e) => setSearch(e.target.value)} />
+              <div>
+                <h2 className="home-heading" id="everyones-games">Everyone's games</h2>
+                <p className="hub-note">Projects stay in your browser until you share them.</p>
+              </div>
+              <div className="home-section-actions">
+                <Key small onClick={() => void refreshHub(true)} disabled={refreshing} aria-label="Refresh everyone's games">
+                  {refreshing ? 'Refreshing…' : 'Refresh'}
+                </Key>
+                <input type="search" className="home-search" value={search} maxLength={40} placeholder="Search games" aria-label="Search everyone's games" onChange={(e) => setSearch(e.target.value)} />
+              </div>
             </div>
             {hub === null ? (
               <p className="home-hub-empty">Looking for games…</p>
@@ -396,12 +454,16 @@ export function HomePage() {
               <div className="home-demos">
                 {found.map((entry) => (
                   <div key={entry.id} className="home-demo hub-card">
-                    <button className="hub-open" onClick={() => openHub(entry)} disabled={busy} aria-label={`${entry.title}${entry.author ? ` by ${entry.author}` : ''}`}>
+                    <button className="hub-open" onClick={() => openHub(entry)} disabled={busy} aria-label={`${entry.title} by ${entry.author?.trim() || 'Anonymous'}`}>
                       <span className="home-thumb">
-                        <img src={thumbUrl(entry.id)} alt="" loading="lazy" onError={(e) => (e.currentTarget.style.display = 'none')} />
+                        <span key={entry.updatedAt + '-fallback'} className="my-game-tile" hidden>{entry.title}</span>
+                        <img key={entry.updatedAt} src={thumbUrl(entry.id, entry.updatedAt)} alt="" loading="lazy" onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                          e.currentTarget.previousElementSibling?.removeAttribute('hidden');
+                        }} />
                       </span>
                       <span className="home-demo-title">{entry.title}</span>
-                      {entry.author && <span className="home-demo-desc">by {entry.author}</span>}
+                      <Credit author={entry.author} />
                     </button>
                     <div className="hub-actions">
                       {cardActions(entry.id, entry.title)}

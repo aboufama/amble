@@ -10,7 +10,7 @@ export interface PlayerHandlers {
   onLog?(level: 'log' | 'warn' | 'error', message: string): void;
   onSpriteMoved?(name: string, x: number, y: number): void;
   /** The pictures of the game's own 3D models, by character name in lower case ({}: it has none, or isn't a page game). */
-  onModels?(pictures: Record<string, string>): void;
+  onModels?(pictures: Record<string, string>, page: string | null): void;
   /** Escape was pressed while the keys were in the game. */
   onEscape?(): void;
 }
@@ -111,6 +111,7 @@ export class PlayerHost {
   /** The page the frame is still loading, as noted in storage (null: none, or it has loaded). */
   private loading: string | null = null;
   private ready = false;
+  private loaded = false;
   private queue: ToPlayer[] = [];
   private readonly onPointerUp = () => {
     if (this.ready) this.post({ type: 'pointerUp' });
@@ -131,7 +132,8 @@ export class PlayerHost {
     private readonly container: HTMLElement,
     private readonly handlers: PlayerHandlers,
   ) {
-    this.iframe = this.makeFrame();
+    // The first package chooses the runtime. Don't boot Phaser while waiting for a 3D page.
+    this.iframe = this.makeFrame('');
     window.addEventListener('message', this.onMessage);
     window.addEventListener('pointerup', this.onPointerUp, true);
     window.addEventListener('pagehide', this.settle);
@@ -141,7 +143,7 @@ export class PlayerHost {
 
   /** Tells the frame whether its sound is on (once it is listening). */
   tellSound(): void {
-    if (this.ready) this.post({ type: 'sound', on: soundOn });
+    if (this.ready) this.post({ type: 'sound', on: this.fast === 1 && soundOn });
   }
 
   private makeFrame(doc: string = playerSrcdoc(this.mode)): HTMLIFrameElement {
@@ -172,7 +174,7 @@ export class PlayerHost {
     this.pageHash = hash;
     // Its models, if a frame drew them before (the same game's last ones stay on the map until this page's come).
     const models = modelsOf.get(hash);
-    if (models) this.handlers.onModels?.(models);
+    if (models) this.handlers.onModels?.(models, page);
     if (noted() === hash && !begun.has(hash)) {
       // An earlier visit began to load this page and never saw it loaded. Not again by itself: Play tries once more.
       waiting.add(hash);
@@ -192,12 +194,12 @@ export class PlayerHost {
     note(hash);
     this.loading = hash;
     this.handlers.onState?.('idle');
-    this.swap(pageDocument(page, { origin: window.location.origin, base: base(), run, models: !models, fast: this.fast, sound: soundOn }));
+    this.swap(pageDocument(page, { origin: window.location.origin, base: base(), run, models: !models, fast: this.fast, sound: this.fast === 1 && soundOn }));
   }
 
   /** Rebuilds the iframe with the other player (2D or 3D); messages wait for its hello. */
   private switchMode(mode: WorldMode): void {
-    if (mode === this.mode && this.page === null) return;
+    if (this.iframe.srcdoc && mode === this.mode && this.page === null) return;
     this.mode = mode;
     this.page = null;
     this.pageHash = null;
@@ -220,6 +222,7 @@ export class PlayerHost {
         this.handlers.onEscape?.();
         break;
       case 'loaded':
+        this.loaded = true;
         this.settle();
         this.handlers.onLoaded?.();
         break;
@@ -250,13 +253,15 @@ export class PlayerHost {
       case 'models': {
         if (this.pageHash === null) break;
         const pictures = modelPictures(msg.pictures);
+        // A failed render in the short trial must not suppress the stage's own attempt.
+        if (!Object.keys(pictures).length && this.fast !== 1) break;
         modelsOf.delete(this.pageHash);
         modelsOf.set(this.pageHash, pictures);
         for (const old of modelsOf.keys()) {
           if (modelsOf.size <= MODELS_KEPT) break;
           modelsOf.delete(old);
         }
-        this.handlers.onModels?.(pictures);
+        this.handlers.onModels?.(pictures, this.page);
         break;
       }
     }
@@ -264,6 +269,17 @@ export class PlayerHost {
 
   private snapshots = new Map<number, (dataUrl: string | null) => void>();
   private nextSnapshot = 1;
+
+  /** Share may have just rebuilt the game. Wait for its first frame, with a bounded
+   * fallback for games that cannot be pictured. */
+  async cover(): Promise<string | null> {
+    for (let i = 0; !this.loaded && i < 40 && this.iframe.isConnected; i++) {
+      await new Promise((resolve) => window.setTimeout(resolve, 50));
+    }
+    if (!this.loaded || !this.iframe.isConnected) return null;
+    const url = await this.snapshot();
+    return url?.startsWith('data:image/jpeg;base64,') ? url : null;
+  }
 
   /** A JPEG of the stage as it is now (null if the player can't draw one within a few seconds). */
   snapshot(): Promise<string | null> {
@@ -303,13 +319,14 @@ export class PlayerHost {
   }
 
   load(pkg: RunPackage, start = false): void {
+    this.loaded = false;
     if (pkg.page) {
       this.loadPage(pkg.page, start);
-      if (start) this.focus();
+      if (start && this.fast === 1) this.focus();
       return;
     }
     this.switchMode(pkg.mode === '3d' ? '3d' : '2d');
-    this.handlers.onModels?.({});
+    this.handlers.onModels?.({}, null);
     this.send({ type: 'load', pkg, start });
   }
 

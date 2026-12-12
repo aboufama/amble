@@ -341,12 +341,12 @@ async function proxy(request: Request, path: string, opts: AmbleApiOptions): Pro
     return fail(429, 'Lots of builds from here in the last few minutes. Wait a little, then try again.', 'amble_rate_limit');
   }
 
-  const send = () =>
+  const send = (signal = request.signal) =>
     (opts.fetch ?? fetch)(`${opts.baseUrl}/${path}`, {
       method: request.method,
       headers: { 'content-type': request.headers.get('content-type') ?? 'application/json', authorization: `Bearer ${opts.key}` },
       body,
-      signal: request.signal,
+      signal,
     });
 
   // Compiles and images: answer at once and keep the line warm while the model thinks (see keepWarm).
@@ -397,7 +397,7 @@ async function proxy(request: Request, path: string, opts: AmbleApiOptions): Pro
  * `{ error: { message, code, status } }`, a `data:` event for streams.
  */
 function keepWarm(
-  send: () => Promise<Response>,
+  send: (signal: AbortSignal) => Promise<Response>,
   stream: boolean,
   signal: AbortSignal,
   heartbeatMs: number,
@@ -410,17 +410,29 @@ function keepWarm(
   let firstMs: number | undefined;
   const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
   const writer = writable.getWriter();
+  // A reader may cancel the response without aborting the original request (e.g. a stalled stream).
+  // Stop the paid request in either case, even before the first upstream byte arrives.
+  const provider = new AbortController();
+  const stop = () => {
+    provider.abort();
+    clearInterval(timer);
+    void writer.abort().catch(() => undefined);
+  };
   const beat = encoder.encode(stream ? ': keep-alive\n\n' : ' ');
   const write = (chunk: Uint8Array) => writer.write(chunk).catch(() => undefined);
   void write(beat);
   const timer = setInterval(() => void write(beat), heartbeatMs);
+  void writer.closed.catch(stop);
+  if (signal.aborted) stop();
+  else signal.addEventListener('abort', stop, { once: true });
   const error = (status: number, message: string, code?: string) => {
     const payload = JSON.stringify({ error: { message, status, ...(code ? { code } : {}) } });
     return encoder.encode(stream ? `data: ${payload}\n\n` : payload);
   };
   void (async () => {
     try {
-      const upstream = await send();
+      if (provider.signal.aborted) return;
+      const upstream = await send(provider.signal);
       clearInterval(timer);
       status = upstream.status;
       if (told) firstMs = told.now() - started;
@@ -445,11 +457,12 @@ function keepWarm(
         }
       }
     } catch (err) {
-      if (!signal.aborted) await write(error(502, `Proxy error: ${(err as Error).message}`));
+      if (!provider.signal.aborted) await write(error(502, `Proxy error: ${(err as Error).message}`));
     } finally {
       clearInterval(timer);
+      signal.removeEventListener('abort', stop);
       inFlight--;
-      told?.log({ amble: 'proxy', path: told.path, kind: told.kind, status, ...(firstMs !== undefined ? { firstMs } : {}), ms: told.now() - started, inFlight: running, ...(signal.aborted ? { aborted: true } : {}) });
+      told?.log({ amble: 'proxy', path: told.path, kind: told.kind, status, ...(firstMs !== undefined ? { firstMs } : {}), ms: told.now() - started, inFlight: running, ...(provider.signal.aborted ? { aborted: true } : {}) });
       await writer.close().catch(() => undefined);
     }
   })();

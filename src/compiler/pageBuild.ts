@@ -9,6 +9,8 @@
  * over, and a page that is still broken is never handed over.
  */
 import { AiError, chatText, effectiveSettings, type AiSettings, type Transport } from './openai';
+import { DIAL_STOPS, projectDial } from '../project/controls';
+import { piecesInUse, planProject, removedPageRules } from './plan';
 import { harness } from './harness';
 import { answersGuide } from './ask';
 import { aheadGuide, answersChange, applyEdits, checkPage, editUser, EDIT_SYSTEM, mendPage, PAGE_SYSTEM, pageNotes, pageOf, pageUser, parseEdits, readPage, watchPage, type Ahead, type PageInfo } from './page';
@@ -36,8 +38,11 @@ export interface PageBuild {
   modelName(t: Transport, s: AiSettings): string;
 }
 
-/** Is this project's game a page (a 3D game made for Amble's 3D)? */
-export const isPageGame = (project: Project): boolean => project.mode === '3d' && project.engine3d === 1;
+// Keep speculative and normal builds on the same brief. The dial also forms part of the game piece key.
+export function pageRules(project: Project, pieces = piecesInUse(planProject(project))): string[] {
+  const size = DIAL_STOPS[projectDial(project)];
+  return [`Size: ${size.label}. ${size.hint}`, ...pieces.filter((r) => r.kind !== 'game').map((r) => r.words)];
+}
 
 /** How many times a page with something wrong is sent back to be put right before it is given up on. */
 const FIX_ROUNDS = 3;
@@ -55,6 +60,7 @@ export async function buildPageGame(project: Project, opts: CompileOptions, b: P
   const idea = b.inUse.find((r) => r.kind === 'game');
   const others = b.inUse.filter((r) => r.kind !== 'game');
   const added = others.filter((r) => !known.has(r.key));
+  const removed = removedPageRules(previous, b.inUse);
   // A new game: no page yet, or its idea itself changed.
   const whole = !had || Boolean(idea && !known.has(idea.key));
   // Problems come with the line they happened on: the line itself says more than its number.
@@ -95,12 +101,14 @@ export async function buildPageGame(project: Project, opts: CompileOptions, b: P
   };
 
   // Nothing new to build.
-  if (!whole && !added.length && !fixing) return done(had, previous?.model ?? '', false);
+  if (!whole && !added.length && !removed.length && !fixing) return done(had, previous?.model ?? '', false);
   // A 3D game from before pages (it runs on Amble's own 3D engine) stays as it is until something is asked of it: then it is made again, as a page.
   if (!had && previous?.code.length && idea && known.has(idea.key) && !added.length && !fixing) return { ...previous, inputHash: b.inputHash };
   if (opts.offline) {
     b.warnings.push("Your game isn't built yet. It builds once you add a key in Settings, or sign in.");
-    return had ? done(had, previous?.model ?? '', false) : { ...emptyGame(b), warnings: [...b.warnings] };
+    // Keep the inputs of the last successful build. Recording the pending words here would
+    // prevent a retry after sign-in and allow Share to publish an unchanged game.
+    return { ...(had && previous ? previous : emptyGame(b)), inputHash: b.inputHash, warnings: [...b.warnings] };
   }
 
   const t = await b.transport();
@@ -125,8 +133,7 @@ export async function buildPageGame(project: Project, opts: CompileOptions, b: P
     const again = await send(`${editUser({ page: first.page, ...ask })}\n\n${missed}`);
     if (/^\s*(?:```(?:html)?\s*)?<!doctype html/i.test(again)) return pageOf(again);
     const second = applyEdits(first.page, parseEdits(again));
-    if (second.page === page) throw new AiError("That change couldn't be made to the game. Try saying it another way.");
-    if (second.failed.length) b.warnings.push('Part of that change may be missing: say what is left, and it is added.');
+    if (second.page === page || second.page === first.page || second.failed.length) throw new AiError("That change couldn't be made to the game. Try saying it another way.");
     return second.page;
   };
 
@@ -168,12 +175,16 @@ export async function buildPageGame(project: Project, opts: CompileOptions, b: P
 
   if (!whole) {
     opts.onProgress?.({ stage: 'writing', message: 'Compiling', chars: 0 });
-    const page = await change(had, { changes: added.map((r) => r.words), ...(opts.aim ? { aim: opts.aim } : {}), ...(fixing ? { problems: fixing } : {}) });
+    const changes = [
+      ...removed.map((r) => `Undo the effect of this deleted instruction, preserving unrelated features: ${r.block}`),
+      ...added.map((r) => r.words),
+    ];
+    const page = await change(had, { changes, ...(opts.aim ? { aim: opts.aim } : {}), ...(fixing ? { problems: fixing } : {}) });
     opts.onProgress?.({ stage: 'checking', message: 'Checking the code' });
     return done(await sound(page, fixing ? "That couldn't be fixed this time. Press Fix to try again." : "That change broke the game, so it wasn't kept. Try saying it another way."), b.modelName(t, settings), true);
   }
 
-  // A whole new game. What it says of itself reaches the map as it is written: its name, its cast, their portraits.
+  // A whole new game. What it says of itself reaches the map as it is written: its name and its cast.
   opts.onProgress?.({ stage: 'thinking', message: 'Thinking up your game' });
   const broken = "Amble couldn't get this game working. Press Play to try again.";
   // Written ahead, while the author answered: their answers are added to that page as a change.
@@ -219,12 +230,11 @@ export async function buildPageGame(project: Project, opts: CompileOptions, b: P
       opts.onCast?.({ note: notes[0] });
       info.characters.forEach((c, i) => opts.onCast?.({ cast: { name: c.name, description: c.role, x: 0, y: 0 }, note: notes[i + 1] }));
     },
-    icon: (name, svg) => opts.onSketch?.({ target: name, name: 'portrait', kind: 'costume', svg, done: true }),
   });
   const reply = await chatText(t, {
     model,
     system: PAGE_SYSTEM,
-    user: pageUser({ idea: idea?.words ?? project.title, rules: others.map((r) => r.words), told }),
+    user: pageUser({ idea: idea?.words ?? project.title, rules: pageRules(project, b.inUse), told }),
     name: 'amble_page',
     reasoningEffort: harness().gameEffort ?? settings.reasoningEffort,
     kind: 'code',

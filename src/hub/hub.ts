@@ -3,7 +3,7 @@
  * links that open a game straight away (#play/<id>, or #play/demo-<id> for a demo).
  */
 import { isProject } from '../project/persistence';
-import { inputHash } from '../compiler/compile';
+import { compileNeedsRequest, inputHash } from '../compiler/plan';
 import { migrateProject } from '../project/migrate';
 import type { Project } from '../project/types';
 
@@ -22,9 +22,9 @@ export type HubList = { ok: true; projects: HubEntry[]; likes: Record<string, nu
 /** When this browser last changed the hub. The list is cached for a few seconds: right after a change, it asks past that. */
 let changedAt = 0;
 
-export async function listHub(): Promise<HubList> {
+export async function listHub(refresh = false): Promise<HubList> {
   try {
-    const fresh = Date.now() - changedAt < 60_000 ? `?after=${changedAt}` : '';
+    const fresh = refresh ? `?after=${Date.now()}` : Date.now() - changedAt < 60_000 ? `?after=${changedAt}` : '';
     const res = await fetch(`/api/hub${fresh}`, { cache: 'no-store' });
     if (!res.ok || !(res.headers.get('content-type') ?? '').includes('json')) return { ok: false, reason: res.status === 503 || res.status === 404 ? 'off' : 'offline' };
     const body = (await res.json()) as { projects?: HubEntry[]; likes?: Record<string, number> };
@@ -46,8 +46,8 @@ async function errorOf(res: Response, fallback: string): Promise<Error> {
 }
 
 /** A game from the hub, ready for the editor. */
-export async function openHubProject(id: string): Promise<Project> {
-  const res = await fetch(`/api/hub/${encodeURIComponent(id)}`);
+export async function openHubProject(id: string, revision?: number): Promise<Project> {
+  const res = await fetch(`/api/hub/${encodeURIComponent(id)}${revision ? `?v=${revision}` : ''}`);
   if (!res.ok) throw await errorOf(res, "That game couldn't be opened.");
   const text = await new Response(res.body!.pipeThrough(new DecompressionStream('gzip'))).text();
   const data = JSON.parse(text) as unknown;
@@ -101,6 +101,10 @@ export interface ShareDetails {
 
 /** Shares the game (or updates the copy this browser shared before). Returns its hub id. */
 export async function shareToHub(project: Project, details: ShareDetails, update?: string): Promise<string> {
+  if (!project.compiled || (!project.compiled.page && !project.compiled.code.length) ||
+      project.compiled.inputHash !== inputHash(project) || compileNeedsRequest(project)) {
+    throw new Error('Finish building this game before sharing it.');
+  }
   const form = new FormData();
   // (The game is shared, not what its author wrote to make it: their answers to the questions and their notes stay here.)
   // It goes by the name typed when sharing. Its build is stamped as the build of exactly this copy, so that
@@ -229,7 +233,7 @@ export async function shareLink(id: string, title: string): Promise<'shared' | '
   return (await copyText(url)) ? 'copied' : 'failed';
 }
 
-export const thumbUrl = (id: string) => `/api/hub/${encodeURIComponent(id)}/thumb`;
+export const thumbUrl = (id: string, revision?: number) => `/api/hub/${encodeURIComponent(id)}/thumb${revision ? `?v=${revision}` : ''}`;
 
 /** The link that opens a hub game (or a demo: "demo-<id>") in Amble and plays it. */
 export function playLink(id: string): string {

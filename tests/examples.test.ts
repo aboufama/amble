@@ -79,7 +79,7 @@ describe.each(EXAMPLES.filter((e) => e.id !== 'ember-sky-run').map((e) => [e.tit
         const body = JSON.parse(String(init.body));
         bodies.push(body);
         const ids = [...String(body.messages[1].content).matchAll(/^- (p\d+): (\w+)/gm)].map((m) => ({ id: m[1], kind: m[2] }));
-        const code = (kind: string) => (kind === 'condition' ? 'return false;' : kind === 'value' ? 'return 1;' : kind === 'message' ? 'return "";' : kind === 'behavior' ? 'for (;;) { yield; }' : '');
+        const code = (kind: string) => (kind === 'game' ? 'this.game.background = "#223344";' : kind === 'condition' ? 'return false;' : kind === 'value' ? 'return 1;' : kind === 'message' ? 'return "";' : kind === 'behavior' ? 'for (;;) { yield; }' : '');
         const reply = { pieces: ids.map((t) => ({ id: t.id, code: code(t.kind) })), sprites: [], assets: [], warnings: [], questions: [] };
         const sse = [{ choices: [{ index: 0, delta: { content: JSON.stringify(reply) }, finish_reason: 'stop' }] }, { choices: [], usage: { prompt_tokens: 9000, completion_tokens: 3000 } }];
         return new Response(sse.map((c) => `data: ${JSON.stringify(c)}\n\n`).join('') + 'data: [DONE]\n\n', { status: 200 });

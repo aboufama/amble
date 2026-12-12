@@ -1,3 +1,5 @@
+import { is3d } from './world';
+export { is3d } from './world';
 /**
  * The game's map: every character, with its drawing, its part, what it does, and what happens when
  * it meets the others. Builds write the words (CompiledGame.map, a note per character); a game built
@@ -99,9 +101,6 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export function meetingsInCode(code: string, self: string, others: readonly string[]): string[] {
   return others.filter((o) => o !== self && new RegExp(`(^|[^A-Za-z0-9_$])${escape(o)}([^A-Za-z0-9_$]|$)`).test(code));
 }
-
-/** A game made in Amble's 3D engine (its world is a place, not a backdrop picture). */
-export const is3d = (project: Project): boolean => project.mode === '3d' && project.engine3d === 1;
 
 /**
  * Every character in the game, as the map shows it. `snapshot` is a picture of the game being

@@ -2851,3 +2851,21 @@ body,
     display: none;
   }
 }
+
+/* Keep Blockly's internal flyout stacking order inside the tab, below the creation questions. */
+.editor-wrapper > .tab-body:not(:has(.library-overlay)) {
+  isolation: isolate;
+}
+
+.map-model-slot {
+  align-self: center;
+  opacity: 0.65;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='reduce']) .map-node:not(.working) .map-model {
+    animation: model-arrive 180ms var(--ease-out);
+  }
+}
+@keyframes model-arrive {
+  from { opacity: 0; transform: translateY(3px); }
+}

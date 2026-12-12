@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { gameSound, onGameSound, PlayerHost, setGameSound } from '../player/host';
 import { addWish, changeWorld, hasGameLine, moveSpriteFromStage, previewProject, registerPlayer, startGame, stopGame, gameWentWrong } from '../actions';
 import { confirmUser } from '../prompt';
@@ -327,7 +327,10 @@ export function StagePanel() {
   useEffect(() => onGameSound(setSound), []);
   const dirty = useMemo(() => compileNeedsRequest(project), [project]) && !needsAccount;
 
-  useEffect(() => {
+  const loads = useStore((s) => s.projectLoads);
+  // Retire the previous game's frame before the next map paints. Edits within a game
+  // keep the host, so typing doesn't interrupt play or allocate another renderer.
+  useLayoutEffect(() => {
     const store = useStore.getState;
     const host = new PlayerHost(frameRef.current!, {
       onState: (state) => store().setRunState(state),
@@ -340,7 +343,11 @@ export function StagePanel() {
       },
       onLog: (level, message) => store().addLog(level, message),
       onSpriteMoved: moveSpriteFromStage,
-      onModels: (pictures) => store().setModels(store().project.id, pictures),
+      onModels: (pictures, page) => {
+        const { project, setModels } = store();
+        // The previous frame may still be alive during the preview debounce.
+        if (page === (project.compiled?.page ?? null)) setModels(project.id, pictures);
+      },
       // (Escape pressed while the keys are in the game: the same as Escape pressed on the page.)
       onEscape: () => setFullscreen(false),
     });
@@ -351,14 +358,16 @@ export function StagePanel() {
       registerPlayer(null);
       host.destroy();
     };
-  }, []);
+  }, [loads]);
 
   // Keep the idle stage in sync with the editor (positions, costumes, new sprites...).
   useEffect(() => {
     if (runState === 'running' || runState === 'paused') return;
-    const t = setTimeout(() => previewProject(project), 350);
+    const t = setTimeout(() => {
+      const current = useStore.getState();
+      if (current.project === project && current.run.state !== 'running' && current.run.state !== 'paused') previewProject(project);
+    }, 350);
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project]);
 
   // While the game runs, keys pressed anywhere in the editor (outside text fields) go to the game.

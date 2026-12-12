@@ -17,7 +17,7 @@ const VIEW_KEY = 'amble:view';
 function loadView(): 'map' | 'inside' {
   try {
     // The old blocks view is only for developers and the tests that cover it (amble:blocks = on).
-    return localStorage.getItem(VIEW_KEY) === 'inside' && localStorage.getItem('amble:blocks') === 'on' ? 'inside' : 'map';
+    return import.meta.env.DEV && localStorage.getItem(VIEW_KEY) === 'inside' && localStorage.getItem('amble:blocks') === 'on' ? 'inside' : 'map';
   } catch {
     return 'map';
   }
@@ -213,6 +213,7 @@ export const useStore = create<EditorState>()(
         // Projects from older versions of Amble get the current blocks.
         s.project = migrateProject(project);
         s.projectLoads += 1;
+        s.models = { game: '', pictures: {} };
         s.look = false;
         s.selectedId = project.sprites[0]?.id ?? project.stage.id;
         s.costumeSel = {};

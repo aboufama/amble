@@ -57,6 +57,13 @@ export function withBlockBelow(state: BlocksState | null, added: JsonBlock): Blo
   return withTops(state, [...tops, { ...added, x: 24, y: bottom + 28 }]);
 }
 
+/** A failed wish only removes its own unedited rule. Other edits may have landed while it built. */
+export function withoutFailedWish(state: BlocksState | null, id: string, words: string): BlocksState | null {
+  const tops = topBlocks(state) as JsonBlock[];
+  const kept = tops.filter((b) => !(b.id === id && b.type === 'ga_rule' && b.fields?.RULE === words));
+  return kept.length === tops.length ? state : withTops(state, kept);
+}
+
 /** These blocks without their `imagination:` blocks, which the dial replaced (the same blocks when there are none). */
 export function withoutFreedomBlocks(state: BlocksState | null): BlocksState | null {
   const tops = topBlocks(state) as JsonBlock[];

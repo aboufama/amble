@@ -120,3 +120,36 @@ describe('chatJson', () => {
     await expect(chatJson({ baseUrl: '/api/openai', headers: {}, via: 'server' }, { ...req, model: 'gpt-6-astra' })).rejects.toThrow(/^This site builds with/);
   });
 });
+
+describe('stream integrity', () => {
+  it('finishes at DONE without waiting for a proxy to close the connection', async () => {
+    const cancel = vi.fn();
+    const body = new ReadableStream({
+      start(controller) { controller.enqueue(new TextEncoder().encode(sse('{"ok":true}'))); },
+      cancel,
+    });
+    vi.stubGlobal('fetch', async () => new Response(body));
+    expect(await chatJson(t, req)).toEqual({ ok: true });
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves the final event without a trailing newline', async () => {
+    const last = 'data: {"choices":[{"delta":{"content":"{}"},"finish_reason":"stop"}]}';
+    vi.stubGlobal('fetch', async () => new Response(last));
+    expect(await chatJson(t, req)).toEqual({});
+  });
+
+  it('retries a damaged event instead of silently applying a partial program', async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response('data: {broken\n\n' + sse('{"partial":true}')))
+      .mockResolvedValueOnce(new Response(sse('{"complete":true}')));
+    vi.stubGlobal('fetch', fetch);
+    expect(await chatJson(t, req)).toEqual({ complete: true });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects a filtered partial reply even when the remaining text parses', async () => {
+    vi.stubGlobal('fetch', async () => new Response(sse('{}').replace('"stop"', '"content_filter"')));
+    await expect(chatJson(t, req)).rejects.toThrow("can't make that");
+  });
+});

@@ -533,12 +533,15 @@ export async function handleHubApi(request: Request, opts: HubOptions): Promise<
     }
     if (!id) {
       if (method === 'GET') {
-        const { index } = await latestIndex(store);
+        // A different function instance can have published or removed a game since our last write.
+        // The write retry cache is private to one instance. Public reads use the shared index.
+        const { index } = await readIndex(store);
+        const fresh = new URL(request.url).searchParams.has('after');
         const projects = index.projects.filter((p) => !p.hidden).slice(0, MAX_LISTED).map(listed);
         // Likes for the games listed, and for Amble's own demos.
         const shown = new Set(projects.map((p) => p.id));
         const likes = Object.fromEntries(Object.entries(index.likes ?? {}).filter(([k, n]) => n > 0 && (k.startsWith('demo-') || shown.has(k))));
-        return json(200, { projects, likes }, { 'cache-control': 'public, max-age=0, s-maxage=10, stale-while-revalidate=30' });
+        return json(200, { projects, likes }, { 'cache-control': fresh ? 'no-store' : 'public, max-age=0, s-maxage=10' });
       }
       if (method === 'POST') {
         if (limited(request, opts)) return fail(429, 'Lots of games shared from here in the last hour. Try again later.');
@@ -557,7 +560,7 @@ export async function handleHubApi(request: Request, opts: HubOptions): Promise<
     }
     if (part) return fail(404, 'Not found.');
     if (method === 'GET') {
-      const { index } = await latestIndex(store);
+      const { index } = await readIndex(store);
       if (!index.projects.some((p) => p.id === id && !p.hidden)) return fail(404, 'That game is no longer in the hub.');
       const r = await store.read(projectFile(id));
       if (!r) return fail(404, 'That game is no longer in the hub.');

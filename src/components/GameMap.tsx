@@ -33,7 +33,7 @@ const reduceMotion = () => typeof window !== 'undefined' && (window.matchMedia?.
  * The characters to show: the game's, with what the build under way has said so far laid over them.
  * A whole new game shows only its new cast (and its world), as they are written and drawn.
  */
-export function shownCharacters(game: MapCharacter[], preview: BuildPreview | undefined, newGame: boolean, machine = false): Shown[] {
+export function shownCharacters(game: MapCharacter[], preview: BuildPreview | undefined, newGame: boolean, machine = false, three = false): Shown[] {
   const drawings = new Map<string, BuildPreview['drawings'][number]>();
   /** Each character's first finished drawing. */
   const drawn = new Map<string, BuildPreview['drawings'][number]>();
@@ -64,7 +64,7 @@ export function shownCharacters(game: MapCharacter[], preview: BuildPreview | un
   for (const name of incoming) {
     if (names.has(name)) continue;
     // While the game engine works, a new character lands on the map when the engine has made it: finished, out of its chimney.
-    if (machine && !drawn.has(name)) continue;
+    if (machine && !three && !drawn.has(name)) continue;
     names.add(name);
     const c = preview?.cast?.find((x) => x.name === name);
     base.push({ id: `new:${name}`, name, description: c?.description ?? '', role: '', does: [], meets: [], picture: '', x: c?.x ?? 0, y: c?.y ?? 0, own: false, drawing: true, changing: true });
@@ -74,7 +74,9 @@ export function shownCharacters(game: MapCharacter[], preview: BuildPreview | un
     // While the game engine works, only finished drawings show (it hands them over whole).
     const d = machine ? drawn.get(c.name) : drawings.get(c.name);
     const n = notes.get(c.name);
-    const picture = d && (!c.picture || c.drawing) ? (d.url ?? sketchUrl(d.svg)) : c.picture;
+    // Older pages and starter sketches can still supply flat portraits. Only a rendered model
+    // can fill a 3D slot. Keep an existing model visible throughout an edit.
+    const picture = three ? c.picture || d?.url || '' : d && (!c.picture || c.drawing) ? (d.url ?? sketchUrl(d.svg)) : c.picture;
     const drawing = d ? !d.done : c.drawing && !c.picture;
     return { ...c, picture, drawing, ...(n ? { role: n.role, does: n.does, meets: n.meets, changing: true } : {}) };
   });
@@ -145,7 +147,8 @@ export function GameMap() {
   const preview = running ? compile.progress?.preview : undefined;
   const newGame = running && Boolean(gameLineBeingBuilt(project, compile.building));
   const game = useGameMap();
-  const shown = useMemo(() => shownCharacters(game, preview, newGame, running && !asking), [game, preview, newGame, running, asking]);
+  const three = is3d(project);
+  const shown = useMemo(() => shownCharacters(game, preview, newGame, running && !asking, three), [game, preview, newGame, running, asking, three]);
 
   // Cards are as tall as the tallest one (measured), so the board's rows line up.
   const [cardH, setCardH] = useState(CARD_H);
@@ -365,7 +368,17 @@ export function GameMap() {
                 onClick={() => setAim(isPicked ? null : c.name)}
                 onKeyDown={(e) => moveFocus(c.name, e)}
               >
-                <span className="map-node-figure">{c.picture ? <img src={c.picture} alt="" draggable={false} /> : null}</span>
+                <span className="map-node-figure">
+                  {c.picture ? (
+                    <img className={three && !c.world ? 'map-model' : undefined} src={c.picture} alt="" draggable={false} />
+                  ) : three && !c.world ? (
+                    <svg className="map-model-slot" width="52" height="60" viewBox="0 0 52 60" aria-hidden="true">
+                      <path fill="#b4acdf" d="M26 3 49 16 26 29 3 16Z" />
+                      <path fill="#9489cd" d="M3 16 26 29V56L3 43Z" />
+                      <path fill="#6e62a8" d="M49 16 26 29V56L49 43Z" />
+                    </svg>
+                  ) : null}
+                </span>
                 <span className="map-node-name">{c.name}</span>
               </button>
             );

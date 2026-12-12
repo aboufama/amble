@@ -86,7 +86,7 @@ export async function pageTrial(page: string, signal?: AbortSignal, ms = 2600): 
     // Enter and Space start a game from its title card; then Space is held (whatever fires, fires) while the arrows steer.
     const keys: Array<[string, string]> = [['Enter', 'Enter'], ['ArrowUp', 'ArrowUp'], ['ArrowRight', 'ArrowRight'], ['ArrowLeft', 'ArrowLeft'], ['ArrowDown', 'ArrowDown'], ['ArrowLeft', 'ArrowLeft'], ['ArrowRight', 'ArrowRight']];
     const end = performance.now() + ms;
-    for (let i = 0; loaded && performance.now() < end && !signal?.aborted; i++) {
+    for (let i = 0; loaded && !problems.length && performance.now() < end && !signal?.aborted; i++) {
       const [key, code] = keys[i % keys.length];
       host.key('down', ' ', 'Space');
       host.key('down', key, code);
@@ -94,6 +94,10 @@ export async function pageTrial(page: string, signal?: AbortSignal, ms = 2600): 
       host.key('up', key, code);
       host.key('up', ' ', 'Space');
       await pause(60);
+    }
+    // A load event alone also fires on a page whose renderer was never put on screen.
+    if (loaded && !problems.length && !signal?.aborted && !(await host.snapshot()) && !signal?.aborted) {
+      problems.push('No visible game canvas could be captured. Initialize the renderer, attach its canvas and give it a visible size.');
     }
   } finally {
     host.destroy();

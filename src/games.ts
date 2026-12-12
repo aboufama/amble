@@ -9,69 +9,23 @@ import { fade } from './fade';
 import { cancelCompile, flushBlocks, getPlayer, hasGameLine, onBuilt, startGame, type Built } from './actions';
 import { uid } from './project/ids';
 import { blankProject, isBlankProject } from './project/examples';
-import { deleteGame, gameLike, hasGame, keepGamesSafe, listGames, loadGame, saveGame, saveThumb, setOpenGameId, thumbsOf } from './project/myGames';
+import { deleteGame, hasGame, keepGamesSafe, listGames, loadGame, saveGame, saveThumb, setOpenGameId, thumbsOf } from './project/myGames';
 import { BLANK, liveliness } from './project/liveliness';
-import { deleteTraces, dropAllTraces, gameTraces, linkTraceVersion, tracePlay } from './project/traces';
+import { deleteTraces, gameTraces, linkTraceVersion, tracePlay } from './project/traces';
 import { downloadBlob, safeFilename } from './project/persistence';
 import { addVersion, deleteVersions, listVersions, loadVersion, setVersionAt, setVersionThumb, versionAtOf } from './project/versions';
 import type { Project } from './project/types';
 
-/** Has something written to the open game since it was last saved? */
-let dirty = false;
-/** The open game as it was opened or last saved: only a game that differs from it is saved. */
-let savedAs: string | null = null;
-let savedLike: string | null = null;
-let timer: number | null = null;
-/** The last save failed (the next failure tells the author). */
-let saveFailed = false;
-/** The save under way, so a switch waits for it. */
-let saving: Promise<void> = Promise.resolve();
+import { Autosave } from './project/autosave';
 
-const clearTimer = () => {
-  if (timer !== null) window.clearTimeout(timer);
-  timer = null;
-};
+const saves = new Autosave(
+  () => useStore.getState().project,
+  () => useStore.getState().notify("Couldn't save this game. Save it as a file from More before switching.", 'error'),
+);
 
-const remember = (project: Project) => {
-  savedAs = JSON.stringify(project);
-  savedLike = gameLike(project);
-};
-
-/**
- * Saves the open game if it changed (blocks on screen included). A game that isn't in My games yet
- * (a demo or a shared game being looked at) joins only for a change of its own: the editor writing
- * its blocks back the way it writes them doesn't count.
- */
-export function saveNow(): Promise<void> {
+export function saveNow(): Promise<boolean> {
   flushBlocks();
-  clearTimer();
-  if (dirty) {
-    dirty = false;
-    const project = useStore.getState().project;
-    saving = saving.then(async () => {
-      try {
-        if (JSON.stringify(project) === savedAs) return;
-        if (gameLike(project) === savedLike && !(await hasGame(project.id))) return;
-        remember(project);
-        await saveGame(project);
-      } catch (err) {
-        console.warn('Saving the game failed', err);
-        dirty = true;
-        savedAs = savedLike = null;
-        // Out of room, most likely: the build traces (a developer's record) go first, then it is tried again.
-        const again = !saveFailed;
-        saveFailed = true;
-        if (again) {
-          await dropAllTraces().catch(() => undefined);
-          clearTimer();
-          timer = window.setTimeout(() => void saveNow(), 1500);
-        } else useStore.getState().notify("Not saved: this computer is out of room. Save your game as a file (More menu).", 'error');
-        return;
-      }
-      saveFailed = false;
-    });
-  }
-  return saving;
+  return saves.save();
 }
 
 /** Shows the game's versions (marking `at` as the one it is at, else the one it was left at). */
@@ -100,7 +54,7 @@ async function smallPicture(url: string, width = 192): Promise<string> {
  */
 async function keepVersion(b: Built): Promise<void> {
   const game = useStore.getState().project;
-  await saveNow();
+  if (!(await saveNow())) return;
   if (!(await listVersions(game.id)).length && b.before.compiled?.code.length && b.before.id === game.id) {
     const picture = await b.beforePicture?.catch(() => null);
     await addVersion(b.before, 'Where it started', { now: Date.now() - 1, ...(picture ? { thumb: await smallPicture(picture).catch(() => undefined) } : {}) });
@@ -199,16 +153,15 @@ export async function goToVersion(versionId: string): Promise<void> {
   if (s.versionAt === versionId) return;
   cancelCompile();
   const game = await loadVersion(versionId);
-  if (!game) {
+  if (!game || game.id !== s.project.id) {
     s.notify("That version couldn't be opened.", 'error');
     return;
   }
-  await saveNow();
-  const id = useStore.getState().project.id;
+  if (!(await saves.beforeSwitch(flushBlocks)) || useStore.getState().project.id !== game.id) return;
+  const id = game.id;
   useStore.getState().setProject({ ...game, id });
-  const now = useStore.getState().project;
-  remember(now);
-  await saveGame(now);
+  saves.changed(true);
+  if (!(await saveNow())) return;
   await setVersionAt(id, versionId);
   await showVersions(id, versionId);
   window.setTimeout(startGame, 50);
@@ -217,7 +170,7 @@ export async function goToVersion(versionId: string): Promise<void> {
 /** Saves the open game a moment after each change, and when the page goes away. Keeps each build as a version. */
 export function startAutosave(): () => void {
   keepGamesSafe();
-  remember(useStore.getState().project);
+  saves.opened(useStore.getState().project);
   void showVersions(useStore.getState().project.id);
   pictureGame(useStore.getState().project.id);
   const stopVersions = onBuilt((b) => void keepVersion(b).catch((err) => console.warn('Keeping the version failed', err)));
@@ -237,17 +190,14 @@ export function startAutosave(): () => void {
     }
     // A game was opened: nothing changed in it yet.
     if (state.projectLoads !== prev.projectLoads) {
-      dirty = false;
-      clearTimer();
-      remember(state.project);
+      saves.opened(state.project);
+      draft = null;
       if (state.project.id !== prev.project.id) void showVersions(state.project.id);
       pictureGame(state.project.id);
       return;
     }
     if (state.project === prev.project) return;
-    dirty = true;
-    clearTimer();
-    timer = window.setTimeout(() => void saveNow(), 800);
+    saves.changed();
   });
   const away = () => void saveNow();
   const hidden = () => document.visibilityState === 'hidden' && away();
@@ -290,13 +240,14 @@ export interface OpenOptions {
 export async function openGame(project: Project, opts: OpenOptions = {}): Promise<Project> {
   const s = useStore.getState();
   if (s.project.id !== project.id || opts.fresh !== false) {
-    await saveNow();
+    if (!(await saves.beforeSwitch(flushBlocks))) return useStore.getState().project;
     // The stage still shows the game being left: its picture is asked for before the next one loads.
     void pictureOpenGame().catch(() => undefined);
     const game = opts.fresh === false ? project : { ...project, id: uid('p') };
+    if (opts.keep) await saveGame(game);
     s.setProject(game);
     setOpenGameId(game.id);
-    if (opts.keep) await saveGame(useStore.getState().project);
+    if (opts.look && opts.fresh !== false && !opts.keep) draft = { id: game.id };
   }
   // (The editor fades in over Home, with the first question if there is one. A game that has its idea but was
   // never built, left during its questions, is asked them again: opened without them it was a dead, empty game.)
@@ -317,53 +268,65 @@ export async function openGame(project: Project, opts: OpenOptions = {}): Promis
  * the game opens next to the one in the editor, which stays as it is.
  */
 export async function makeGameHere(idea: Project, makes = true): Promise<Project> {
+  if (!isBlankProject(useStore.getState().project)) return openGame(idea, { keep: !makes, play: makes, look: makes });
+  if (!(await saves.beforeSwitch(flushBlocks))) return useStore.getState().project;
   const open = useStore.getState().project;
-  if (!isBlankProject(open)) return openGame(idea, { keep: !makes, play: makes, look: makes });
-  await saveNow();
   // (If the questions are cancelled, the empty project comes back as it was, name and all.)
-  emptyBefore = { id: open.id, title: open.title, saved: await hasGame(open.id) };
-  // The new project's page fades into the editor, with the first question: what it looks like is asked first, and
-  // its answer starts the build. (On "My blocks" nothing is built: the sentence is on the stage.)
+  const previous = { project: open, saved: await hasGame(open.id) };
+  const game = { ...idea, id: open.id, title: open.title.trim() || idea.title };
+  // The view transition callback runs later. Only save the new project once it is installed.
   fade(() => {
-    useStore.getState().setProject({ ...idea, id: open.id, title: open.title.trim() || idea.title });
-    useStore.getState().closeHome();
-    if (makes) useStore.getState().setLook(true);
+    const state = useStore.getState();
+    if (state.project !== open) return;
+    state.setProject(game);
+    state.closeHome();
+    if (makes) {
+      draft = { id: game.id, previous };
+      state.setLook(true);
+    }
+    saves.changed(true);
   });
   setOpenGameId(open.id);
-  await saveGame(useStore.getState().project);
-  return useStore.getState().project;
+  return game;
 }
 
-/** The empty project an idea was typed into (makeGameHere), for as long as its game hasn't been built. */
-let emptyBefore: { id: string; title: string; saved: boolean } | null = null;
+// Only a draft created in this session may be discarded. A reload or import has no such permission.
+let draft: { id: string; previous?: { project: Project; saved: boolean } } | null = null;
 
-/**
- * The questions about a new game were cancelled: nothing is built. An idea typed into an empty
- * project leaves that project as it was (its name too: it used to be deleted, name and all). An idea
- * typed on Home leaves nothing behind, and Home comes back.
- */
 export async function cancelNewGame(): Promise<void> {
-  const game = useStore.getState().project;
+  const { project, projectLoads } = useStore.getState();
   cancelCompile();
   useStore.getState().setLook(false);
-  if (game.compiled?.code.length || game.compiled?.page) return;
-  const was = emptyBefore?.id === game.id ? emptyBefore : null;
-  emptyBefore = null;
-  if (was) {
-    await saving;
-    useStore.getState().setProject({ ...blankProject(), id: was.id, title: was.title });
-    if (was.saved) await saveGame(useStore.getState().project).catch(() => undefined);
-    else await deleteGame(was.id).catch(() => undefined);
+  if (project.compiled?.code.length || project.compiled?.page) return;
+  const created = draft;
+  draft = null;
+  if (!created || created.id !== project.id) {
+    // A resumed project stays in the library, including its versions and traces.
+    useStore.getState().openHome(true);
     return;
   }
-  await removeGame(game.id).catch(() => undefined);
+  if (created.previous) {
+    saves.discard();
+    await saves.pending();
+    if (useStore.getState().projectLoads !== projectLoads) return;
+    const { project: original, saved } = created.previous;
+    useStore.getState().setProject(original);
+    if (saved) {
+      saves.changed(true);
+      await saveNow();
+    } else await deleteGame(original.id).catch(() => undefined);
+    return;
+  }
+  await removeGame(project.id).catch(() => undefined);
   useStore.getState().openHome(true);
 }
 
 /** Opens one of My games. */
 export async function switchToGame(id: string): Promise<void> {
   if (useStore.getState().project.id === id) {
-    useStore.getState().closeHome();
+    const current = useStore.getState();
+    current.closeHome();
+    if (!current.project.compiled?.code.length && !current.project.compiled?.page && hasGameLine(current.project)) current.setLook(true);
     return;
   }
   const game = await loadGame(id);
@@ -385,7 +348,7 @@ export async function copyGame(id: string, open = false): Promise<Project> {
   const picture = (await thumbsOf([id]).catch(() => ({}) as Record<string, string | null>))[id];
   if (open) {
     const made = await openGame(copy, { keep: true, fresh: false });
-    if (picture) await saveThumb(copy.id, picture).catch(() => undefined);
+    if (made.id === copy.id && picture) await saveThumb(copy.id, picture).catch(() => undefined);
     return made;
   }
   await saveGame(copy);
@@ -398,10 +361,9 @@ export async function removeGame(id: string): Promise<void> {
   const open = useStore.getState().project.id === id;
   if (open) {
     // Nothing of it is saved again on the way out.
-    dirty = false;
-    clearTimer();
+    saves.discard();
   }
-  await saving;
+  await saves.pending();
   await deleteGame(id);
   void deleteVersions(id).catch(() => undefined);
   void deleteTraces(id).catch(() => undefined);

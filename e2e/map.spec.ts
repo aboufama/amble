@@ -44,10 +44,9 @@ async function mockModel(page: Page, calls: Call[]) {
   });
 }
 
-async function openDemo(page: Page, title: string) {
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Your projects' }).click();
-  await page.getByRole('button', { name: `Demo: ${title}` }).click();
+async function openDemo(page: Page) {
+  await page.goto('/#play/demo-sky-whale');
+  await expect(page.getByLabel('Project title')).toHaveValue('Sky Whale');
 }
 
 async function gameFrame(page: Page): Promise<Frame> {
@@ -64,7 +63,7 @@ const ruleCount = (page: Page) =>
 const node = (page: Page, name: string) => page.locator('.map-node', { has: page.locator('.map-node-name', { hasText: new RegExp(`^${name}$`) }) });
 
 test("a game's characters are on the map, and picking one aims the next change at it", async ({ page }) => {
-  await openDemo(page, 'Sky Whale');
+  await openDemo(page);
   // The world and each character: its drawing and its name (its part and what it does are in its name for screen readers).
   await expect(page.locator('.map-node')).toHaveCount(5);
   await expect(page.locator('.map-node.world')).toHaveAttribute('aria-label', /the world/);
@@ -115,7 +114,7 @@ test("a game's characters are on the map, and picking one aims the next change a
 test('every change is a version; going back to one keeps the others', async ({ page }) => {
   const calls: Call[] = [];
   await mockModel(page, calls);
-  await openDemo(page, 'Sky Whale');
+  await openDemo(page);
   await expect(page.locator('.map-node')).toHaveCount(5);
   // No suggestions: the ideas are the author's.
   await expect(page.locator('.change-idea')).toHaveCount(0);

@@ -1,7 +1,7 @@
 /**
  * Debug spend tracking: every compile, art and sound request adds its token usage, priced at
  * OpenAI's standard rates, to a running total kept in this browser (localStorage). It is an
- * estimate for development, not a bill: prices are hard-coded below (November 2026), requests
+ * estimate for development, not a bill: prices are hard-coded below (December 2026), requests
  * stopped partway report no usage, and ChatGPT sign-in runs on the ChatGPT plan (no API cost).
  */
 import { create } from 'zustand';
@@ -22,12 +22,13 @@ export interface Price {
 }
 
 /**
- * Standard-tier prices from developers.openai.com/api/docs/pricing (checked 2 November 2026).
+ * Standard-tier prices from developers.openai.com/api/docs/pricing (checked 11 December 2026).
  * Model ids match by prefix, so dated snapshots ("gpt-6.1-terra-2026-10-26") use their family's price.
  */
 export const PRICES: Record<string, Price> = {
   'gpt-6.1-terra': { input: 1, cachedInput: 0.05, cacheWrite: 1.25, output: 5 },
   'gpt-6-luna': { input: 0.1, cachedInput: 0.01, cacheWrite: 0.125, output: 0.5 },
+  'gpt-6.3-astra': { input: 8, cachedInput: 0.4, cacheWrite: 10, output: 40 },
   'gpt-6.2-sol': { input: 2, cachedInput: 0.1, cacheWrite: 2.5, output: 10 },
   'gpt-6.1-sol': { input: 2, cachedInput: 0.1, output: 10 },
   'gpt-6-sol': { input: 2, cachedInput: 0.2, output: 10 },

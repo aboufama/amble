@@ -1,3 +1,4 @@
+import { is3d } from '../project/world';
 import type { CompiledAsset, CostumeAsset, Project, SoundAsset, SpriteTarget } from '../project/types';
 import type { RunCostume, RunPackage, RunSound, RunTarget, WorldMode } from './protocol';
 
@@ -36,7 +37,7 @@ function toRunSound(s: SoundAsset | CompiledAsset): RunSound | null {
  */
 export function buildRunPackage(project: Project): RunPackage {
   // Only games made for the Three.js engine run in 3D (old Babylon-era 3D projects open as 2D).
-  const mode: WorldMode = project.mode === '3d' && project.engine3d === 1 ? '3d' : '2d';
+  const mode: WorldMode = is3d(project) ? '3d' : '2d';
   const compiled = project.compiled;
   // A page game is its page: nothing else goes to the player.
   if (compiled?.page) return { mode: '3d', title: project.title, targets: [], page: compiled.page };
@@ -131,7 +132,7 @@ export function packageKey(project: Project): string {
   const c = project.compiled;
   return [
     project.title,
-    project.mode === '3d' && project.engine3d === 1 ? '3d' : '2d',
+    is3d(project) ? '3d' : '2d',
     target(project.stage),
     ...project.sprites.map(target),
     c ? [c.createdAt, c.code.map((x) => x.targetId + x.runSource.length).join(','), c.sprites.map((x) => x.id).join(','), c.assets.map((x) => asset(x as never)).join('|')].join('#') : 'none',

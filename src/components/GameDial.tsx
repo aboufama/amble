@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import type { Dial } from '../blocks/spec';
 import { DIAL_STOPS } from '../project/controls';
-import { drawing, type Shape } from './HomeDoodles';
+import { drawing, type Shape } from './dialDrawing';
 
 interface GameDialProps {
   value: Dial;
@@ -24,7 +24,7 @@ const FIRST = STOPS[0].dial;
 /** The stop that goes off: the last one on the dial, "Wild". */
 const TOP = STOPS.length - 1;
 
-/** What flies out of the thumb when the dial reaches its last stop, Wild: small drawings in the pen and the marker tints of Home's sketchbook. */
+/** What flies out of the thumb when the dial reaches its last stop, Wild: small drawings in pen and marker. */
 const BURST: Array<{ shape: Shape; tint: 'a' | 'b' | 'c' | 'd' | null; size: number }> = [
   { shape: 'star', tint: 'a', size: 29 },
   { shape: 'spark', tint: null, size: 20 },
@@ -52,7 +52,7 @@ function TopBurst({ go }: { go: number }) {
         // Round the thumb, a little uneven, and thrown a little upward.
         const angle = (i / BURST.length) * Math.PI * 2 + ((i * 7) % 5) * 0.11;
         const far = 44 + ((i * 13) % 5) * 11;
-        return { ...b, line: d.frames[0], fill: d.fill, x: Math.cos(angle) * far, y: Math.sin(angle) * far * 0.8 - 8, turn: (i % 2 ? 1 : -1) * (40 + ((i * 17) % 60)), late: (i % 4) * 22 };
+        return { ...b, line: d.line, fill: d.fill, x: Math.cos(angle) * far, y: Math.sin(angle) * far * 0.8 - 8, turn: (i % 2 ? 1 : -1) * (40 + ((i * 17) % 60)), late: (i % 4) * 22 };
       }),
     [],
   );
@@ -63,7 +63,7 @@ function TopBurst({ go }: { go: number }) {
         <svg key={i} className="dial-burst-bit" viewBox="-8 -8 116 116" style={{ '--s': `${b.size}px`, '--bx': `${b.x.toFixed(1)}px`, '--by': `${b.y.toFixed(1)}px`, '--br': `${b.turn}deg`, '--d': `${b.late}ms` } as CSSProperties}>
           {b.tint && b.fill && <path className={`doodle-tint--${b.tint}`} d={b.fill} transform="translate(4.5 3.5)" opacity={0.75} />}
           {b.line.map((s, j) => (
-            <path key={j} className={s.dot ? 'doodle-dot' : 'doodle-line'} d={s.d} />
+            <path key={j} className="doodle-line" d={s.d} />
           ))}
         </svg>
       ))}

@@ -1,3 +1,4 @@
+import { chooseLook } from './creation';
 import { expect, test, type Frame, type Page } from '@playwright/test';
 
 /**
@@ -121,8 +122,8 @@ test("a page game can't take the stage to another site", async ({ page }) => {
   expect(opened!.headers()['referrer-policy']).toBe('strict-origin-when-cross-origin');
   const home = page.getByRole('region', { name: 'Home' });
   await home.getByLabel('What do you want to make?').fill('a box that spins in a blue room');
-  await home.getByRole('radio', { name: '3D' }).click();
   await home.getByRole('button', { name: 'Make my game' }).click();
+  await chooseLook(page, '3D', 'felt clouds and copper trees');
   await expect.poll(async () => (await editor(page)).build, { timeout: 40_000 }).toBe('done');
   await expect.poll(async () => (await running(page))?.frames ?? 0, { timeout: 30_000 }).toBeGreaterThan(10);
 
@@ -216,20 +217,35 @@ test("a stranger's page game is locked from its first character, and only a pict
   expect(await page.evaluate(() => (window as unknown as Lab).__host.snapshot())).toBeNull();
 });
 
+// Check every mutation, including the interval before the page has rendered its models.
+async function watchPortraits(page: Page) {
+  await page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      for (const img of document.querySelectorAll<HTMLImageElement>('.map-node:not(.world) .map-node-figure img')) {
+        if (!img.src.startsWith('data:image/png;base64,')) document.body.dataset.flatPortrait = 'seen';
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+  });
+}
+
 test('a 3D game is one page the model writes: it plays in the locked frame, its characters are on the map, and a change edits it', async ({ page }) => {
   const calls: Call[] = [];
   await mockModel(page, calls);
   await page.goto('/#home');
   const home = page.getByRole('region', { name: 'Home' });
   await home.getByLabel('What do you want to make?').fill('a box that spins in a blue room');
-  await home.getByRole('radio', { name: '3D' }).click();
   await home.getByRole('button', { name: 'Make my game' }).click();
+  await watchPortraits(page);
+  await chooseLook(page, '3D', 'felt clouds and copper trees');
 
   // One request for the whole page (after the questions, of which there are none here), and nothing drawn apart.
   await expect.poll(async () => (await editor(page)).build, { timeout: 40_000 }).toBe('done');
   expect(calls.map((c) => c.kind)).toEqual(['ask', 'page']);
   expect(calls[1].system).toContain('ONE self-contained HTML page');
   expect(calls[1].user).toContain('a box that spins in a blue room');
+  expect(calls[1].user).toContain('felt clouds and copper trees');
+  expect(calls[1].user).toContain('Size: Wild');
   const built = await editor(page);
   expect(built).toMatchObject({ title: 'Box Parade', mode: '3d', cast: ['Box', 'Star'], portraits: 2, map: ['World: Blue Room', 'Box', 'Star'] });
   expect(built.page).toContain("import * as THREE from 'three';");
@@ -296,6 +312,7 @@ test('a 3D game is one page the model writes: it plays in the locked frame, its 
   expect(calls[2].user).toContain('const speed = 1;');
   await expect.poll(async () => (await running(page))?.speed, { timeout: 30_000 }).toBe(5);
   expect((await editor(page)).errors).toBe(0);
+  await expect(page.locator('body')).not.toHaveAttribute('data-flat-portrait', 'seen');
 });
 
 // A change that leaves the game unable to run: it calls something that isn't there.
@@ -316,8 +333,8 @@ async function makeBoxGame(page: Page) {
   await page.goto('/#home');
   const home = page.getByRole('region', { name: 'Home' });
   await home.getByLabel('What do you want to make?').fill('a box that spins in a blue room');
-  await home.getByRole('radio', { name: '3D' }).click();
   await home.getByRole('button', { name: 'Make my game' }).click();
+  await chooseLook(page, '3D', 'felt clouds and copper trees');
   await expect.poll(async () => (await editor(page)).build, { timeout: 40_000 }).toBe('done');
   await expect.poll(async () => (await running(page))?.frames ?? 0, { timeout: 30_000 }).toBeGreaterThan(10);
 }
@@ -375,18 +392,22 @@ test('a 3D game is written while its questions are answered, and the answers are
     if (window === window.top) (window as unknown as { __ambleHarness: object }).__ambleHarness = { writeAhead: true };
   });
   const calls: Call[] = [];
-  await mockModel(page, calls, () => ANSWERED, { questions: [{ ask: 'What is the box called?', choices: [] }], starters: [] });
+  const modelsOnly = PAGE.replace(/<svg id="amble-icons"[\s\S]*?<\/svg>/, '');
+  await mockModel(page, calls, () => ANSWERED, { questions: [{ ask: 'What is the box called?', choices: [] }], starters: [] }, modelsOnly);
   await page.goto('/#home');
   const home = page.getByRole('region', { name: 'Home' });
   await home.getByLabel('What do you want to make?').fill('a box that spins in a blue room');
-  await home.getByRole('radio', { name: '3D' }).click();
   await home.getByRole('button', { name: 'Make my game' }).click();
+  await watchPortraits(page);
+  await chooseLook(page, '3D', 'felt clouds and copper trees');
 
   // The question is up and nothing is answered, and the game is already being written, from the idea alone.
   const dialog = page.getByRole('dialog', { name: 'Questions about your game' });
   await expect(dialog).toContainText('What is the box called?');
   await expect.poll(() => calls.map((c) => c.kind)).toEqual(['ask', 'page']);
   expect(calls[1].user).toContain('a box that spins in a blue room');
+  expect(calls[1].user).toContain('felt clouds and copper trees');
+  expect(calls[1].user).toContain('Size: Wild');
   expect(calls[1].user).toContain('## Their answers come later');
   expect(calls[1].user).toContain('- What is the box called?');
   // Its characters land on the map behind the question, and then their own 3D models, drawn from the page.
@@ -407,11 +428,13 @@ test('a 3D game is written while its questions are answered, and the answers are
   expect(calls[2].user).toContain('What is the box called? Boxy.');
   expect(calls[2].user).toContain('const speed = 1;');
   const built = await editor(page);
+  expect(built.portraits).toBe(0);
   expect(built.page).toContain('const speed = 2; // Boxy spins');
   expect(built.cast).toEqual(['Box', 'Star']);
   await expect.poll(async () => (await running(page))?.speed, { timeout: 30_000 }).toBe(2);
   expect((await editor(page)).errors).toBe(0);
   for (const name of ['Box', 'Star']) await expect(node(name).locator('img')).toHaveAttribute('src', /^data:image\/png;base64,/);
+  await expect(page.locator('body')).not.toHaveAttribute('data-flat-portrait', 'seen');
 });
 
 // A game with a fault no trial finds: it only goes wrong when X is pressed.
@@ -444,4 +467,22 @@ test('a 3D game that goes wrong while it is played is put right by itself, and s
   await expect.poll(async () => (await editor(page)).run, { timeout: 30_000 }).toBe('running');
   expect((await editor(page)).errors).toBe(0);
   expect((await editor(page)).page).not.toContain('explode()');
+});
+
+test('a silent blank page fails the trial and a working canvas passes without taking focus', async ({ page }) => {
+  await page.goto('/#home');
+  await expect(page.getByRole('region', { name: 'Home' })).toBeVisible();
+  const result = await page.evaluate(async () => {
+    const { pageTrial } = await import('/src/compiler/trial.ts' as string);
+    const input = document.createElement('input');
+    document.body.append(input);
+    input.focus();
+    const trial = (script: string) => pageTrial('<html><body><canvas></canvas><script>' + script + '</script></body></html>', undefined, 250);
+    const blank = await trial('const ready = true;');
+    const visible = await trial("document.querySelector('canvas').getContext('2d').fillRect(0,0,50,50);");
+    return { blank, visible, focused: document.activeElement === input };
+  });
+  expect(result.blank).toEqual([expect.stringContaining('No visible game canvas')]);
+  expect(result.visible).toEqual([]);
+  expect(result.focused).toBe(true);
 });

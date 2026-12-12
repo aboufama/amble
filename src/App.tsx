@@ -96,41 +96,40 @@ export function App() {
               </ErrorBoundary>
             </section>
           )}
-          {/* Inside the game: its blocks, costumes and sounds (kept mounted, so the blocks are there when they're needed). */}
-          <section className="editor-wrapper" hidden={view !== 'inside'}>
-            {view === 'inside' && (
+          {view === 'inside' && (
+            <section className="editor-wrapper">
               <ErrorBoundary label="questions">
                 <Questions />
                 <LookQuestion />
               </ErrorBoundary>
-            )}
-            <div className="gui-tabs" role="tablist">
-              <button className="inside-back" onClick={() => setView('map')} title="Back to the map of your characters">
-                ← Map
-              </button>
-              {tabs.map((t) => (
-                <button key={t.id} role="tab" aria-selected={tab === t.id} className={`gui-tab ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)}>
-                  {t.icon}
-                  <span>{t.label}</span>
+              <div className="gui-tabs" role="tablist">
+                <button className="inside-back" onClick={() => setView('map')} title="Back to the map of your characters">
+                  ← Map
                 </button>
-              ))}
-            </div>
-            <div className="tab-body">
-              <ErrorBoundary label="block editor">
-                <BlocksEditor visible={view === 'inside' && tab === 'code'} />
-              </ErrorBoundary>
-              {view === 'inside' && tab === 'costumes' && (
-                <ErrorBoundary label="costume editor">
-                  <CostumesPane />
+                {tabs.map((t) => (
+                  <button key={t.id} role="tab" aria-selected={tab === t.id} className={`gui-tab ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)}>
+                    {t.icon}
+                    <span>{t.label}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="tab-body">
+                <ErrorBoundary label="block editor">
+                  <BlocksEditor visible={tab === 'code'} />
                 </ErrorBoundary>
-              )}
-              {view === 'inside' && tab === 'sounds' && (
-                <ErrorBoundary label="sound editor">
-                  <SoundsPane />
-                </ErrorBoundary>
-              )}
-            </div>
-          </section>
+                {tab === 'costumes' && (
+                  <ErrorBoundary label="costume editor">
+                    <CostumesPane />
+                  </ErrorBoundary>
+                )}
+                {tab === 'sounds' && (
+                  <ErrorBoundary label="sound editor">
+                    <SoundsPane />
+                  </ErrorBoundary>
+                )}
+              </div>
+            </section>
+          )}
           <section className="stage-and-target">
             <ErrorBoundary label="stage">
               <StagePanel />

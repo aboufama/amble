@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
-import { buildNow, flushBlocks, getPlayer } from '../actions';
-import { compileNeedsRequest } from '../compiler/compile';
+import { buildNow, getPlayer } from '../actions';
 import { copyText, listHub, playLink, shareOf, shareToHub, titleCard } from '../hub/hub';
 import { Modal } from './Dialogs';
 import { Key } from './Keys';
@@ -26,7 +25,13 @@ export function ShareDialog() {
   const [copied, setCopied] = useState(false);
   // Is there a hub here to share to? (null while asking.)
   const [hubHere, setHubHere] = useState<boolean | null>(null);
-  const close = () => setDialog(null);
+  // Closing while a build finishes cancels the queued upload. A POST already sent cannot be recalled.
+  const queued = useRef(false);
+  const close = () => {
+    queued.current = false;
+    setDialog(null);
+  };
+  useEffect(() => () => { queued.current = false; }, []);
 
   useEffect(() => {
     void listHub().then((h) => setHubHere(h.ok || h.reason !== 'off'));
@@ -40,24 +45,25 @@ export function ShareDialog() {
   }, []);
 
   const share = async (asNew: boolean) => {
+    if (queued.current) return;
+    queued.current = true;
     try {
-      flushBlocks();
-      let game = useStore.getState().project;
-      if (compileNeedsRequest(game)) {
-        // So it plays for everyone the moment they open it, with nothing left to build.
-        setStep({ kind: 'sharing', what: 'Building your game first…' });
-        try {
-          game = await buildNow();
-        } catch {
-          game = useStore.getState().project;
-        }
-      }
+      setStep({ kind: 'sharing', what: 'Building your game first…' });
+      const game = await buildNow('shared');
+      if (!queued.current) return;
+      if (game.id !== project.id) throw new Error('The open game changed. Reopen Share to try again.');
       setStep({ kind: 'sharing', what: 'Sharing…' });
       const name = title.trim() || 'Untitled game';
-      const id = await shareToHub(game, { title: name, author: author.trim(), about: '', thumb: thumb ?? titleCard(name) }, asNew ? undefined : before?.id);
+      // The dialog opened before buildNow. Its preview can belong to the previous build.
+      const cover = await getPlayer()?.cover();
+      if (!queued.current) return;
+      if (useStore.getState().project !== game) throw new Error('The game changed. Reopen Share to try again.');
+      const id = await shareToHub(game, { title: name, author: author.trim(), about: '', thumb: cover ?? titleCard(name) }, asNew ? undefined : before?.id);
       setStep({ kind: 'done', id });
     } catch (err) {
       setStep({ kind: 'error', message: (err as Error).message });
+    } finally {
+      queued.current = false;
     }
   };
 
@@ -107,12 +113,12 @@ export function ShareDialog() {
             <input className="prompt-input" value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} disabled={busy} autoFocus />
           </label>
           <label className="share-field">
-            <span>Nickname</span>
+            <span>Public nickname (optional)</span>
             <input className="prompt-input" value={author} maxLength={24} onChange={(e) => setAuthor(e.target.value)} disabled={busy} />
           </label>
         </div>
       </div>
-      <p className="share-note">Use a nickname, not your real name.</p>
+      <p className="share-note">Use a nickname to get credit on the game card. {before ? 'Leave it blank to keep the current credit on updates.' : 'Leave it blank to share as Anonymous.'}</p>
       {hubHere === false && <p className="share-error">Sharing isn't available here.</p>}
       {step.kind === 'error' && <p className="share-error">{step.message}</p>}
       <div className="dialog-actions">

@@ -89,7 +89,7 @@ function Deep() {
         const renderer = new THREE.WebGLRenderer({ canvas: el, antialias: true });
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
         renderer.shadowMap.enabled = true;
-        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.shadowMap.type = THREE.PCFShadowMap;
         const scene = new THREE.Scene();
         scene.background = new THREE.Color('#bfe1ff');
         scene.fog = new THREE.Fog('#bfe1ff', 18, 40);

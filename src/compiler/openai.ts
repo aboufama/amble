@@ -28,7 +28,7 @@ export interface AiSettings {
   imageModel: string;
 }
 
-/** New settings start in the Best mode (GPT-6.1 Terra, high reasoning): see src/compiler/models.ts. */
+/** New settings start in the Best mode: see src/compiler/models.ts. */
 export const DEFAULT_SETTINGS: AiSettings = {
   useChatGpt: false,
   apiKey: '',
@@ -655,7 +655,7 @@ async function readChat(res: Response, t: Transport, req: ChatJsonRequest & { on
     if (json.usage) onUsage(json.usage);
     req.onStart?.();
     const choice = json.choices?.[0];
-    if (choice?.message?.refusal) throw new AiError("Amble can't make that. Try another idea.");
+    if (choice?.message?.refusal || choice?.finish_reason === 'content_filter') throw new AiError("Amble can't make that. Try another idea.");
     if (choice?.finish_reason === 'length') throw new AiError('The compile ran out of room before finishing. Try fewer or shorter blocks in your own words, or a model with a larger output limit.');
     const content = choice?.message?.content ?? '';
     req.onProgress?.({ phase: 'writing', chars: content.length });
@@ -674,64 +674,66 @@ async function readChat(res: Response, t: Transport, req: ChatJsonRequest & { on
   const began = Date.now();
   let lastPiece = 0;
   const quick = ['none', 'minimal', 'low'].includes(req.reasoningEffort ?? 'default');
-  for (;;) {
-    // A reply that stops arriving (the laptop slept, the network went away) would otherwise wait forever.
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const next = await Promise.race([reader.read(), new Promise<'stalled'>((resolve) => (timer = setTimeout(() => resolve('stalled'), STALL_MS)))]);
-    clearTimeout(timer);
-    if (next === 'stalled') {
-      void reader.cancel().catch(() => undefined);
-      throw new AiError('network error: the reply stopped arriving');
+  try {
+    while (!ended) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new AiError('network error: the reply stopped arriving')), STALL_MS);
+      });
+      const { value, done } = await Promise.race([reader.read(), timeout]).finally(() => clearTimeout(timer));
+      if (!done && (lastPiece ? Date.now() - lastPiece > STALL_MS : quick && Date.now() - began > FIRST_PIECE_MS)) {
+        throw new AiError('network error: the reply stopped arriving');
+      }
+      // Flush the last event even when the provider closed without a newline.
+      buffer += done ? decoder.decode() + '\n' : decoder.decode(value, { stream: true });
+      let idx: number;
+      while ((idx = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, idx).trim();
+        buffer = buffer.slice(idx + 1);
+        if (!line.startsWith('data:')) continue;
+        const data = line.slice(5).trim();
+        if (!data) continue;
+        if (data === '[DONE]') {
+          ended = true;
+          break;
+        }
+        let chunk: {
+          error?: BodyError;
+          choices?: Array<{ delta?: { content?: string | null; refusal?: string | null }; finish_reason?: string | null }>;
+          usage?: ChatUsage | null;
+        };
+        try {
+          chunk = JSON.parse(data);
+        } catch {
+          // Silently dropping one delta can turn a complete program into a different one.
+          throw new AiError('network error: the reply contained a damaged event');
+        }
+        if (chunk.usage) onUsage(chunk.usage);
+        if (chunk.error) throw bodyError(chunk.error, t);
+        const choice = chunk.choices?.[0];
+        // Anything from the model (its thinking too) means it has started.
+        if (choice) {
+          lastPiece = Date.now();
+          req.onStart?.();
+        }
+        if (choice?.delta?.content) {
+          content += choice.delta.content;
+          req.onProgress?.({ phase: 'writing', chars: content.length });
+          req.onText?.(content);
+        }
+        if (choice?.delta?.refusal) refusal += choice.delta.refusal;
+        if (choice?.finish_reason) finish = choice.finish_reason;
+      }
+      if (done) break;
     }
-    const { value, done } = next;
-    if (done) break;
-    // Bytes keep coming (keep-alives) but the model has gone quiet: mid-reply for a minute, or never started.
-    if (lastPiece ? Date.now() - lastPiece > STALL_MS : quick && Date.now() - began > FIRST_PIECE_MS) {
-      void reader.cancel().catch(() => undefined);
-      throw new AiError('network error: the reply stopped arriving');
-    }
-    buffer += decoder.decode(value, { stream: true });
-    let idx: number;
-    while ((idx = buffer.indexOf('\n')) >= 0) {
-      const line = buffer.slice(0, idx).trim();
-      buffer = buffer.slice(idx + 1);
-      if (!line.startsWith('data:')) continue;
-      const data = line.slice(5).trim();
-      if (data === '[DONE]') {
-        ended = true;
-        continue;
-      }
-      let chunk: {
-        error?: BodyError;
-        choices?: Array<{ delta?: { content?: string | null; refusal?: string | null }; finish_reason?: string | null }>;
-        usage?: ChatUsage | null;
-      };
-      try {
-        chunk = JSON.parse(data);
-      } catch {
-        continue;
-      }
-      if (chunk.usage) onUsage(chunk.usage);
-      if (chunk.error) throw bodyError(chunk.error, t);
-      const choice = chunk.choices?.[0];
-      // Anything from the model (its thinking too) means it has started.
-      if (choice) {
-        lastPiece = Date.now();
-        req.onStart?.();
-      }
-      if (choice?.delta?.content) {
-        content += choice.delta.content;
-        req.onProgress?.({ phase: 'writing', chars: content.length });
-        req.onText?.(content);
-      }
-      if (choice?.delta?.refusal) refusal += choice.delta.refusal;
-      if (choice?.finish_reason) finish = choice.finish_reason;
-    }
+  } finally {
+    // DONE is terminal even if the connection stays open. Also stop upstream on parse errors.
+    void reader.cancel().catch(() => undefined);
   }
-  if (refusal) throw new AiError("Amble can't make that. Try another idea.");
+  if (refusal || finish === 'content_filter') throw new AiError("Amble can't make that. Try another idea.");
   if (finish === 'length') throw new AiError('The compile ran out of room before finishing. Try fewer or shorter blocks in your own words, or a model with a larger output limit.');
   // The connection closed before the reply said it was done: half a reply is no reply (it is asked for again).
-  if (finish === null && !ended) throw new AiError('network error: the reply was cut short');
+  if (finish === 'error' || (finish === null && !ended)) throw new AiError('network error: the reply was cut short');
   return content;
 }
 

@@ -504,6 +504,28 @@ describe('compileProject', () => {
     expect(game.code.find((c) => c.targetName === 'Amble')!.source).toContain('this.turn(15);');
   });
 
+  it('rejects a missing or empty game after one repair instead of delivering an empty stage', async () => {
+    const p = newProject();
+    p.dial = 2;
+    p.stage.blocks = workspace(block('br_game', { WHAT: 'jump between clouds' }));
+    const server = fakeServer([reply({ p1: '' }), reply({})]);
+    await expect(compileProject(p, { settings })).rejects.toThrow('still incomplete');
+    expect(server.calls).toHaveLength(2);
+  });
+
+  it('does not mark a quick change complete when a missed edit gets an empty retry', async () => {
+    const p = starCatcher();
+    fakeServer([
+      starReply(),
+      (prompt) => ({ ...replyTo({ 'rule:': '// faster' })(prompt), edits: [{ in: 'e3', find: 'missing();', replace: 'this.turn(5);' }] }),
+      reply({}),
+    ]);
+    p.compiled = await compileProject(p, { settings });
+    top(p.sprites[1]).push(block('ga_rule', { RULE: 'spin faster' }));
+    await expect(compileProject(p, { settings })).rejects.toThrow("couldn't be applied completely");
+    expect(compileNeedsRequest(p)).toBe(true);
+  });
+
   it('leaves a piece doing nothing, with a warning, when it never checks out', async () => {
     fakeServer([starReply({ 'particles:': 'this.turn(' }), reply({ p2: 'still (broken' })]);
     const game = await compileProject(starCatcher(), { settings });
@@ -583,6 +605,7 @@ describe('compileProject', () => {
     expect(source(second, 'Amble')).toContain('color: "#ff4fd8"');
     expect(source(second, 'Amble')).not.toContain('color: "#ffd84d"');
     // A rewrite that doesn't check out leaves the old code.
+    expect(second.warnings).toContainEqual(expect.stringContaining('Kept the previous code for Star'));
     expect(source(second, 'Star')).toContain('this.turn(2);');
     expect(second.revised).toEqual(['Amble: particles: [a small burst of yellow sparkles]']);
     // The rewrite stays, with nothing new to send.

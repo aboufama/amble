@@ -84,6 +84,16 @@ class AmbleCategory extends ContinuousCategory {
     return icon;
   }
 
+  override onClick(event: Event) {
+    super.onClick(event);
+    // A continuous category can still be selected after its first blocks have scrolled away.
+    // Blockly skips updateFlyout_ on a second click, so bring those blocks back explicitly.
+    const toolbox = this.parentToolbox_;
+    if (toolbox instanceof ContinuousToolbox && toolbox.getSelectedItem() === this) {
+      toolbox.getFlyout().scrollToCategory(this);
+    }
+  }
+
   override setSelected(isSelected: boolean) {
     super.setSelected(isSelected);
     // The selected row is styled in CSS (Scratch's light gray), not with an inline color.
