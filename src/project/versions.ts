@@ -1,3 +1,4 @@
+import { track, record } from '../telemetry';
 /**
  * Versions: every change that builds becomes a version of the game, with a picture of its stage and
  * the words that made it. Going back to one never loses the others: the list keeps them all, and
@@ -131,6 +132,8 @@ export async function addVersion(project: Project, words: string, opts: { aim?: 
     await delMany(dropped.map((v) => versionKey(v.id)), store);
     void sweepBlobs().catch(() => undefined);
   }
+  track('version', leanJson.length, true, info.id, opts.trace);
+  record('version', { words, project: lean }, opts.trace, info.id);
   return info;
 }
 

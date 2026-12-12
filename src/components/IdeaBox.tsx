@@ -6,6 +6,8 @@ import { knownServerConfig } from '../compiler/devServer';
 import { guessMode } from '../project/idea';
 import type { WorldMode } from '../project/types';
 import { useStore } from '../store';
+import { Eye } from './Visibility';
+import { galleryAvailable } from '../hub/visibility';
 import { GameDial } from './GameDial';
 import { Key } from './Keys';
 
@@ -14,9 +16,10 @@ import { Key } from './Keys';
  * Amble makes) and the button that makes it. One box in two places, the same in both: on
  * Home, and on a new project's own page (NewProjectStart.tsx), where it stands where Home's does.
  */
-export function IdeaBox({ busy, onMake }: { busy: boolean; onMake(idea: { words: string; dial: Dial; mode: WorldMode; makes: boolean }): void }) {
+export function IdeaBox({ busy, onMake }: { busy: boolean; onMake(idea: { words: string; dial: Dial; mode: WorldMode; makes: boolean; publish: boolean }): void }) {
   const notify = useStore((s) => s.notify);
   const setDialog = useStore((s) => s.setDialog);
+  const [publish, setPublish] = useState(galleryAvailable);
   const [idea, setIdea] = useState('');
   const [dial, setDial] = useState<Dial>(DEFAULT_DIAL);
   // Can words be built here? (A key in Settings, the site's own key, or a ChatGPT sign-in.) Unknown at first.
@@ -46,7 +49,7 @@ export function IdeaBox({ busy, onMake }: { busy: boolean; onMake(idea: { words:
       setDialog('settings');
       return;
     }
-    onMake({ words, dial, mode, makes });
+    onMake({ words, dial, mode, makes, publish });
   };
 
   return (
@@ -82,6 +85,16 @@ export function IdeaBox({ busy, onMake }: { busy: boolean; onMake(idea: { words:
           </Key>
         </div>
       </div>
+      {galleryAvailable && (
+        <div className="visibility-note">
+          <button type="button" className="visibility-eye" aria-pressed={publish} disabled={busy} onClick={() => setPublish(!publish)}>
+            <Eye visible={publish} />{publish ? 'Public' : 'Private'}
+          </button>
+          <span aria-live="polite">{publish
+            ? 'Anyone can see your idea and remix your first playable game. Click the eye to make it private.'
+            : 'Your project stays private unless you share it.'}</span>
+        </div>
+      )}
       {makes && account === false && <p className="home-note">{knownServerConfig()?.hosted ? "Amble can't make games right now." : 'Needs an API key (Settings).'}</p>}
     </div>
   );

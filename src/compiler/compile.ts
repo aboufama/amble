@@ -68,6 +68,8 @@ export interface CompileOptions {
   starters?: { guide: string; take(job: AssetJob): Promise<CompiledAsset | null> | null; seed?: Pick<BuildPreview, 'cast' | 'drawings' | 'notes'> };
   /** A 3D game's page, being written from the idea alone since the questions went up (pageBuild.ts): the answers are added to it. */
   ahead?: Ahead;
+  /** A complete prefix of a streamed Three.js module, for the isolated portrait renderer. */
+  onModels?(page: string): void;
   onProgress?(p: CompileProgress): void;
   /** A new game's title and how to play, as soon as the model has written them (while the rest is made). */
   onOutline?(o: { title?: string; howToPlay?: string }): void;

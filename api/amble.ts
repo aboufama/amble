@@ -58,6 +58,8 @@ export interface AmbleApiOptions {
 /** One request through the proxy, as the log has it. Never the words of the request or the reply. */
 export interface ProxyLog {
   amble: 'proxy';
+  session?: string;
+  build?: string;
   path: string;
   /** The reply schema's name ("amble_pieces", "svg_art"…), "plain" for a page or its edits, "image". */
   kind: string;
@@ -335,9 +337,15 @@ async function proxy(request: Request, path: string, opts: AmbleApiOptions): Pro
 
   // Counted here, after the checks: only a request that would reach the model uses up the limit. (Junk
   // sent in a loop from one desk would otherwise spend the whole classroom's allowance, at no cost to the sender.)
+  const session = request.headers.get('x-amble-session') ?? '';
+  const build = request.headers.get('x-amble-build') ?? '';
+  const correlation = {
+    ...(/^[a-f0-9]{16}$/.test(session) ? { session } : {}),
+    ...(/^t[a-z0-9]{10,16}$/.test(build) ? { build } : {}),
+  };
   const refused = rateLimited(request, opts);
   if (refused) {
-    opts.log?.({ amble: 'proxy', path, kind: 'refused', status: 429, refused, ms: 0, inFlight });
+    opts.log?.({ amble: 'proxy', ...correlation, path, kind: 'refused', status: 429, refused, ms: 0, inFlight });
     return fail(429, 'Lots of builds from here in the last few minutes. Wait a little, then try again.', 'amble_rate_limit');
   }
 
@@ -361,7 +369,9 @@ async function proxy(request: Request, path: string, opts: AmbleApiOptions): Pro
     } catch {
       /* not JSON: the upstream says so */
     }
-    return keepWarm(send, stream, request.signal, opts.heartbeatMs ?? 5000, opts.log ? { log: opts.log, path, kind, now: opts.now ?? Date.now } : undefined);
+    const task = request.headers.get('x-amble-task') ?? '';
+    if (/^(amble_page|amble_page_edit|amble_ask|amble_pieces|svg_art|amble_art)$/.test(task)) kind = task;
+    return keepWarm(send, stream, request.signal, opts.heartbeatMs ?? 5000, opts.log ? { log: entry => opts.log!({ ...entry, ...correlation }), path, kind, now: opts.now ?? Date.now } : undefined);
   }
 
   let upstream: Response;

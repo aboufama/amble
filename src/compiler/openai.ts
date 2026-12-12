@@ -1,3 +1,4 @@
+import { traceHeaders } from '../telemetry';
 /**
  * Minimal OpenAI client (Chat Completions + Images). Works directly from the browser with a
  * key from Settings, through the dev server's `/api/openai` proxy when OPENAI_API_KEY is set
@@ -563,7 +564,7 @@ async function chatOnce(t: Transport, req: ChatJsonRequest, opts: Options): Prom
   try {
     const res = await fetch(`${t.baseUrl}/chat/completions`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...t.headers },
+      headers: { 'Content-Type': 'application/json', ...t.headers, ...(t.via === 'server' ? { ...traceHeaders(), 'x-amble-task': req.schemaName } : {}) },
       body: JSON.stringify(body),
       signal: patience ? patience.signal : req.signal,
     });
@@ -803,7 +804,7 @@ export async function generateImage(t: Transport, req: ImageRequest): Promise<st
   }
   const res = await fetch(`${t.baseUrl}/images/generations`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...t.headers },
+    headers: { 'Content-Type': 'application/json', ...t.headers, ...(t.via === 'server' ? traceHeaders() : {}) },
     body: JSON.stringify(body),
     signal: req.signal,
   });

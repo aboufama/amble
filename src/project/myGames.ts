@@ -9,6 +9,7 @@
 import { createStore, del, delMany, get, getMany, set, update, type UseStore } from 'idb-keyval';
 import { isProject } from './persistence';
 import { migrateProject } from './migrate';
+import { hasBuild } from './world';
 import type { Project } from './types';
 
 /** What the list knows about a game, without loading it. */
@@ -17,6 +18,8 @@ export interface GameInfo {
   title: string;
   createdAt: number;
   updatedAt: number;
+  /** Older library entries are checked when the user opens them. */
+  playable?: boolean;
 }
 
 const LIST = 'amble:games';
@@ -66,10 +69,11 @@ export async function saveGame(project: Project, now = Date.now()): Promise<void
     LIST,
     (all = []) => {
       const title = project.title.trim() || 'Untitled game';
+      const playable = hasBuild(project);
       const at = all.findIndex((g) => g.id === project.id);
-      if (at < 0) return [...all, { id: project.id, title, createdAt: now, updatedAt: now }];
+      if (at < 0) return [...all, { id: project.id, title, playable, createdAt: now, updatedAt: now }];
       const next = [...all];
-      next[at] = { ...next[at], title, updatedAt: now };
+      next[at] = { ...next[at], title, playable, updatedAt: now };
       return next;
     },
     store,

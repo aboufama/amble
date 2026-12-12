@@ -49,13 +49,13 @@ const RULES = `- One HTML document, and nothing from the network: no images, fon
 - Keys arrive as keydown and keyup on window (read e.code or e.key; some are sent by Amble, so don't check e.isTrusted or wait for focus).`;
 
 const START = `# What the page starts with (Amble reads these as you write them, so write them first and keep them true)
-1. <title>: the game's own name, 1 to 4 words (not the idea said again).
+1. <title> contains the exact game name chosen by the author.
 2. Right after it, in the <head>: <script type="application/json" id="amble-game"> holding
    { "howToPlay": one line, at most 90 characters,
      "world": { "name": the place's name, "does": [2 or 3 things about it, 2 to 4 words each] },
      "characters": [ { "name": one or two words, "role": its part, 1 to 3 words a kid would say ("you", "chases you", "the prize", "the boss"), "does": [2 or 3 things it does, 2 to 4 words each], "meets": [ { "who": another character's name, "then": what happens and then its score or effect after a colon ("catches you: -1 heart", "collects it: +1") } ] } ] }
    Every kind of thing that acts in the game is a character: the player first, at most 8. Scenery is not. Each meeting is told once, by the one that does it.
-3. The editor renders the characters directly from the game. Skip separate SVG portraits. In the game's script, each character is built by a function of its own. It takes nothing, returns a new THREE.Group with the whole character in it (standing on y = 0, its face and front toward +Z, at the size it has in the game) and touches nothing else: no scene.add, no game state. It is built as a skeleton: every part that moves hangs from a joint, an empty THREE.Group placed where the part is attached (the shoulder, the hip, the neck, the base of the tail, a wheel's hub), with the part's meshes as its children reaching away from it, and joints hang from joints. group.userData.rig = { type: 'biped' | 'quadruped' | 'vehicle' | 'flyer' | 'other', joints: { name: thatGroup } } (hips, chest, head, jaw, shoulderL, elbowL, handL, hipL, kneeL, tail1, wingL, wheelFL, propeller... and R for each L), and group.userData.animate = (t, speed) => { ... } turns joints only: an idle that is alive, blending as speed goes from 0 to 1 into its way of going (a stride, a spin, a flap, a lean). The game makes its characters by calling these same functions, calls animate on each every frame, and plays its own moves (a strike, a hit, a jump) by turning the same joints. Right after them, when the script first runs (not when the game starts): window.ambleModels = { "the character's name": itsFunction, ... } with every name in "characters". Amble calls each one and draws what it returns on the map, so the map shows the game's real models.`;
+3. The editor renders the characters directly from the game. Skip separate SVG portraits. In the game's script, each character is built by a function of its own. It takes nothing, returns a new THREE.Group with the whole character in it (standing on y = 0, its face and front toward +Z, at the size it has in the game) and touches nothing else: no scene.add, no game state. It is built as a skeleton: every part that moves hangs from a joint, an empty THREE.Group placed where the part is attached (the shoulder, the hip, the neck, the base of the tail, a wheel's hub), with the part's meshes as its children reaching away from it, and joints hang from joints. group.userData.rig = { type: 'biped' | 'quadruped' | 'vehicle' | 'flyer' | 'other', joints: { name: thatGroup } } (hips, chest, head, jaw, shoulderL, elbowL, handL, hipL, kneeL, tail1, wingL, wheelFL, propeller... and R for each L), and group.userData.animate = (t, speed) => { ... } turns joints only: an idle that is alive, blending as speed goes from 0 to 1 into its way of going (a stride, a spin, a flap, a lean). The game makes its characters by calling these same functions, calls animate on each every frame, and plays its own moves (a strike, a hit, a jump) by turning the same joints. Start the module with imports, shared model helpers and window.ambleModels = {}. Write each model before game setup, at module scope, with all its dependencies already defined. Immediately after EACH factory, on a separate line, register it as window.ambleModels["Character Name"] = makeCharacter; using the exact manifest name. The module must work up to each registration so Amble can show it while you write the next model. Amble calls each one and draws what it returns on the map, so the map shows the game's real models.`;
 
 export const PAGE_SYSTEM = `You make complete, polished, original 3D browser games for Amble, a game maker for kids. A child gave you their idea; you write the game they pictured as ONE self-contained HTML page with Three.js. It should look and feel like a real game someone would want to keep playing, not a tech demo.
 
@@ -225,10 +225,13 @@ export function pageNotes(info: PageInfo): MapNote[] {
  * Watches a page as it streams: its name, then what it says of the game, then each portrait, each
  * as soon as it is complete. Returns the function to call with the reply so far.
  */
-export function watchPage(on: { title?(title: string): void; game?(info: Omit<PageInfo, 'title'>): void; icon?(name: string, svg: string): void }): (soFar: string) => void {
+export function watchPage(on: { models?(page: string): void; title?(title: string): void; game?(info: Omit<PageInfo, 'title'>): void; icon?(name: string, svg: string): void }): (soFar: string) => void {
   let titled = false;
   let told = false;
   let icons = 0;
+  let lastModel = 0;
+  let emitted = 0;
+  const registration = /window\.ambleModels\s*(?:\[\s*["'][^"'\n]{1,80}["']\s*\]\s*=\s*[\w$]+|=\s*\{[^{}]{1,1200}\})\s*;/g;
   return (soFar) => {
     if (!titled) {
       const t = TITLE.exec(soFar);
@@ -244,6 +247,22 @@ export function watchPage(on: { title?(title: string): void; game?(info: Omit<Pa
         told = true;
         const manifest = manifestOf(m[1]);
         if (manifest) on.game?.(manifest);
+      }
+    }
+    // Only close the module after a complete factory registration. Never
+    // evaluate generated code in the editor. The existing locked frame draws it.
+    if (on.models && told && emitted < 8 && soFar.includes(';', lastModel)) {
+      registration.lastIndex = lastModel;
+      let end = lastModel;
+      while (registration.exec(soFar)) end = registration.lastIndex;
+      if (end > lastModel) {
+        lastModel = end;
+        const prefix = soFar.slice(0, end);
+        const start = prefix.lastIndexOf('<script');
+        if (start > prefix.lastIndexOf('</script>') && /<script\b[^>]*type\s*=\s*["']module["']/i.test(prefix.slice(start, prefix.indexOf('>', start) + 1))) {
+          emitted++;
+          on.models(pageOf(prefix + '\n</script></body></html>'));
+        }
       }
     }
     if (!on.icon) return;

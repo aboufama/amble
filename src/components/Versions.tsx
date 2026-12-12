@@ -1,3 +1,4 @@
+import { hasBuild } from '../project/world';
 import { useStore } from '../store';
 import { goToVersion } from '../games';
 import { whenChanged } from '../project/myGames';
@@ -7,7 +8,7 @@ export function Versions() {
   const versions = useStore((s) => s.versions);
   const at = useStore((s) => s.versionAt);
   const building = useStore((s) => s.compile.status === 'running');
-  const built = useStore((s) => Boolean(s.project.compiled?.code.length));
+  const built = useStore((s) => hasBuild(s.project));
   if (!versions.length)
     return built ? (
       <section className="versions empty" aria-label="Versions">

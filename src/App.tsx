@@ -1,3 +1,4 @@
+import { AccountDialog } from './components/Account';
 import { useEffect, useState, type ReactElement } from 'react';
 import { useStore, findTarget, type Tab } from './store';
 import { loadStartingGame, openGameId } from './project/myGames';
@@ -155,6 +156,7 @@ export function App() {
           <HomePage />
         </ErrorBoundary>
       )}
+      {dialog === 'account' && <AccountDialog />}
       {dialog === 'settings' && <SettingsDialog />}
       {dialog === 'share' && <ShareDialog />}
       <PromptDialog />

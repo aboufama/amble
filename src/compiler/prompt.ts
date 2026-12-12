@@ -268,7 +268,7 @@ export function piecesUserPrompt(input: PiecesPromptInput): string {
   const ids = new Map(tasks.map((t) => [t.request.key, t.id]));
   const marks = new Map([...tasks, ...revisable].map((t) => [t.request.key, t.id]));
   const parts: string[] = [];
-  parts.push(`Game title: ${project.title || 'Untitled'}`);
+  parts.push(`Game title: ${project.title || 'Untitled'} (keep this exact name in the game and the reply)`);
   parts.push(project.mode === '3d' ? 'World: 3D (meters, on a ground plane about 40 m across; the Amble 3D engine)' : 'World: 2D (480 x 360 stage)');
   if ((project.notes ?? '').trim()) parts.push(`The author's notes: ${project.notes.trim()}`);
   const brief = plans.flatMap((p) => p.brief);

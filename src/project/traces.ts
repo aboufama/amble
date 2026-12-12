@@ -1,3 +1,5 @@
+import { record, traceBuild, track } from '../telemetry';
+import { eventCode } from '../diagnostics';
 /**
  * Build traces: a full record of every build, kept with the game's history so any game can be
  * debugged later. A trace holds each request the build sent (every retry too: its exact system and
@@ -161,6 +163,9 @@ export function beginTrace(info: Pick<BuildTrace, 'gameId' | 'title' | 'words' |
   if (current?.status === 'running') endTrace('cancelled', 'Another build started');
   const id = `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   current = { id, at: Date.now(), status: 'running', requests: [], events: [], play: [], texts: {}, ...info };
+  traceBuild(id);
+  track('start');
+  record('idea', { words: info.words, title: info.title });
   keep(current);
   void persist(current);
   return id;
@@ -171,6 +176,8 @@ export const currentTraceId = (): string | null => (current?.status === 'running
 /** Something happened in the build being traced (a stage, the answers, a retry, its result). */
 export function traceEvent(what: string, detail?: unknown): void {
   if (!current) return;
+  if (eventCode(what)) track(what);
+  record('event', { what, detail });
   current.events.push({ t: since(current), what, ...(detail === undefined ? {} : { detail }) });
   void persist(current);
 }
@@ -179,6 +186,8 @@ export function traceEvent(what: string, detail?: unknown): void {
 export function endTrace(status: Exclude<BuildTrace['status'], 'running'>, error?: string): void {
   const trace = current;
   if (!trace || trace.status !== 'running') return;
+  track(status, since(trace), true, undefined, trace.id);
+  if (error) record('error', error, trace.id);
   trace.status = status;
   trace.ms = since(trace);
   if (error) trace.error = error;
@@ -193,6 +202,8 @@ export function traceRequest(info: { kind: string; schema: string; model: string
   if (!trace) return null;
   const { system, user, ...rest } = info;
   const entry: RequestTrace = { n: trace.requests.length + 1, ...rest, t: since(trace), system: text(trace, system), user: text(trace, user), reply: '' };
+  track('request', entry.n);
+  record('prompt', { n: entry.n, ...info }, trace.id);
   trace.requests.push(entry);
   void persist(trace);
   return { trace, entry };
@@ -201,6 +212,8 @@ export function traceRequest(info: { kind: string; schema: string; model: string
 /** A request ended: its reply (whole, or as far as it got), timings, tokens, cost or error. */
 export function traceReply(handle: { trace: BuildTrace; entry: RequestTrace } | null, fields: Partial<Omit<RequestTrace, 'reply' | 'system' | 'user'>>, reply: string): void {
   if (!handle) return;
+  track('response', handle.entry.n, false, undefined, handle.trace.id);
+  record('output', { n: handle.entry.n, ...fields, reply }, handle.trace.id);
   Object.assign(handle.entry, fields);
   handle.entry.reply = text(handle.trace, reply);
   void persist(handle.trace, handle.trace.status !== 'running');

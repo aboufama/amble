@@ -109,6 +109,7 @@ export type FromPlayer =
   | { type: 'hello' }
   /** Escape was pressed in the game (the page never hears keys pressed in the frame). */
   | { type: 'escape' }
+  | { type: 'input'; pointer: boolean }
   | { type: 'loaded' }
   | { type: 'status'; state: 'idle' | 'running' | 'paused' | 'stopped' }
   | ({ type: 'error' } & PlayerError)

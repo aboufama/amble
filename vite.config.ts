@@ -1,3 +1,4 @@
+import { collect } from './api/events.ts';
 /// <reference types="vitest/config" />
 import { defineConfig, loadEnv, type Plugin, type Connect } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -7,7 +8,9 @@ import { cpSync, createReadStream, existsSync, mkdirSync, readFileSync, statSync
 import { fileURLToPath } from 'node:url';
 import { allowedHostsOf, codexBridge, isSameOrigin, type AllowedHosts } from './server/codexBridge.ts';
 import { devOptions, handleAmbleApi, hostedOptions } from './api/amble.ts';
-import { handleHubApi, hubOptions } from './api/hub.ts';
+import { randomBytes } from 'node:crypto';
+import { handleAccount } from './api/account.ts';
+import { handleHubApi, hubOptions, memoryStore } from './api/hub.ts';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 
@@ -145,15 +148,20 @@ function openaiProxy(env: Record<string, string>): Plugin {
   const options = hosted ? hostedOptions(vars) : devOptions(vars);
   // The hub: Vercel Blob with BLOB_READ_WRITE_TOKEN, else the `.hub` folder here.
   const hub = hubOptions(vars, hosted, path.join(root, '.hub'));
+  if (process.env.AMBLE_E2E === '1') hub.store = memoryStore();
 
+  // Local passkeys exercise the real protocol without sending a test project to production.
+  const accounts = { store: memoryStore(), secret: randomBytes(32).toString('base64url'), local: true };
   const handler = (allowed: AllowedHosts): Connect.NextHandleFunction => (req, res, next) => {
     const url = (req.url ?? '').split('?')[0];
+    const events = url === '/api/events';
+    const isAccount = url === '/api/account';
     const isHub = url === '/api/hub' || url.startsWith('/api/hub/');
-    if (url !== '/api/config' && !url.startsWith('/api/openai/') && !isHub) {
+    if (url !== '/api/config' && !url.startsWith('/api/openai/') && !isHub && !isAccount && !events) {
       next();
       return;
     }
-    if (url !== '/api/config' && !isSameOrigin(req, allowed, { anyBody: isHub && req.headers['x-amble-hub'] === '1' })) {
+    if (url !== '/api/config' && !isSameOrigin(req, allowed, { anyBody: (isHub && req.headers['x-amble-hub'] === '1') || (isAccount && req.headers['x-amble-account'] === '1') })) {
       res.statusCode = 403;
       res.end();
       return;
@@ -177,7 +185,7 @@ function openaiProxy(env: Record<string, string>): Plugin {
           body: req.method === 'GET' || req.method === 'HEAD' ? undefined : Buffer.concat(chunks),
           signal: controller.signal,
         });
-        const response = isHub ? await handleHubApi(request, hub) : await handleAmbleApi(request, options);
+        const response = events ? await collect(request, () => {}) : isAccount ? await handleAccount(request, accounts) : isHub ? await handleHubApi(request, hub) : await handleAmbleApi(request, options);
         res.statusCode = response.status;
         // Connection headers belong to HTTP/1.1: HTTP/2 refuses them.
         response.headers.forEach((value, name) => !['connection', 'keep-alive', 'transfer-encoding', 'upgrade'].includes(name) && res.setHeader(name, value));

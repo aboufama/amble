@@ -4,9 +4,12 @@
  * in My games). A game joins My games when it is made (an idea, a file) or first changed: a demo
  * or a shared game opened only to play doesn't.
  */
+import { setFirstPublication } from './hub/visibility';
 import { useStore } from './store';
 import { fade } from './fade';
 import { cancelCompile, flushBlocks, getPlayer, hasGameLine, onBuilt, startGame, type Built } from './actions';
+import { hasBuild } from './project/world';
+import { inputHash } from './compiler/plan';
 import { uid } from './project/ids';
 import { blankProject, isBlankProject } from './project/examples';
 import { deleteGame, hasGame, keepGamesSafe, listGames, loadGame, saveGame, saveThumb, setOpenGameId, thumbsOf } from './project/myGames';
@@ -234,16 +237,21 @@ export interface OpenOptions {
   look?: boolean;
   /** Give it an id of its own (default): a demo, a shared game or a file opened twice is two games, never one over the other. */
   fresh?: boolean;
+  /** Show Share only once the requested game owns the stage. */
+  share?: boolean;
+  publish?: boolean;
 }
 
 /** Opens a game in the editor. The game there now is saved first: nothing is replaced. */
 export async function openGame(project: Project, opts: OpenOptions = {}): Promise<Project> {
   const s = useStore.getState();
+  if (opts.share && !hasBuild(project)) throw new Error('Finish making this game before sharing it.');
   if (s.project.id !== project.id || opts.fresh !== false) {
     if (!(await saves.beforeSwitch(flushBlocks))) return useStore.getState().project;
     // The stage still shows the game being left: its picture is asked for before the next one loads.
     void pictureOpenGame().catch(() => undefined);
     const game = opts.fresh === false ? project : { ...project, id: uid('p') };
+    if (opts.publish) setFirstPublication(game.id, true);
     if (opts.keep) await saveGame(game);
     s.setProject(game);
     setOpenGameId(game.id);
@@ -254,7 +262,9 @@ export async function openGame(project: Project, opts: OpenOptions = {}): Promis
   const now = useStore.getState().project;
   const unbuilt = !now.compiled?.code.length && !now.compiled?.page && hasGameLine(now);
   fade(() => {
+    if (useStore.getState().project.id !== now.id) return;
     useStore.getState().closeHome();
+    if (opts.share) useStore.getState().setDialog('share');
     if ((opts.play && opts.look) || (!opts.play && unbuilt)) useStore.getState().setLook(true);
   });
   if (opts.play && !opts.look) window.setTimeout(startGame, 50);
@@ -267,12 +277,13 @@ export async function openGame(project: Project, opts: OpenOptions = {}): Promis
  * the game as a new one left the empty project behind, as a second "Untitled game"). Anywhere else
  * the game opens next to the one in the editor, which stays as it is.
  */
-export async function makeGameHere(idea: Project, makes = true): Promise<Project> {
-  if (!isBlankProject(useStore.getState().project)) return openGame(idea, { keep: !makes, play: makes, look: makes });
+export async function makeGameHere(idea: Project, makes = true, publish = false): Promise<Project> {
+  if (!isBlankProject(useStore.getState().project)) return openGame(idea, { publish, keep: !makes, play: makes, look: makes });
   if (!(await saves.beforeSwitch(flushBlocks))) return useStore.getState().project;
   const open = useStore.getState().project;
   // (If the questions are cancelled, the empty project comes back as it was, name and all.)
   const previous = { project: open, saved: await hasGame(open.id) };
+  setFirstPublication(open.id, publish);
   const game = { ...idea, id: open.id, title: open.title.trim() || idea.title };
   // The view transition callback runs later. Only save the new project once it is installed.
   fade(() => {
@@ -305,6 +316,7 @@ export async function cancelNewGame(): Promise<void> {
     useStore.getState().openHome(true);
     return;
   }
+  setFirstPublication(project.id, false);
   if (created.previous) {
     saves.discard();
     await saves.pending();
@@ -322,16 +334,29 @@ export async function cancelNewGame(): Promise<void> {
 }
 
 /** Opens one of My games. */
-export async function switchToGame(id: string): Promise<void> {
-  if (useStore.getState().project.id === id) {
-    const current = useStore.getState();
-    current.closeHome();
-    if (!current.project.compiled?.code.length && !current.project.compiled?.page && hasGameLine(current.project)) current.setLook(true);
-    return;
-  }
-  const game = await loadGame(id);
+export async function switchToGame(id: string, share = false): Promise<void> {
+  const current = useStore.getState();
+  const game = current.project.id === id ? current.project : await loadGame(id);
   if (!game) throw new Error("That game couldn't be opened.");
-  await openGame(game, { fresh: false });
+  await openGame(game, { fresh: false, share });
+}
+
+/** A remix is saved before it opens. Its unique project id keeps versions and publication
+ * credentials separate. Renaming a finished game must not invalidate its build, and
+ * copying an unfinished edit must not mark it as built. */
+export async function remixGame(source: Project | string): Promise<void> {
+  const current = useStore.getState().project;
+  const game = typeof source !== 'string' ? source : source === current.id ? current : await loadGame(source);
+  if (!game) throw new Error("That game couldn't be opened.");
+  const copy: Project = { ...structuredClone(game), id: uid('p'), title: ('Remix of ' + (game.title.trim() || 'Untitled game')).slice(0, 60) };
+  if (copy.compiled && copy.compiled.inputHash === inputHash(game)) copy.compiled.inputHash = inputHash(copy);
+  const opened = await openGame(copy, { keep: true, fresh: false });
+  if (opened.id !== copy.id) return;
+  if (typeof source === 'string') {
+    const thumb = (await thumbsOf([source]))[source];
+    if (thumb) await saveThumb(copy.id, thumb);
+  }
+  useStore.getState().notify('Remix saved to Your projects.', 'info');
 }
 
 /** A copy of one of My games, in My games. Opens it when `open` is set. */
@@ -364,6 +389,7 @@ export async function removeGame(id: string): Promise<void> {
     saves.discard();
   }
   await saves.pending();
+  setFirstPublication(id, false);
   await deleteGame(id);
   void deleteVersions(id).catch(() => undefined);
   void deleteTraces(id).catch(() => undefined);

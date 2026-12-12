@@ -115,12 +115,16 @@ test("a page game can't take the stage to another site", async ({ page }) => {
     reached.push(route.request().url());
     await route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Elsewhere</title><p>elsewhere</p>' });
   });
+  let posts = 0;
+  page.on('request', req => { if (req.method() === 'POST' && req.url().includes('/api/hub')) posts++; });
   const opened = await page.goto('/#home');
   // Amble's page says which frames it may hold (its own documents only), and that no other site may frame it.
   expect(opened!.headers()['content-security-policy']).toBe("frame-src 'self' blob: data:; frame-ancestors 'self'");
   expect(opened!.headers()['x-content-type-options']).toBe('nosniff');
   expect(opened!.headers()['referrer-policy']).toBe('strict-origin-when-cross-origin');
   const home = page.getByRole('region', { name: 'Home' });
+  await home.getByRole('button', { name: 'Public', exact: true }).click();
+  await expect(home.getByRole('button', { name: 'Private', exact: true })).toBeVisible();
   await home.getByLabel('What do you want to make?').fill('a box that spins in a blue room');
   await home.getByRole('button', { name: 'Make my game' }).click();
   await chooseLook(page, '3D', 'felt clouds and copper trees');
@@ -140,6 +144,8 @@ test("a page game can't take the stage to another site", async ({ page }) => {
   expect(reached).toEqual([]);
   expect(await (await gameFrame(page)).evaluate(() => document.title).catch(() => '')).not.toBe('Elsewhere');
   expect(page.url()).toContain('localhost');
+  await expect(page.locator('.topbar .visibility-eye')).toHaveText('Private');
+  expect(posts).toBe(0);
 
   // The editor is as it was, and Play puts the game back on the stage from its start.
   expect(await editor(page)).toMatchObject({ build: 'done', title: 'Box Parade' });
@@ -485,4 +491,92 @@ test('a silent blank page fails the trial and a working canvas passes without ta
   expect(result.blank).toEqual([expect.stringContaining('No visible game canvas')]);
   expect(result.visible).toEqual([]);
   expect(result.focused).toBe(true);
+});
+
+test('a new game is public by default and making it private retires its link and cover', async ({ page }) => {
+  await mockModel(page, []);
+  await page.goto('/#home');
+  const home = page.getByRole('region', { name: 'Home' });
+  await expect(home.getByRole('button', { name: 'Public', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  const upload = page.waitForResponse(r => r.url().endsWith('/api/hub') && r.request().method() === 'POST');
+  await home.getByLabel('What do you want to make?').fill('a box that spins in a blue room');
+  await home.getByRole('button', { name: 'Make my game' }).click();
+  await chooseLook(page, '3D', 'felt clouds and copper trees');
+  const published = await upload;
+  expect(published.status()).toBe(201);
+  const { id } = await published.json();
+  const url = '/api/hub/' + id;
+  await expect(page.locator('.topbar .visibility-eye')).toHaveText('Public');
+  expect((await page.request.get(url)).status()).toBe(200);
+  expect((await page.request.get(url + '/thumb')).status()).toBe(200);
+  await page.getByRole('button', { name: 'Back to your projects' }).click();
+  const eye = home.locator('.my-game .visibility-eye');
+  await expect(eye).toHaveText('Public');
+  await eye.click();
+  await page.getByRole('button', { name: 'Make private', exact: true }).click();
+  await expect(eye).toHaveText('Private');
+  expect((await page.request.get(url)).status()).toBe(404);
+  expect((await page.request.get(url + '/thumb')).status()).toBe(404);
+  await page.reload();
+  await expect(eye).toHaveText('Private');
+});
+
+test('fullscreen replay uses the existing game and repeated errors never queue a repair', async ({ page }) => {
+  const calls: Call[] = [];
+  await mockModel(page, calls, () => MENDS_X, undefined, FAULTY);
+  await makeBoxGame(page);
+  await page.getByRole('button', { name: 'Full screen', exact: true }).click();
+  await page.evaluate(() => {
+    const store = (window as unknown as { __ambleStore: typeof import('../src/store').useStore }).__ambleStore;
+    store.getState().update(p => { p.compiled!.pieces = []; });
+  });
+  for (let i = 0; i < 2; i++) {
+    await page.locator('.full-screen .play').click();
+    await expect.poll(async () => (await running(page))?.frames ?? 0).toBeGreaterThan(3);
+    await page.locator('.stage-shell').click();
+    await page.keyboard.press('x');
+    await page.keyboard.press('x');
+    await expect.poll(async () => (await editor(page)).errors).toBe(1);
+    await page.waitForTimeout(900);
+    expect(calls.map(c => c.kind)).toEqual(['ask', 'page']);
+  }
+});
+
+test('a real 3D model reaches the map before the rest of the page arrives', async ({ page }) => {
+  const registered = PAGE.replace('window.ambleModels = { Box: makeBox, Star: makeStar };',
+    'window.ambleModels = {};\nwindow.ambleModels["Box"] = makeBox;\nwindow.ambleModels["Star"] = makeStar;');
+  const split = registered.indexOf('window.ambleModels["Star"]');
+  await mockModel(page, [], undefined, undefined, registered);
+  await page.addInitScript(({ first, last }) => {
+    const send = window.fetch;
+    window.fetch = async (...args) => {
+      const response = await send(...args);
+      if (!String(args[0]).endsWith('/chat/completions') || !String(args[1]?.body).includes('self-contained HTML page')) return response;
+      const part = (content: string) => new TextEncoder().encode('data: ' + JSON.stringify({ choices: [{ index: 0, delta: { content } }] }) + '\n\n');
+      return new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(part(first));
+          window.addEventListener('finish-page', () => {
+            controller.enqueue(part(last));
+            controller.enqueue(new TextEncoder().encode('data: [DONE]\n\n'));
+            controller.close();
+          }, { once: true });
+        },
+      }), { headers: { 'content-type': 'text/event-stream' } });
+    };
+  }, { first: registered.slice(0, split), last: registered.slice(split) });
+  await page.goto('/#home');
+  const home = page.getByRole('region', { name: 'Home' });
+  await home.getByLabel('What do you want to make?').fill('box and star');
+  await home.getByRole('button', { name: 'Make my game' }).click();
+  await watchPortraits(page);
+  await chooseLook(page, '3D');
+  const mat = page.locator('.map-mat');
+  await expect(mat.locator('.map-node').filter({ hasText: 'Box' }).locator('img')).toHaveAttribute('src', /^data:image\/png/);
+  expect((await editor(page)).build).toBe('running');
+  await expect(mat.locator('.map-node').filter({ hasText: 'Star' }).locator('img')).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-page')));
+  await expect.poll(async () => (await editor(page)).build, { timeout: 40000 }).toBe('done');
+  await expect(mat.locator('.map-node').filter({ hasText: 'Star' }).locator('img')).toBeVisible();
+  expect(await page.evaluate(() => document.body.dataset.flatPortrait)).toBeUndefined();
 });

@@ -260,3 +260,16 @@ describe('the hub', () => {
     expect(hubPath(new Request(`${SITE}/api/other`))).toBeNull();
   });
 });
+
+it('a creator can remove a publication even if its upload response was lost', async () => {
+  const { opts } = options();
+  const key = crypto.randomUUID();
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('share:' + key));
+  const id = Buffer.from(digest).toString('hex').slice(0,16);
+  const send = () => handleHubApi(own('', { method: 'POST', headers: { 'x-amble-create': key }, body: form({ project: game() }) }), opts);
+  expect((await send()).status).toBe(201);
+  expect((await send()).status).toBe(409);
+  expect((await handleHubApi(own('/' + id),opts)).status).toBe(200);
+  expect((await handleHubApi(own('/' + id, { method: 'DELETE', headers: { 'x-amble-key': key } }),opts)).status).toBe(200);
+  expect((await handleHubApi(own('/' + id),opts)).status).toBe(404);
+});

@@ -6,6 +6,7 @@ import { keepSoundSetting, soundSetting } from './sound';
 export interface PlayerHandlers {
   onState?(state: 'idle' | 'running' | 'paused' | 'stopped'): void;
   onLoaded?(): void;
+  onInput?(pointer: boolean): void;
   onError?(error: PlayerError): void;
   onLog?(level: 'log' | 'warn' | 'error', message: string): void;
   onSpriteMoved?(name: string, x: number, y: number): void;
@@ -218,6 +219,9 @@ export class PlayerHost {
         queued.forEach((m) => this.post(m));
         break;
       }
+      case 'input':
+        this.handlers.onInput?.(msg.pointer === true);
+        break;
       case 'escape':
         this.handlers.onEscape?.();
         break;

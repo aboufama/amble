@@ -19,7 +19,7 @@ export interface HubEntry {
 /** The hub's games, or why there are none to show ("off": this site has no hub). */
 export type HubList = { ok: true; projects: HubEntry[]; likes: Record<string, number> } | { ok: false; reason: 'off' | 'offline' };
 
-/** When this browser last changed the hub. The list is cached for a few seconds: right after a change, it asks past that. */
+/** Bust caches held by older deployments after a change. */
 let changedAt = 0;
 
 export async function listHub(refresh = false): Promise<HubList> {
@@ -66,6 +66,7 @@ export interface MyShare {
   key: string;
   projectId: string;
   title: string;
+  unconfirmed?: boolean;
 }
 
 export function myShares(): Record<string, MyShare> {
@@ -78,11 +79,9 @@ export function myShares(): Record<string, MyShare> {
 }
 
 function saveShares(all: Record<string, MyShare>): void {
-  try {
-    localStorage.setItem(SHARED, JSON.stringify(all));
-  } catch {
-    /* private window: the share works, it just can't be changed from here later */
-  }
+  localStorage.setItem(SHARED, JSON.stringify(all));
+  window.dispatchEvent(new Event('amble-visibility'));
+  window.dispatchEvent(new Event('amble-shares'));
 }
 
 /** This project's game in the hub, if this browser shared it. */
@@ -105,8 +104,13 @@ export async function shareToHub(project: Project, details: ShareDetails, update
       project.compiled.inputHash !== inputHash(project) || compileNeedsRequest(project)) {
     throw new Error('Finish building this game before sharing it.');
   }
+  // Publishing without durable management keys would strand a public copy.
+  try {
+    localStorage.setItem('amble:storage-check', '1');
+    localStorage.removeItem('amble:storage-check');
+  } catch { throw new Error('Enable browser storage before sharing a game.'); }
   const form = new FormData();
-  // (The game is shared, not what its author wrote to make it: their answers to the questions and their notes stay here.)
+  // The remixable source includes the idea. Private notes and the questionnaire stay here.
   // It goes by the name typed when sharing. Its build is stamped as the build of exactly this copy, so that
   // opening it finds nothing to build again (a copy that "needed building" was built and saved as a new game
   // of the opener's, every time it was opened).
@@ -120,15 +124,34 @@ export async function shareToHub(project: Project, details: ShareDetails, update
   form.append('author', details.author);
   form.append('about', details.about);
   const mine = update ? myShares()[update] : undefined;
+  // Persist the removal capability BEFORE uploading. Losing the response (closing
+  // the tab or a connection loss) must not strand a public game without its key.
+  if (update && !mine) throw new Error('That game is private now. Reopen Share to publish again.');
+  let reserved = '';
+  const headers: Record<string, string> = { 'x-amble-hub': '1' };
+  if (mine) headers['x-amble-key'] = mine.key;
+  else {
+    const key = crypto.randomUUID();
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('share:' + key));
+    reserved = Array.from(new Uint8Array(digest).slice(0, 8), x => x.toString(16).padStart(2, '0')).join('');
+    headers['x-amble-create'] = key;
+    saveShares({ ...myShares(), [reserved]: { key, projectId: project.id, title: details.title, unconfirmed: true } });
+  }
   const res = await fetch(mine ? `/api/hub/${encodeURIComponent(update!)}` : '/api/hub', {
     method: mine ? 'PUT' : 'POST',
-    headers: mine ? { 'x-amble-hub': '1', 'x-amble-key': mine.key } : { 'x-amble-hub': '1' },
+    headers,
     body: form,
   });
+  if (reserved && res.status >= 400 && res.status < 500) {
+    const shares = myShares();
+    delete shares[reserved];
+    saveShares(shares);
+  }
   if (!res.ok) throw await errorOf(res, res.status === 503 || res.status === 404 ? "This site doesn't have a hub yet." : "The game couldn't be shared. Try again in a moment.");
   const body = (await res.json()) as { id: string; key?: string };
   changedAt = Date.now();
   const all = myShares();
+  if (reserved) delete all[reserved];
   all[body.id] = { key: body.key ?? mine!.key, projectId: project.id, title: details.title };
   saveShares(all);
   return body.id;

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { UNTITLED } from '../project/idea';
 import { useStore } from '../store';
 import { setStyle, startGame } from '../actions';
 import { cancelNewGame } from '../games';
@@ -45,6 +46,9 @@ const WORLDS = [
  * (Both used to be controls on Home, beside the idea: more to read before starting.)
  */
 export function LookQuestion() {
+  const name = useStore(s => s.project.title);
+  const title = name === UNTITLED ? '' : name;
+  const named = Boolean(title.trim() && title.trim() !== UNTITLED);
   const open = useStore((s) => s.look);
   /** Which question is showing: the kind of world, then the look. */
   const [step, setStep] = useState<'world' | 'look'>('world');
@@ -65,7 +69,7 @@ export function LookQuestion() {
   useEffect(() => {
     // The card has the keys (Escape cancels, Tab reaches the choices), but no choice has them yet: an Enter
     // still on its way from the idea box, or pressed twice, must not pick an answer nobody has seen.
-    if (open) card.current?.focus({ preventScroll: true });
+    if (open) (card.current?.querySelector<HTMLInputElement>('.game-name input') ?? card.current)?.focus({ preventScroll: true });
     shownAt.current = performance.now();
   }, [open, step]);
 
@@ -76,8 +80,9 @@ export function LookQuestion() {
 
   /** 2D or 3D: the game is made as that. */
   const world = (mode: '2d' | '3d') => {
-    if (tooSoon()) return;
+    if (!named || tooSoon()) return;
     useStore.getState().update((p) => {
+      p.title = title.trim();
       if (mode === '3d') {
         p.mode = '3d';
         p.engine3d = 1;
@@ -91,6 +96,7 @@ export function LookQuestion() {
 
   const choose = (words: string) => {
     if (tooSoon()) return;
+    if (!named) return setStep('world');
     setStyle(words);
     useStore.getState().setLook(false);
     // (A moment, so the style is in the stage's blocks before the build reads them.)
@@ -126,12 +132,17 @@ export function LookQuestion() {
       >
         {step === 'world' ? (
           <div className="question" key="world">
+            <label className="game-name">
+              Name your game
+              <input required className="look-own-words" value={title} maxLength={60} placeholder="Game name"
+                onChange={e => useStore.getState().update(p => { p.title = e.target.value; })} />
+            </label>
             <span className="question-ask" id="world-ask">
               2D or 3D?
             </span>
             <div className="look-worlds" role="group" aria-labelledby="world-ask">
               {WORLDS.map((w) => (
-                <button key={w.mode} type="button" className="look-world" onClick={() => world(w.mode)}>
+                <button key={w.mode} disabled={!named} type="button" className="look-world" onClick={() => world(w.mode)}>
                   <WorldArt mode={w.mode} />
                   <span className="look-world-name">{w.name}</span>
                 </button>

@@ -413,12 +413,19 @@ async function readForm(request: Request, opts: HubOptions): Promise<{ project: 
 async function share(request: Request, opts: HubOptions, store: HubStore): Promise<Response> {
   const form = await readForm(request, opts);
   if (form instanceof Response) return form;
-  const id = newId();
-  const key = randomBytes(18).toString('base64url');
-  await store.write(projectFile(id), form.project, 'application/gzip');
-  if (form.thumb) await store.write(thumbFile(id), form.thumb, 'image/jpeg');
+  const proposed = request.headers.get('x-amble-create');
+  if (proposed && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(proposed)) return fail(400, 'Invalid creation key.');
+  const key = proposed || randomBytes(18).toString('base64url');
+  const id = proposed ? hash('share:' + key).slice(0, 16) : newId();
+  try {
+    await store.write(projectFile(id), form.project, 'application/gzip', NEW);
+  } catch (err) {
+    if (err instanceof StaleError) return fail(409, 'That share already exists.');
+    throw err;
+  }
   const now = (opts.now ?? Date.now)();
   try {
+    if (form.thumb) await store.write(thumbFile(id), form.thumb, 'image/jpeg');
     await updateIndex(store, (index) => {
       index.projects.unshift({ id, title: form.title, author: form.author, about: form.about, createdAt: now, updatedAt: now, keyHash: hash(key), reports: [], hidden: false });
     });
@@ -452,7 +459,8 @@ async function update(request: Request, id: string, opts: HubOptions, store: Hub
 async function remove(request: Request, id: string, opts: HubOptions, store: HubStore): Promise<Response> {
   const key = request.headers.get('x-amble-key') ?? '';
   const admin = Boolean(opts.adminKey) && request.headers.get('x-amble-admin') === opts.adminKey;
-  const { index } = await latestIndex(store);
+  // Another instance may have just created the game.
+  const { index } = await readIndex(store);
   const entry = index.projects.find((p) => p.id === id);
   if (!entry) return json(200, { removed: false });
   if (!admin && (!key || hash(key) !== entry.keyHash)) return fail(403, 'Only the browser that shared this game can remove it.');
@@ -536,12 +544,11 @@ export async function handleHubApi(request: Request, opts: HubOptions): Promise<
         // A different function instance can have published or removed a game since our last write.
         // The write retry cache is private to one instance. Public reads use the shared index.
         const { index } = await readIndex(store);
-        const fresh = new URL(request.url).searchParams.has('after');
         const projects = index.projects.filter((p) => !p.hidden).slice(0, MAX_LISTED).map(listed);
         // Likes for the games listed, and for Amble's own demos.
         const shown = new Set(projects.map((p) => p.id));
         const likes = Object.fromEntries(Object.entries(index.likes ?? {}).filter(([k, n]) => n > 0 && (k.startsWith('demo-') || shown.has(k))));
-        return json(200, { projects, likes }, { 'cache-control': fresh ? 'no-store' : 'public, max-age=0, s-maxage=10' });
+        return json(200, { projects, likes }, { 'cache-control': 'no-store' });
       }
       if (method === 'POST') {
         if (limited(request, opts)) return fail(429, 'Lots of games shared from here in the last hour. Try again later.');
@@ -550,9 +557,11 @@ export async function handleHubApi(request: Request, opts: HubOptions): Promise<
       return fail(405, 'Use GET or POST.');
     }
     if (part === 'thumb' && method === 'GET') {
+      const { index } = await readIndex(store);
+      if (!index.projects.some((p) => p.id === id && !p.hidden)) return fail(404, 'No picture.');
       const r = await store.read(thumbFile(id));
       if (!r) return fail(404, 'No picture.');
-      return new Response(Buffer.from(r.body), { headers: { 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=60, s-maxage=300' } });
+      return new Response(Buffer.from(r.body), { headers: { 'content-type': 'image/jpeg', 'cache-control': 'no-store' } });
     }
     if (part === 'report' && method === 'POST') {
       if (limited(request, opts, 'report')) return fail(429, 'Lots of reports from here in the last hour. Try again later.');
@@ -564,7 +573,7 @@ export async function handleHubApi(request: Request, opts: HubOptions): Promise<
       if (!index.projects.some((p) => p.id === id && !p.hidden)) return fail(404, 'That game is no longer in the hub.');
       const r = await store.read(projectFile(id));
       if (!r) return fail(404, 'That game is no longer in the hub.');
-      return new Response(Buffer.from(r.body), { headers: { 'content-type': 'application/gzip', 'cache-control': 'public, max-age=0, s-maxage=30' } });
+      return new Response(Buffer.from(r.body), { headers: { 'content-type': 'application/gzip', 'cache-control': 'no-store' } });
     }
     if (method === 'PUT') {
       if (limited(request, opts)) return fail(429, 'Lots of games shared from here in the last hour. Try again later.');

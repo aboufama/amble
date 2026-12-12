@@ -7,6 +7,8 @@ export function post(msg: FromPlayer): void {
 
 export function onEditorMessage(handler: (msg: ToPlayer) => void): void {
   // (Escape leaves full screen: the editor can't hear keys pressed in here, so it is told.)
+  window.addEventListener('pointerdown', (e) => { if (e.isTrusted) post({ type: 'input', pointer: true }); }, true);
+  window.addEventListener('keydown', (e) => { if (e.isTrusted && !e.repeat) post({ type: 'input', pointer: false }); }, true);
   window.addEventListener('keydown', (e) => e.key === 'Escape' && post({ type: 'escape' }), true);
   window.addEventListener('message', (event) => {
     if (event.source !== window.parent) return;

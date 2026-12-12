@@ -1,3 +1,6 @@
+import { isRecording, setRecording } from '../telemetry';
+import { Visibility } from './Visibility';
+import { AccountButton } from './Account';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { getPlayer } from '../actions';
@@ -8,7 +11,7 @@ import { IdeaBox } from './IdeaBox';
 
 import type { Project } from '../project/types';
 import { confirmUser } from '../prompt';
-import { copyGame, openGame, pictureOpenGame, removeGame, saveNow, switchToGame, type OpenOptions } from '../games';
+import { copyGame, openGame, pictureOpenGame, remixGame, removeGame, saveNow, switchToGame, type OpenOptions } from '../games';
 import { listGames, thumbsOf, whenChanged, type GameInfo } from '../project/myGames';
 import { AmbleMark } from './icons';
 import { Key } from './Keys';
@@ -173,6 +176,8 @@ export function HomePage() {
 
   useEffect(() => {
     void refreshHub(false);
+    const changed = () => { setMine(myShares()); void refreshHub(true); };
+    window.addEventListener('amble-shares', changed);
     const revisit = () => {
       if (!document.hidden && Date.now() - checkedAt.current > 10_000) void refreshHub(true);
     };
@@ -180,6 +185,7 @@ export function HomePage() {
     document.addEventListener('visibilitychange', revisit);
     return () => {
       request.current++;
+      window.removeEventListener('amble-shares', changed);
       window.removeEventListener('focus', revisit);
       document.removeEventListener('visibilitychange', revisit);
     };
@@ -256,11 +262,11 @@ export function HomePage() {
 
   const openDemo = (ex: Example) => void open(() => loadExample(ex), { play: Boolean(ex.prebuilt) });
   const openHub = (entry: HubEntry) => void open(() => openHubProject(entry.id, entry.updatedAt), { play: true });
-  const openMine = async (game: GameInfo) => {
+  const openMine = async (game: GameInfo, publish = false) => {
     if (busy) return;
     setBusy(true);
     try {
-      await switchToGame(game.id);
+      await switchToGame(game.id, publish);
     } catch (err) {
       notify((err as Error).message, 'error');
       void refreshGames();
@@ -268,6 +274,22 @@ export function HomePage() {
       setBusy(false);
     }
   };
+  const remix = async (source: string | (() => Promise<Project>)) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await remixGame(typeof source === 'string' ? source : await source());
+    } catch (err) {
+      notify((err as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remixButton = (title: string, source: string | (() => Promise<Project>)) => (
+    <Key small className="hub-action" aria-label={`Remix ${title}`} title="Edit a separate copy in Your projects" disabled={busy} onClick={() => void remix(source)}>
+      <LineIcon name="copy" /> Remix
+    </Key>
+  );
   const copyMine = async (game: GameInfo) => {
     try {
       await copyGame(game.id);
@@ -308,17 +330,10 @@ export function HomePage() {
     setLiked(myLikes());
     setLikes((n) => ({ ...n, [id]: Math.max(0, (n[id] ?? 0) + (on ? -1 : 1)) }));
   };
-  /** A game's Like and Share, as on any gallery. */
-  const cardActions = (id: string, title: string) => (
-    <>
-      <Key small className={`hub-action hub-like ${liked[id] ? 'on' : ''}`} aria-pressed={Boolean(liked[id])} aria-label={`${liked[id] ? 'Unlike' : 'Like'} ${title}`} title={liked[id] ? 'Unlike' : 'Like'} onClick={() => void toggleLike(id)}>
-        <LineIcon name="heart" />
-        {(likes[id] ?? 0) > 0 && <span className="hub-like-count">{likes[id]}</span>}
-      </Key>
-      <Key small className="hub-action" aria-label={`Share ${title}`} onClick={() => void share(id, title)}>
-        <LineIcon name="share" /> {copiedId === id ? 'Link copied' : 'Share'}
-      </Key>
-    </>
+  const shareButton = (id: string, title: string) => (
+    <Key small className="hub-action" aria-label={`Share ${title}`} title="Copy a link to play this game" onClick={() => void share(id, title)}>
+      <LineIcon name="share" /> {copiedId === id ? 'Copied' : 'Share'}
+    </Key>
   );
   const remove = async (entry: HubEntry) => {
     if (!(await confirmUser({ title: "Take it out of Everyone's games", message: `Take “${entry.title}” out of Everyone's games? Its link stops working. Your game itself stays in Your projects.`, confirmLabel: 'Take it out', danger: true }))) return;
@@ -362,6 +377,8 @@ export function HomePage() {
           <AmbleMark size={28} inked />
           amble
         </h1>
+        {isRecording() && <Key small onClick={() => { setRecording(false); setMine(myShares()); }}>Stop recording</Key>}
+        <AccountButton home />
         {location.hostname === 'aboufama.github.io' && (
           <a className="home-live" href="https://amble-virid.vercel.app/">Open live Amble to make and share games ↗</a>
         )}
@@ -371,7 +388,7 @@ export function HomePage() {
         <IdeaBox
           busy={busy}
           // (What it looks like is asked next, in the editor, before it is built: LookQuestion.tsx.)
-          onMake={({ words, dial, mode, makes }) => void open(() => ideaProject(words, dial, '', mode), { keep: !makes, play: makes, look: makes })}
+          onMake={({ words, dial, mode, makes, publish }) => void open(() => ideaProject(words, dial, '', mode), { publish, keep: !makes, play: makes, look: makes })}
         />
 
         {/* Your projects: a new one first, then the games made here (the one in the editor before the rest), then one example to play. */}
@@ -397,8 +414,14 @@ export function HomePage() {
                 <span className="home-demo-desc">Changed {whenChanged(game.updatedAt)}</span>
               </button>
               <div className="hub-actions">
-                <Key small className="hub-action" aria-label={`Make a copy of ${game.title}`} onClick={() => void copyMine(game)}>
-                  <LineIcon name="copy" /> Make a copy
+                <Visibility id={game.id} title={game.title} built={game.playable !== false} onShare={() => void openMine(game, true)} />
+                {game.playable === false ? (
+                  <Key small className="hub-action" aria-label={`Make a copy of ${game.title}`} disabled={busy} onClick={() => void copyMine(game)}>
+                    <LineIcon name="copy" /> Make a copy
+                  </Key>
+                ) : remixButton(game.title, game.id)}
+                <Key small className="hub-action" aria-label={`Share ${game.title}`} title={game.playable === false ? 'Finish making this game before sharing it' : 'Share this project'} disabled={busy || game.playable === false} onClick={() => void openMine(game, true)}>
+                  <LineIcon name="share" /> Share
                 </Key>
                 <Key small className="hub-action quiet" aria-label={`Delete ${game.title}`} onClick={() => void deleteMine(game)}>
                   Delete
@@ -418,6 +441,10 @@ export function HomePage() {
                 <span className="home-demo-title">{example.title}</span>
                 <Credit author="Amble" />
               </button>
+              <div className="hub-actions">
+                {remixButton(example.title, () => loadExample(example))}
+                {shareButton('demo-' + example.id, example.title)}
+              </div>
             </div>
           )}
         </div>
@@ -433,7 +460,7 @@ export function HomePage() {
             <div className="home-section-head">
               <div>
                 <h2 className="home-heading" id="everyones-games">Everyone's games</h2>
-                <p className="hub-note">Projects stay in your browser until you share them.</p>
+                <p className="hub-note">Play and remix public games from the community.</p>
               </div>
               <div className="home-section-actions">
                 <Key small onClick={() => void refreshHub(true)} disabled={refreshing} aria-label="Refresh everyone's games">
@@ -466,10 +493,15 @@ export function HomePage() {
                       <Credit author={entry.author} />
                     </button>
                     <div className="hub-actions">
-                      {cardActions(entry.id, entry.title)}
+                      {remixButton(entry.title, () => openHubProject(entry.id, entry.updatedAt))}
+                      {shareButton(entry.id, entry.title)}
+                      <Key small className={`hub-action hub-like ${liked[entry.id] ? 'on' : ''}`} aria-pressed={Boolean(liked[entry.id])} aria-label={`${liked[entry.id] ? 'Unlike' : 'Like'} ${entry.title}`} onClick={() => void toggleLike(entry.id)}>
+                        <LineIcon name="heart" />
+                        {(likes[entry.id] ?? 0) > 0 && <span className="hub-like-count">{likes[entry.id]}</span>}
+                      </Key>
                       {mine[entry.id] ? (
                         <Key small className="hub-action quiet" aria-label={`Take ${entry.title} out of everyone's games`} onClick={() => void remove(entry)}>
-                          Take it out
+                          Remove
                         </Key>
                       ) : (
                         <Key small className="hub-action quiet" aria-label={`Report ${entry.title}`} onClick={() => void report(entry)}>

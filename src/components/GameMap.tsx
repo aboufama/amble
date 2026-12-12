@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useStore } from '../store';
 import { is3d, WORLD, type MapCharacter } from '../project/gameMap';
+import { modelKey } from '../player/pageFrame';
 import { useGameMap } from './useGameMap';
 import { between, gridLayout, type Placed } from '../project/mapLayout';
 import { sketchUrl } from '../compiler/sketch';
@@ -87,7 +88,11 @@ function useSize(ref: React.RefObject<HTMLElement | null>): { width: number; hei
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const measure = () => setSize({ width: el.clientWidth, height: el.clientHeight });
+    const measure = () => {
+      const width = el.clientWidth;
+      const height = el.clientHeight;
+      setSize(prev => prev.width === width && prev.height === height ? prev : { width, height });
+    };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -148,7 +153,15 @@ export function GameMap() {
   const newGame = running && Boolean(gameLineBeingBuilt(project, compile.building));
   const game = useGameMap();
   const three = is3d(project);
-  const shown = useMemo(() => shownCharacters(game, preview, newGame, running && !asking, three), [game, preview, newGame, running, asking, three]);
+  const models = useStore(s => s.models);
+  const shown = useMemo(() => {
+    const cast = shownCharacters(game, preview, newGame, running && !asking, three);
+    if (!running || !three || models.game !== project.id) return cast;
+    return cast.map(c => {
+      const picture = !c.world && models.pictures[modelKey(c.name)];
+      return picture ? { ...c, picture, drawing: false } : c;
+    });
+  }, [game, preview, newGame, running, asking, three, models, project.id]);
 
   // Cards are as tall as the tallest one (measured), so the board's rows line up.
   const [cardH, setCardH] = useState(CARD_H);
@@ -319,7 +332,7 @@ export function GameMap() {
         </div>
       )}
       <div className="map-mat" ref={matRef}>
-        <div className="map-canvas" style={{ height: area }}>
+        <div className="map-canvas" style={{ height: layout.height > roomH ? layout.height : '100%' }}>
           {shown.length === 0 && !running && (
             <div className="map-empty">
               <div className="map-empty-title">Your characters land here</div>

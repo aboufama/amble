@@ -16,6 +16,9 @@
 | Model choice, costs and transport | `src/compiler/models.ts`, `spend.ts`, `openai.ts`, `api/amble.ts` |
 | Build pipeline | `src/compiler/plan.ts`, `compile.ts`, `phaserPrompt.ts` (2D), `page.ts` and `pageBuild.ts` (3D) |
 | World mode, sandbox and trials | `src/project/world.ts`, `src/player/package.ts`, `host.ts`, `pageFrame.ts`, `src/compiler/trial.ts` |
+| Login and private backups | `src/components/Account.tsx`, `api/account.ts`, `e2e/account.spec.ts` |
+| Session diagnostics and version history | `src/telemetry.ts`, `api/events.ts`, `src/project/traces.ts`, `src/project/versions.ts` |
+| First publication and privacy | `src/hub/visibility.ts`, `src/components/Visibility.tsx`, `src/components/IdeaBox.tsx` |
 | Shared gallery | `src/components/ShareDialog.tsx`, `src/hub/hub.ts`, `api/hub.ts`, `server/hub.test.ts` |
 
 ## Test

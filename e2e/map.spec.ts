@@ -162,3 +162,34 @@ test('every change is a version; going back to one keeps the others', async ({ p
   // No more requests: going back and forth builds nothing.
   expect(calls).toHaveLength(1);
 });
+
+test('arriving sprites do not change the viewport or scroll range, large casts still scroll', async ({page}) => {
+  await openDemo(page);
+  await page.locator('.map-node').first().waitFor();
+  const sizes = await page.evaluate(async () => {
+    const mat = document.querySelector<HTMLElement>('.map-mat')!;
+    const store = (window as unknown as { __ambleStore: typeof import('../src/store').useStore }).__ambleStore;
+    const show = (n: number) => store.getState().setCompile({
+      status: 'running', progress: { stage: 'assets', message: 'Drawing', preview: {
+        drawings: Array.from({length:n}, (_, i) => ({ target: 'New ' + i, name: 'icon', done: true, kind: 'costume' as const, svg: '<svg viewBox="0 0 10 10"><circle r="4" /></svg>' })),
+      } },
+    });
+    const sizes = new Set<string>();
+    const sample = () => sizes.add([mat.clientWidth, mat.clientHeight, mat.scrollWidth, mat.scrollHeight].join(','));
+    const tick = () => new Promise(requestAnimationFrame);
+    await tick(); await tick();
+    sample();
+    for (let n = 1; n <= 3; n++) {
+      show(n);
+      const start = performance.now();
+      do { await tick(); sample(); } while (performance.now() - start < 550);
+    }
+    show(50);
+    await tick(); await tick();
+    mat.scrollTop = mat.scrollHeight;
+    return { count: mat.querySelectorAll('.map-node').length, ranges: [...sizes], scroll: mat.scrollTop };
+  });
+  expect(sizes.count).toBeGreaterThanOrEqual(50);
+  expect(sizes.ranges).toHaveLength(1);
+  expect(sizes.scroll).toBeGreaterThan(0);
+});

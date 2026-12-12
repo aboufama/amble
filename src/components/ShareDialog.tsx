@@ -118,7 +118,7 @@ export function ShareDialog() {
           </label>
         </div>
       </div>
-      <p className="share-note">Use a nickname to get credit on the game card. {before ? 'Leave it blank to keep the current credit on updates.' : 'Leave it blank to share as Anonymous.'}</p>
+      <p className="share-note">Anyone can see your idea, play and remix this game. Add a nickname for credit. {before ? 'Leave it blank to keep the current credit on updates.' : 'Leave it blank to share as Anonymous.'}</p>
       {hubHere === false && <p className="share-error">Sharing isn't available here.</p>}
       {step.kind === 'error' && <p className="share-error">{step.message}</p>}
       <div className="dialog-actions">

@@ -1,3 +1,6 @@
+import { track } from './telemetry';
+import { hasBuild } from './project/world';
+import { publishFirst } from './hub/visibility';
 import { compileNeedsRequest, compileProject, inputHash, NO_ACCOUNT, piecesToWrite, WORLD_AIM, type BuildPreview, type CompileOptions } from './compiler/compile';
 import { startersGuide } from './compiler/starters';
 import { pageRules, writeAhead } from './compiler/pageBuild';
@@ -19,7 +22,6 @@ import { uniqueName } from './project/ids';
 import { block, workspace, type JsonBlock } from './project/defaults';
 import { applyDial, projectDial, projectStyle, withBlockBelow, withoutFailedWish, withStyle } from './project/controls';
 import { gameMap, is3d } from './project/gameMap';
-import { UNTITLED } from './project/idea';
 import { pickFile } from './project/importers';
 import { readProjectFile } from './project/persistence';
 import { applyRename, deleteVariableDeclaration, renameScope, renameVariableDeclaration, type RenameChange } from './blocks/menus';
@@ -63,6 +65,22 @@ export function startGame(): void {
     return;
   }
   runGame();
+}
+
+// A fullscreen session is playback only. A stale compiler cache or runtime
+// error must never start a model request from the player.
+let inFullscreen = false;
+export function setPlaybackOnly(value: boolean) {
+  inFullscreen = value;
+  if (value && selfFixTimer) {
+    clearTimeout(selfFixTimer);
+    selfFixTimer = null;
+  }
+}
+
+export function replayBuiltGame() {
+  const { project } = useStore.getState();
+  if (!controller && hasBuild(project) && project.compiled?.mode === project.mode) runGame();
 }
 
 /** Runs the compiled game from a fresh start. */
@@ -273,6 +291,27 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
   let starters: CompileOptions['starters'];
   /** A 3D game's page, being written since the questions went up (pageBuild.ts). */
   let ahead: Ahead | undefined;
+  const modelSignal = controller.signal;
+  // Coalesce incoming registrations. At most one WebGL preview runs at once.
+  let queuedModels = '';
+  let drawing = false;
+  const streamModels = async (page: string) => {
+    queuedModels = page;
+    if (drawing) return;
+    drawing = true;
+    try {
+      while (queuedModels && !modelSignal.aborted) {
+        const prefix = queuedModels;
+        queuedModels = '';
+        const pictures = await drawModels(prefix, modelSignal, 4500);
+        const current = useStore.getState();
+        if (modelSignal.aborted || controller?.signal !== modelSignal || current.projectLoads !== loads || current.compile.status !== 'running') return;
+        if (!current.project.compiled?.page && Object.keys(pictures).length) {
+          current.setModels(project.id, { ...current.models.pictures, ...pictures });
+        }
+      }
+    } finally { drawing = false; }
+  };
   if (first) {
     const mode = project.mode === '3d' ? '3d' : '2d';
     const waiting = { stage: 'preparing' as const, message: 'Waiting for your answers' };
@@ -309,6 +348,7 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
                 settings: effectiveSettings(store.settings, t),
                 signal,
                 watch: {
+                  models: streamModels,
                   title: (title) => void ((preview.title = title), show()),
                   game: (info) => {
                     const notes = pageNotes({ title: '', ...info });
@@ -383,12 +423,6 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
     if (useStore.getState().projectLoads !== loads) return;
     useStore.getState().update((p) => {
       p.compiled = compiled;
-      // A game made from an idea gets the name the compiler gave it, until the author names it.
-      if (compiled.title && (!p.title.trim() || p.title === UNTITLED)) {
-        p.title = compiled.title;
-        // (The name is part of what a build reads: this build stays the build of the named project.)
-        p.compiled.inputHash = inputHash({ ...project, title: compiled.title });
-      }
     });
     useStore.getState().setCompile({ status: 'done', progress: null, building: [], forPlay: false });
     afterBuild?.();
@@ -403,6 +437,13 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
     if (playWhenBuilt && editedDuringBuild) playAgain = true;
     else if (playWhenBuilt) runGame();
     else if (useStore.getState().run.state !== 'running') previewProject(useStore.getState().project, true);
+    if (!editedDuringBuild) {
+      const built = useStore.getState().project;
+      void publishFirst(built, async () => {
+        const picture = await player?.cover();
+        return useStore.getState().project.id === built.id ? picture ?? null : null;
+      }).catch(err => useStore.getState().notify('Could not publish. Use Share to retry. ' + err.message, 'error'));
+    }
     playWhenBuilt = false;
   };
   const stages = new Set<string>();
@@ -417,6 +458,7 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
         answers,
         starters,
         ahead,
+        onModels: is3d(project) ? streamModels : undefined,
         aim: made?.aimAt,
         onProgress: instant
           ? undefined
@@ -524,6 +566,7 @@ export function buildQuietly(): void {
 
 /** "Fix": compiles the words again, with the problems from the last run. */
 export function fixProblems(): void {
+  track('repair');
   const { run, project } = useStore.getState();
   const problems = run.errors.map(
     (e) => `${e.target ? `${e.target}` : 'Game'}${e.script ? ` (${e.script})` : ''}: ${e.message}${e.line ? ` [line ${e.line}]` : ''}`,
@@ -547,12 +590,16 @@ let selfFixTimer: ReturnType<typeof setTimeout> | null = null;
 export function gameWentWrong(): void {
   const s = useStore.getState();
   const id = s.project.id;
-  if (selfFixTimer || controller || s.needsAccount || !is3d(s.project) || !s.project.compiled?.page) return;
+  if (inFullscreen) { track('repair-skipped'); return; }
+  if (s.home || selfFixTimer || controller || s.needsAccount || !is3d(s.project) || !s.project.compiled?.page) return;
   if ((selfFixed.get(id) ?? 0) >= SELF_FIXES) return;
+  const source = s.project.compiled.page;
+  const firstError = s.run.errors[0];
   selfFixTimer = setTimeout(() => {
     selfFixTimer = null;
     const now = useStore.getState();
-    if (controller || now.project.id !== id || !now.run.errors.length || !now.project.compiled?.page) return;
+    if (controller || inFullscreen || now.home || now.run.state !== 'running' || now.project.id !== id || !firstError || now.run.errors[0] !== firstError || now.project.compiled?.page !== source) return;
+    track('auto-repair', (selfFixed.get(id) ?? 0) + 1, true);
     selfFixed.set(id, (selfFixed.get(id) ?? 0) + 1);
     fixProblems();
   }, 700);

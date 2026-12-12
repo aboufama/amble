@@ -1,0 +1,28 @@
+.home-account, .account-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.home-account {
+  margin-left: auto;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+}
+.account-dialog p {
+  margin: var(--space-3) 0;
+  color: var(--ink-2);
+  line-height: 1.5;
+}
+.account-dialog h3 { margin: var(--space-5) 0 0; }
+.account-dialog p[role='alert'] { color: #bb4650; }
+.account-dialog p[role='status'] { font-weight: var(--weight-medium); }
+.account-list { overflow-y: auto; max-height: 215px; }
+.account-list .account-row { padding: var(--space-2) 0; border-top: 1px solid var(--rim); }
+.account-row > :first-child { margin-right: auto; }
+.account-row > span { overflow-wrap: anywhere; }
+.account-row .key { flex: none; }
+.account-row small { display: block; color: var(--ink-3); }
+@media (max-width: 720px) {
+  .home-account > span, .editor-account { display: none; }
+  .account-row { flex-wrap: wrap; }
+}

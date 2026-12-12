@@ -22,8 +22,16 @@ The default is **GPT-6.2 Sol with low reasoning**. Presets live in [models.ts](s
 ## Projects and sharing
 
 - **Your projects** lives in IndexedDB in this browser on this site. Opening a game on another domain or port opens a different library. Use **More → Save to your computer** and **Load from your computer** to move an editable game.
-- **Everyone's games** lists copies people explicitly publish with **Share**. Choose a public nickname for credit. A new share with no nickname displays Anonymous. Updating with a blank nickname preserves the previous credit. Editing a local game leaves its public copy unchanged until you share the update.
+- **Public** is the default for a new idea. Name your game before selecting 2D or 3D. The first successful build publishes an editable copy including the idea. Switch the eye to **Private** to opt out before building. Later edits stay local until you use **Share** to update the link and optionally add a nickname. Removing a publication requires the browser that shared it. Making a project private retires its public links but cannot recall copies already made.
+- **Remix** opens an independent editable copy. Imports, remixes, existing private projects and restored copies do not inherit automatic publishing. Guest projects stay in this browser after logout.
+- **Log in → Create account** registers a passkey. **Save to account → Save a copy** creates a private snapshot. **Saved projects** restores it under a fresh ID. Keep your passkey available. There is no password or email recovery. The server allows 25 copies up to 4 MB compressed each. The local preview uses temporary in-memory accounts.
 - **More → Export playable web page** creates a standalone game. A public link looks like `#play/<id>`. The local development hub uses `.hub/`. Vercel uses Blob storage. Reports and removals can hide entries.
+
+## Debug a play session
+
+Filter Vercel runtime logs by `amble` and the session ID. The editor batches actions, game input categories, build stages, version IDs, and error types and line numbers. The model proxy associates timings and task names with the same session and build. Session IDs reset on reload. Network failures, request limits and log retention can leave gaps.
+
+**More → Record a debug session** asks before sending future prompts, replies, error details and version source from this tab to Vercel, including private game content. Use test data. Select **Stop recording** or reload to end it. Filter by `recording` and session, then join each item's `text` by zero-based `part`. Large asset data is referenced by hash in versions. Raw keystrokes and account credentials are excluded. Full local history remains available through the developer build history download. Set `AMBLE_LOG=0` to disable hosted diagnostics.
 
 ## Verify a change
 
@@ -42,5 +50,7 @@ The first browser suite covers the current editor, creation, sharing and recover
 The live site uses the GitHub default branch, currently `claude/text-game-builder-ai-jxuruz`. Check the latest production deployment and its commit before starting work. The static [GitHub Pages copy](https://aboufama.github.io/amble/) builds the same editor and keeps existing browser libraries accessible. Its origin has no server functions or public gallery.
 
 Vercel runs `npm ci` and `npm run build` and serves `dist/` plus `api/` via [vercel.json](vercel.json). Configure `OPENAI_API_KEY` or `OPENCODE_API_KEY` in the host, and connect a Blob store with `BLOB_READ_WRITE_TOKEN` for sharing. Set provider spending limits. The proxy's per-instance limits default to 4,000 requests per address per ten minutes and 20,000 per hour across the instance. Use `AMBLE_RATE_LIMIT` and `AMBLE_SITE_LIMIT` to adjust them. Set `AMBLE_HOSTED=1` to exercise hosted behavior locally.
+
+Accounts also need a stable, random `AMBLE_ACCOUNT_SECRET` of at least 32 bytes in the production environment. Set it as a Vercel secret. Account records are encrypted and scoped to their origin. Changing the secret without migrating the records makes existing accounts unreadable.
 
 Keep keys, private games and build traces out of Git. Generated code runs in a sandboxed frame. Preserve the frame isolation and content security policy when changing the player.

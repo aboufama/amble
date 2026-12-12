@@ -41,7 +41,7 @@ export interface PageBuild {
 // Keep speculative and normal builds on the same brief. The dial also forms part of the game piece key.
 export function pageRules(project: Project, pieces = piecesInUse(planProject(project))): string[] {
   const size = DIAL_STOPS[projectDial(project)];
-  return [`Size: ${size.label}. ${size.hint}`, ...pieces.filter((r) => r.kind !== 'game').map((r) => r.words)];
+  return [`Use the author’s exact title for <title> and in the game: ${JSON.stringify(project.title)}`, `Size: ${size.label}. ${size.hint}`, ...pieces.filter((r) => r.kind !== 'game').map((r) => r.words)];
 }
 
 /** How many times a page with something wrong is sent back to be put right before it is given up on. */
@@ -223,6 +223,7 @@ export async function buildPageGame(project: Project, opts: CompileOptions, b: P
   // (No creative seed for a page game: its random material and mood re-themed what was asked for: a fighter jet came out among soap bubbles.)
   const told = opts.answers ? `\n\n${answersGuide(opts.answers)}` : '';
   const watch = watchPage({
+    models: opts.onModels,
     title: (title) => opts.onOutline?.({ title }),
     game: (info) => {
       if (info.howToPlay) opts.onOutline?.({ howToPlay: info.howToPlay });

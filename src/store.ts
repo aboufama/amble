@@ -90,7 +90,7 @@ export interface EditorState {
   run: { state: RunState; errors: PlayerError[]; logs: LogEntry[] };
   /** A 3D game's characters as its own models, drawn by its page on the stage: pictures by name (lower case), and the game they are of. */
   models: { game: string; pictures: Record<string, string> };
-  dialog: null | 'settings' | 'about' | 'share';
+  dialog: null | 'settings' | 'about' | 'share' | 'account';
   /** Home is shown: a page of its own, in place of the editor (which stays as it is underneath). */
   home: boolean;
   /** Home was opened from the editor (the logo, File > New game), so there may be a project to keep. */
@@ -289,7 +289,11 @@ export const useStore = create<EditorState>()(
       }),
     addError: (error) =>
       set((s) => {
-        if (s.run.errors.length < 50) s.run.errors.push(error);
+        if (s.run.errors.length >= 50) return;
+        // The same broken animation can throw on every frame. Keep the first
+        // occurrence of each distinct problem for the repair request.
+        if (!s.run.errors.some(e => e.phase === error.phase && e.line === error.line && e.message === error.message &&
+          e.script === error.script && e.target === error.target)) s.run.errors.push(error);
       }),
     addLog: (level, message) =>
       set((s) => {

@@ -550,8 +550,11 @@
 
 .map-mat {
   flex: 1;
+  min-width: 0;
   position: relative;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
   border-radius: var(--radius-xl);
   background-color: var(--surface-mat);
   background-image: radial-gradient(circle, var(--surface-mat-dot) 1px, transparent 1.2px);
@@ -560,6 +563,9 @@
 }
 
 .map-canvas {
+  /* Only the grid sets the scroll extent. Incoming sprites start over the stage,
+     outside this canvas, and must never resize the observed scroll viewport. */
+  overflow: clip;
   position: relative;
   min-height: 100%;
 }

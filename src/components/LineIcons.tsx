@@ -3,6 +3,8 @@
  * a 1.6 stroke in the text's colour, styled by `.icon` in editor.css). Keys.tsx has the rest.
  */
 const PATHS = {
+  eye: <><path d="M1.5 10Q10 -2 18.5 10Q10 22 1.5 10Z" /><circle cx="10" cy="10" r="2.6" /></>,
+  eyeOff: <path d="M3 3l14 14M7 4.7q6-2 11.5 5.3l-2.2 2.5M4.2 7.1 1.5 10q5.2 7.6 12.2 5M8 8a2.8 2.8 0 0 0 4 4" />,
   copy: (
     <>
       <rect x="7.2" y="7.2" width="9.3" height="9.3" rx="2" />

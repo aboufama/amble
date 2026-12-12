@@ -1,8 +1,13 @@
+import { isRecording, session, setRecording } from '../telemetry';
+import { confirmUser } from '../prompt';
+import { Visibility, useVisibility } from './Visibility';
+import { AccountButton } from './Account';
+import { hasBuild } from '../project/world';
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useStore } from '../store';
 import { downloadProject } from '../project/persistence';
 import { exportGameHtml } from '../project/exportHtml';
-import { buildNow, compile, flushBlocks, pickSavedProject, signInWithChatGpt } from '../actions';
+import { hasGameLine, buildNow, compile, flushBlocks, pickSavedProject, signInWithChatGpt } from '../actions';
 import { copyGame, downloadBuildHistory, openGame } from '../games';
 import { DEV_TOOLS } from './ProblemsDialog';
 import { SpendMeter } from './ModeSwitch';
@@ -14,6 +19,9 @@ import { Icon, Key } from './Keys';
  * (settings, copies, files, building again). Inside a game (its blocks) the full menu bar is there.
  */
 export function TopBar() {
+  const id = useStore(s => s.project.id);
+  const hasIdea = useStore(s => hasGameLine(s.project));
+  const state = useVisibility(id);
   const title = useStore((s) => s.project.title);
   const update = useStore((s) => s.update);
   const setDialog = useStore((s) => s.setDialog);
@@ -22,12 +30,18 @@ export function TopBar() {
   const signedIn = useStore((s) => s.settings.useChatGpt && s.codex?.auth === 'chatgpt');
   const compiling = useStore((s) => s.compile.status === 'running');
   // Nothing to share before a game is made.
-  const built = useStore((s) => Boolean(s.project.compiled?.code.length));
+  const built = useStore((s) => hasBuild(s.project));
   const restore = useStore((s) => s.restore);
   const setRestore = useStore((s) => s.setRestore);
   const server = useServerConfig();
   // Settings (keys, models) is for someone running their own copy: never on the hosted site.
   const showSettings = DEV_TOOLS || (server !== null && !server.serverKey && !server.hosted);
+  const [recording, showRecording] = useState(isRecording);
+  useEffect(() => {
+    const sync = () => showRecording(isRecording());
+    window.addEventListener('amble-recording', sync);
+    return () => window.removeEventListener('amble-recording', sync);
+  }, []);
   const [open, setOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
@@ -86,7 +100,10 @@ export function TopBar() {
       </label>
       <span className="topbar-space" />
       <SpendMeter />
-      <Key small className="topbar-share" disabled={!built} onClick={() => setDialog('share')}>
+      {recording && <Key small onClick={() => setRecording(false)}>Stop recording</Key>}
+      {(hasIdea || built) && <Visibility id={id} title={title} built={built} onShare={() => setDialog('share')} />}
+      <AccountButton />
+      <Key small className="topbar-share" disabled={!built || state === 'Publishing' || state === 'Public when ready'} onClick={() => setDialog('share')}>
         <Icon name="share" size={18} />
         <span className="topbar-label">Share</span>
       </Key>
@@ -142,6 +159,18 @@ export function TopBar() {
               Export playable web page
             </button>
             {/* A developer's tool (every build in full, for finding out what went wrong): on the dev server, or with ?dev. */}
+            {location.hostname !== 'aboufama.github.io' && (
+              <button role="menuitem" onClick={act(async () => {
+                if (isRecording()) return setRecording(false);
+                if (await confirmUser({
+                  title: 'Record this tab for debugging?',
+                  message: 'Amble will send future game prompts, generated replies, version code and errors to the site team’s Vercel logs, including private games. Avoid personal information. Recording ends when you stop it or reload. Session ' + session,
+                  confirmLabel: 'Start recording',
+                })) setRecording(true);
+              })}>
+                {recording ? 'Stop recording' : 'Record a debug session'}
+              </button>
+            )}
             {DEV_TOOLS && (
               <button role="menuitem" onClick={act(() => void downloadBuildHistory())}>
                 Download build history

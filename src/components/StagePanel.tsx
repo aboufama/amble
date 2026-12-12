@@ -1,6 +1,8 @@
+import { track } from '../telemetry';
+import { hasBuild } from '../project/world';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { gameSound, onGameSound, PlayerHost, setGameSound } from '../player/host';
-import { addWish, changeWorld, hasGameLine, moveSpriteFromStage, previewProject, registerPlayer, startGame, stopGame, gameWentWrong } from '../actions';
+import { addWish, changeWorld, hasGameLine, moveSpriteFromStage, previewProject, registerPlayer, replayBuiltGame, setPlaybackOnly, startGame, stopGame, gameWentWrong } from '../actions';
 import { confirmUser } from '../prompt';
 import { compileNeedsRequest, type BuildPreview, type CompileProgress } from '../compiler/compile';
 import { sketchUrl } from '../compiler/sketch';
@@ -296,7 +298,7 @@ export function MapChangeBar() {
   const project = useStore((s) => s.project);
   const busy = useStore((s) => s.compile.status === 'running');
   const fromIdea = useMemo(() => hasGameLine(project), [project]);
-  const make = !fromIdea && !project.compiled?.code.length;
+  const make = !fromIdea && !hasBuild(project);
   // (A new project has its own page over the map, with Home's idea box: no second box under it.)
   const fresh = useNewProject();
   if (fresh) return null;
@@ -325,7 +327,7 @@ export function StagePanel() {
   // The games' sound, on or off (the speaker key): a class of games playing at once is loud.
   const [sound, setSound] = useState(gameSound);
   useEffect(() => onGameSound(setSound), []);
-  const dirty = useMemo(() => compileNeedsRequest(project), [project]) && !needsAccount;
+  const dirty = useMemo(() => compileNeedsRequest(project), [project]) && !needsAccount && !fullscreen;
 
   const loads = useStore((s) => s.projectLoads);
   // Retire the previous game's frame before the next map paints. Edits within a game
@@ -334,14 +336,20 @@ export function StagePanel() {
     const store = useStore.getState;
     const host = new PlayerHost(frameRef.current!, {
       onState: (state) => store().setRunState(state),
-      onLoaded: () => undefined,
+      onLoaded: () => track('load'),
+      onInput: pointer => track(pointer ? 'pointer' : 'input'),
       onError: (e) => {
+        const count = store().run.errors.length;
         store().addError(e);
+        if (store().run.errors.length === count) return;
         store().setOutputTab('problems');
         // (A 3D game mends itself the first times it goes wrong.)
         gameWentWrong();
       },
-      onLog: (level, message) => store().addLog(level, message),
+      onLog: (level, message) => {
+        if (level === 'error' || level === 'warn') track(level === 'error' ? 'console-error' : 'warn');
+        store().addLog(level, message);
+      },
       onSpriteMoved: moveSpriteFromStage,
       onModels: (pictures, page) => {
         const { project, setModels } = store();
@@ -393,6 +401,11 @@ export function StagePanel() {
 
   // Scratch's full screen mode fills the page (not the screen): the stage header on top,
   // the stage as large as fits below it. Escape leaves it.
+  useLayoutEffect(() => {
+    setPlaybackOnly(fullscreen);
+    return () => setPlaybackOnly(false);
+  }, [fullscreen]);
+  useLayoutEffect(() => { setFullscreen(false); }, [loads]);
   const [fit, setFit] = useState({ width: 480, height: 360 });
   useEffect(() => {
     if (!fullscreen) return;
@@ -430,7 +443,7 @@ export function StagePanel() {
   const wish = useStore((s) => s.wish);
   const askOpen = useStore((s) => Boolean(s.ask?.first && !s.ask.done));
   const fromIdea = useMemo(() => hasGameLine(project), [project]);
-  const built = Boolean(project.compiled?.code.length);
+  const built = hasBuild(project);
   const canWish = view === 'map' || (fromIdea && Boolean(project.compiled?.pieces?.some((p) => p.kind === 'game')));
   // In the map, a game with nothing made yet starts from an idea.
   const make = view === 'map' && !fromIdea && !built;
@@ -443,9 +456,9 @@ export function StagePanel() {
         kind={running && !building ? 'device' : 'accent'}
         aria-busy={building}
         aria-label={running && !building ? 'Restart' : 'Play'}
-        disabled={compiling || asking}
+        disabled={compiling || asking || (fullscreen && (!built || project.compiled?.mode !== project.mode))}
         title={building ? 'Building your game. Stop cancels.' : dirty ? 'Play: your change is built first' : running ? 'Start again from the beginning' : 'Play'}
-        onClick={startGame}
+        onClick={fullscreen ? replayBuiltGame : startGame}
       >
         <Icon name={running && !building ? 'restart' : 'play'} />
         {running && !building ? 'Restart' : 'Play'}
@@ -454,7 +467,7 @@ export function StagePanel() {
         <Icon name="stop" />
       </Key>
       <div className="device-status" aria-live="polite">
-        {compileState.status === 'error' ? (
+        {compileState.status === 'error' && !fullscreen ? (
           <button className="device-status-text bad" title={DEV_TOOLS ? (compileState.error ?? undefined) : undefined} onClick={startGame}>
             <span className="live" />
             <span className="device-status-words">{whyNot(compileState.error)}</span>
@@ -496,7 +509,10 @@ export function StagePanel() {
       <Key kind="device" icon aria-pressed={!sound} aria-label={sound ? 'Turn the sound off' : 'Turn the sound on'} title={sound ? 'Sound is on' : 'Sound is off'} onClick={() => setGameSound(!sound)}>
         <Icon name={sound ? 'sound' : 'soundOff'} />
       </Key>
-      <Key kind="device" icon aria-label={fullscreen ? 'Exit full screen' : 'Full screen'} title={fullscreen ? 'Exit full screen (Esc)' : 'Full screen'} onClick={() => setFullscreen(!fullscreen)}>
+      <Key kind="device" icon aria-label={fullscreen ? 'Exit full screen' : 'Full screen'} title={fullscreen ? 'Exit full screen (Esc)' : 'Full screen'} onClick={() => {
+        setFullscreen(!fullscreen);
+        if (running) hostRef.current?.focus();
+      }}>
         <Icon name="full" />
       </Key>
     </div>

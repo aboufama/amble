@@ -1,62 +1,369 @@
-/* Keep the large scenes outside the 820px composer. The two small ones live above it. */
-.home-art {
+/*
+ * Home's background (HomeDoodles.tsx): game things drawn in one pen, with a marker tint printed a
+ * little off the line. A band at the top of the page, behind it; it scrolls away with the page.
+ * Three motions, each slow or small: the line boils (three drawings of it take turns), each drawing
+ * drifts in its place, and a paper plane crosses now and then. All of it holds still for reduced motion.
+ */
+.home-doodles {
+  --doodle-ink: color-mix(in srgb, var(--ink-1) 62%, transparent);
+  --doodle-a: #eab23a; /* marigold */
+  --doodle-b: #6aa7dc; /* sky */
+  --doodle-c: #78b56f; /* leaf */
+  --doodle-d: #e56f86; /* berry */
+  --doodle-tint: 0.5;
+  --boil: 0.72s;
   position: absolute;
-  inset: var(--topbar-h) 0 auto;
-  height: 296px;
+  top: var(--topbar-h);
+  left: 0;
+  right: 0;
+  height: 470px;
   overflow: hidden;
   pointer-events: none;
-  color: var(--ink-2);
+  z-index: 0;
 }
-.home-art svg {
+
+:root[data-theme='dark'] .home-doodles {
+  --doodle-tint: 0.38;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .home-doodles {
+    --doodle-tint: 0.38;
+  }
+}
+
+.doodle {
   position: absolute;
-  height: 100%;
-  width: clamp(0px, 50% - 434px, 260px);
+  rotate: var(--turn);
+  animation: doodle-drift var(--drift) ease-in-out var(--late) infinite alternate;
 }
-.orchard { right: max(50% + 424px, 50% + 424px + (100% - 1400px) / 14); }
-.orbit { left: max(50% + 424px, 50% + 424px + (100% - 1400px) / 14); }
-.home-art .ink, .home-art .paper {
-  top: 18px;
-  width: 132px;
-  height: 84px;
+
+.doodle svg {
+  display: block;
+  overflow: visible;
 }
-.home-art .ink { right: calc(50% + 236px); }
-.home-art .paper { left: calc(50% + 236px); }
-@media (max-width: 1040px) {
-  .home-art .orchard, .home-art .orbit { display: none; }
+
+.doodle-line,
+.doodle-dot {
+  fill: none;
+  stroke: var(--doodle-ink);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
 }
-@media (max-width: 760px) {
-  .home-art { display: none; }
+
+/* Every line is the same pen, whatever the size of its drawing. */
+.doodle .doodle-line,
+.doodle .doodle-dot,
+.doodle-plane .doodle-line {
+  stroke-width: 1.6px;
 }
-.home-art .hopper, .home-art .planet-eyes, .home-art .fold, .home-art .token {
-  transform-box: fill-box;
-  transform-origin: center;
+
+.doodle-dot {
+  fill: var(--doodle-ink);
 }
-.home-art .hopper { transform-origin: bottom; }
-@media (prefers-reduced-motion: no-preference) {
-  .hopper { animation: hop 4s ease-in-out infinite; }
-  .token { animation: token-turn 4s ease-in-out infinite; }
-  .pixel-cloud { animation: cloud-drift 7s steps(5) infinite alternate; }
-  .ink-ghost { animation: ghost-skip 3s ease-in-out infinite; }
-  .fold { animation: paper-lift 4s ease-in-out -1s infinite; }
-  .drifter { animation: space-float 5s ease-in-out infinite alternate; }
-  .moon { animation: space-float 3s ease-in-out -3s infinite alternate-reverse; }
-  .planet-eyes { animation: planet-blink 5s linear infinite; }
-  .gleam { animation: star-glow 1.75s ease-in-out infinite alternate; }
+
+/* Drawn in when the page opens: the line first, each drawing a moment after the last, then its tint. */
+.doodle .doodle-line {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: doodle-draw 700ms var(--ease-out) var(--draw-late) forwards;
 }
-:root[data-motion='reduce'] .home-art * { animation: none; }
-@keyframes hop {
-  0%, 17%, 43%, 100% { transform: none; }
-  21%, 38% { transform: scale(1.08, .85); }
-  29% { transform: translateY(-33px) scale(.94, 1.06); }
+
+.doodle .doodle-dot {
+  opacity: 0;
+  animation: doodle-show 200ms var(--ease-out) calc(var(--draw-late) + 500ms) forwards;
 }
-@keyframes token-turn {
-  0%, 24%, 51%, 100% { transform: none; }
-  30%, 44% { transform: translateY(-7px) scaleX(.2); }
-  37% { transform: translateY(-10px); }
+
+.doodle-tint {
+  stroke: none;
+  opacity: 0;
+  animation: doodle-tint 500ms var(--ease-out) calc(var(--draw-late) + 450ms) forwards;
 }
-@keyframes cloud-drift { to { transform: translateX(20px); } }
-@keyframes ghost-skip { 50% { transform: translate(6px, -7px); } }
-@keyframes paper-lift { 50% { transform: translate(6px, -6px) rotate(5deg); } }
-@keyframes space-float { from { transform: translateY(7px); } to { transform: translateY(-8px); } }
-@keyframes planet-blink { 0%, 68%, 72%, 100% { transform: none; } 70% { transform: scaleY(.09); } }
-@keyframes star-glow { to { opacity: .42; } }
+
+.doodle-tint--a {
+  fill: var(--doodle-a);
+}
+.doodle-tint--b {
+  fill: var(--doodle-b);
+}
+.doodle-tint--c {
+  fill: var(--doodle-c);
+}
+.doodle-tint--d {
+  fill: var(--doodle-d);
+}
+
+/* The boil: one drawing of the three shows at a time. */
+.doodle-frame {
+  visibility: hidden;
+  animation: doodle-boil var(--boil) steps(1) var(--boil-late) infinite;
+}
+.doodle-frame--1 {
+  animation-delay: calc(var(--boil-late) - var(--boil) / 3);
+}
+.doodle-frame--2 {
+  animation-delay: calc(var(--boil-late) - var(--boil) * 2 / 3);
+}
+
+@keyframes doodle-boil {
+  0% {
+    visibility: visible;
+  }
+  33.333333%,
+  100% {
+    visibility: hidden;
+  }
+}
+
+@keyframes doodle-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes doodle-show {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes doodle-tint {
+  to {
+    opacity: var(--doodle-tint);
+  }
+}
+
+@keyframes doodle-drift {
+  from {
+    translate: 0 0;
+    rotate: calc(var(--turn) - var(--sway));
+  }
+  to {
+    translate: var(--dx) var(--dy);
+    rotate: calc(var(--turn) + var(--sway));
+  }
+}
+
+/* The paper plane and its path, measured from the middle of the page's top. */
+.doodle-flight,
+.doodle-plane {
+  position: absolute;
+  top: 0;
+  left: 50%;
+}
+
+.doodle-flight {
+  overflow: visible;
+}
+
+.doodle-trail {
+  fill: none;
+  stroke: var(--doodle-ink);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 9;
+  opacity: 0;
+}
+
+.home-doodles.flying .doodle-trail {
+  animation: doodle-trail 11s linear both;
+}
+
+.doodle-flown {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 10;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+
+.home-doodles.flying .doodle-flown {
+  animation: doodle-flown 6.7s linear both;
+}
+
+.doodle-plane {
+  offset-anchor: center;
+  offset-rotate: auto;
+  offset-distance: 0%;
+  opacity: 0;
+}
+
+.home-doodles.flying .doodle-plane {
+  animation: doodle-fly 6.7s linear both;
+}
+
+.doodle-plane svg {
+  display: block;
+  overflow: visible;
+}
+
+/* One flight: across in 6.7 s, the dotted path showing behind it, then the path fades. Between flights none of this runs. */
+@keyframes doodle-fly {
+  from {
+    offset-distance: 0%;
+    opacity: 0;
+  }
+  2%,
+  98% {
+    opacity: 1;
+  }
+  to {
+    offset-distance: 100%;
+    opacity: 0;
+  }
+}
+
+@keyframes doodle-flown {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes doodle-trail {
+  0%,
+  66% {
+    opacity: 0.8;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Less room beside the idea box: fewer drawings, and the plane stays home on a phone. */
+@media (max-width: 1240px) {
+  .doodle--wide {
+    display: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .doodle--mid {
+    display: none;
+  }
+  .doodle--any {
+    scale: 0.8;
+  }
+}
+
+@media (max-width: 640px) {
+  .doodle-flight,
+  .doodle-plane,
+  .doodle--any {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .doodle,
+  .doodle-frame,
+  .doodle .doodle-line,
+  .doodle .doodle-dot,
+  .doodle-tint {
+    animation: none;
+  }
+  .doodle .doodle-line {
+    stroke-dashoffset: 0;
+  }
+  .doodle .doodle-dot {
+    opacity: 1;
+  }
+  .doodle-tint {
+    opacity: var(--doodle-tint);
+  }
+  .doodle-frame--0 {
+    visibility: visible;
+  }
+  .home-doodles.flying .doodle-trail,
+  .home-doodles.flying .doodle-flown,
+  .home-doodles.flying .doodle-plane {
+    animation: none;
+  }
+  .doodle-flight,
+  .doodle-plane {
+    display: none;
+  }
+}
+
+:root[data-motion='reduce'] .doodle,
+:root[data-motion='reduce'] .doodle-frame,
+:root[data-motion='reduce'] .doodle .doodle-line,
+:root[data-motion='reduce'] .doodle .doodle-dot,
+:root[data-motion='reduce'] .doodle-tint {
+  animation: none;
+}
+:root[data-motion='reduce'] .doodle .doodle-line {
+  stroke-dashoffset: 0;
+}
+:root[data-motion='reduce'] .doodle .doodle-dot {
+  opacity: 1;
+}
+:root[data-motion='reduce'] .doodle-tint {
+  opacity: var(--doodle-tint);
+}
+:root[data-motion='reduce'] .doodle-frame--0 {
+  visibility: visible;
+}
+:root[data-motion='reduce'] .doodle-flight,
+:root[data-motion='reduce'] .doodle-plane {
+  display: none;
+}
+
+/* Out of sight (the page is scrolled to the games below): nothing in the band moves. */
+.home-doodles[data-paused] * {
+  animation-play-state: paused !important;
+}
+
+/* A computer with little memory: the drawings drift, but the line holds still and no plane flies. */
+.home-doodles.lite .doodle-frame {
+  animation: none;
+}
+.home-doodles.lite .doodle-frame--0 {
+  visibility: visible;
+}
+.home-doodles.lite .doodle-flight,
+.home-doodles.lite .doodle-plane {
+  display: none;
+}
+
+/* The art sits above the transparent page margins. Only the drawings can receive
+   hover, so the trail never catches clicks on the idea box or game cards. */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='reduce']) .home-doodles { z-index: 2; }
+  .home .home-bar { z-index: 3; }
+  :root:not([data-motion='reduce']) .doodle { pointer-events: auto; }
+  .doodle svg { pointer-events: none; }
+  .doodle:hover svg { animation: var(--greeting) 580ms ease-in-out; }
+  .doodle[data-shape='star'] { --greeting: star-turn; }
+  .doodle[data-shape='rocket'] { --greeting: rocket-hop; }
+  .doodle[data-shape='spark'] { --greeting: spark-flash; }
+  .doodle[data-shape='swirl'] { --greeting: swirl-turn; }
+  .doodle[data-shape='ghost'] { --greeting: ghost-peek; }
+  .doodle[data-shape='crown'] { --greeting: crown-tip; }
+  .doodle[data-shape='heart'] { --greeting: heart-beat; }
+  .doodle[data-shape='cloud'] { --greeting: cloud-puff; }
+  .doodle[data-shape='wave'] { --greeting: wave-roll; }
+  .doodle[data-shape='planet'] { --greeting: planet-tilt; }
+  .doodle[data-shape='coin'] { --greeting: coin-flip; }
+  .doodle[data-shape='key'] { --greeting: key-press; }
+  .doodle[data-shape='bolt'] { --greeting: bolt-zap; }
+  .doodle[data-shape='plus'] { --greeting: plus-twist; }
+}
+@keyframes star-turn { 45% { transform: rotate(20deg) scale(1.12); } }
+@keyframes rocket-hop { 20% { transform: translateY(3px); } 55% { transform: translateY(-11px); } }
+@keyframes spark-flash { 40% { transform: scale(1.32) rotate(20deg); } }
+@keyframes swirl-turn { 50% { transform: rotate(-55deg); } }
+@keyframes ghost-peek { 35% { transform: translateY(-6px) rotate(-9deg); } 68% { transform: translateY(-3px) rotate(7deg); } }
+@keyframes crown-tip { 42% { transform: translateY(-4px) rotate(13deg); } 72% { transform: rotate(-4deg); } }
+@keyframes heart-beat { 26%, 67% { transform: scale(1.16); } 48% { transform: scale(.98); } }
+@keyframes cloud-puff { 56% { transform: translateX(5px) scale(1.08, 1.12); } }
+@keyframes wave-roll { 34% { transform: skewY(9deg); } 70% { transform: skewY(-7deg); } }
+@keyframes planet-tilt { 50% { transform: rotate(-15deg); } }
+@keyframes coin-flip { 50% { transform: scaleX(.18) translateY(-5px); } }
+@keyframes key-press { 40% { transform: translate(3px, 3px) scale(.89); } }
+@keyframes bolt-zap { 24%, 65% { transform: translate(2px, -4px); } 42% { transform: translate(-2px, 3px); } }
+@keyframes plus-twist { 50% { transform: rotate(32deg) scale(1.1); } }
