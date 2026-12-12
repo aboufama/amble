@@ -19,6 +19,7 @@ import { downloadBlob, safeFilename } from './project/persistence';
 import { addVersion, deleteVersions, listVersions, loadVersion, setVersionAt, setVersionThumb, versionAtOf } from './project/versions';
 import type { Project } from './project/types';
 
+import { track } from './telemetry';
 import { Autosave } from './project/autosave';
 
 const saves = new Autosave(
@@ -176,7 +177,7 @@ export function startAutosave(): () => void {
   saves.opened(useStore.getState().project);
   void showVersions(useStore.getState().project.id);
   pictureGame(useStore.getState().project.id);
-  const stopVersions = onBuilt((b) => void keepVersion(b).catch((err) => console.warn('Keeping the version failed', err)));
+  const stopVersions = onBuilt((b) => void keepVersion(b).catch((err) => { track('version-failed'); console.warn('Keeping the version failed', err); }));
   const unsubscribe = useStore.subscribe((state, prev) => {
     // What happens in play goes in the trace of the game's newest build: its errors, its starts and stops.
     if (state.run.errors !== prev.run.errors && state.run.errors.length > prev.run.errors.length) {

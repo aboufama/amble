@@ -14,7 +14,7 @@ import { costumeSets, generateAsset, isPlaceholder, makeSvgSheet, placeholderAss
 import { harness } from './harness';
 import { lintGame } from './lint';
 import { streamedTitle, watchArray, watchReply } from './stream';
-import { trialRun } from './trial';
+import { trialRun, TRIAL_TIMEOUT } from './trial';
 import { writeGameSplit } from './split';
 import { writeGameFanout } from './fanout';
 import { answersGuide, ASKING_GUIDE } from './ask';
@@ -1278,7 +1278,12 @@ export async function compileProject(project: Project, options: CompileOptions):
     const play = () => trialRun({ ...project, compiled: game }, trial, opts.signal);
     opts.onProgress?.({ stage: 'checking', message: 'Trying the game' });
     let found = await play();
-    if (found.length && !opts.signal?.aborted) {
+    // No player handshake means no evidence of a game-code error. Keep the warning
+    // visible without paying for a rewrite or replacing the author's code.
+    if (found.length === 1 && found[0] === TRIAL_TIMEOUT) {
+      traceEvent('trial remaining', found);
+      warnings.push(TRIAL_TIMEOUT);
+    } else if (found.length && !opts.signal?.aborted) {
       const before = new Map(code);
       const beforeSprites = new Map(spriteSource);
       const restore = () => {

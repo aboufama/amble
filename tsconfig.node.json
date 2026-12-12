@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["vite.config.ts", "playwright.config.ts", "e2e", "server", "api"]
+  "include": ["vite.config.ts", "playwright.config.ts", "e2e", "server", "api", "bench/stress-server.ts"]
 }

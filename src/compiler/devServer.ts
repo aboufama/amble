@@ -1,3 +1,4 @@
+import { apiFetch } from '../telemetry';
 /** What the server offers: the dev/preview server on your computer, or a hosted one (Vercel, api/amble.ts). Static hosting (like GitHub Pages) offers nothing. */
 export interface DevServerConfig {
   /** OPENAI_API_KEY (or OPENCODE_API_KEY) is set on the server, so `/api/openai` works without a key in the browser. */
@@ -20,7 +21,7 @@ export function knownServerConfig(): DevServerConfig | null {
 }
 
 export function devServerConfig(): Promise<DevServerConfig> {
-  config ??= fetch('/api/config')
+  config ??= apiFetch('/api/config')
     .then((r) => {
       // (A bad answer is like none: asked again next time, never remembered as "no key here".)
       if (!r.ok || !(r.headers.get('content-type') ?? '').includes('json')) throw new Error('no config');

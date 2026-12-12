@@ -1,3 +1,4 @@
+import { apiFetch } from '../telemetry';
 /**
  * The hub, from the page: the games people shared (api/hub.ts), sharing one, opening one, and the
  * links that open a game straight away (#play/<id>, or #play/demo-<id> for a demo).
@@ -25,7 +26,7 @@ let changedAt = 0;
 export async function listHub(refresh = false): Promise<HubList> {
   try {
     const fresh = refresh ? `?after=${Date.now()}` : Date.now() - changedAt < 60_000 ? `?after=${changedAt}` : '';
-    const res = await fetch(`/api/hub${fresh}`, { cache: 'no-store' });
+    const res = await apiFetch(`/api/hub${fresh}`, { cache: 'no-store' });
     if (!res.ok || !(res.headers.get('content-type') ?? '').includes('json')) return { ok: false, reason: res.status === 503 || res.status === 404 ? 'off' : 'offline' };
     const body = (await res.json()) as { projects?: HubEntry[]; likes?: Record<string, number> };
     const gone = new Set(reported());
@@ -47,7 +48,7 @@ async function errorOf(res: Response, fallback: string): Promise<Error> {
 
 /** A game from the hub, ready for the editor. */
 export async function openHubProject(id: string, revision?: number): Promise<Project> {
-  const res = await fetch(`/api/hub/${encodeURIComponent(id)}${revision ? `?v=${revision}` : ''}`);
+  const res = await apiFetch(`/api/hub/${encodeURIComponent(id)}${revision ? `?v=${revision}` : ''}`);
   if (!res.ok) throw await errorOf(res, "That game couldn't be opened.");
   const text = await new Response(res.body!.pipeThrough(new DecompressionStream('gzip'))).text();
   const data = JSON.parse(text) as unknown;
@@ -137,7 +138,7 @@ export async function shareToHub(project: Project, details: ShareDetails, update
     headers['x-amble-create'] = key;
     saveShares({ ...myShares(), [reserved]: { key, projectId: project.id, title: details.title, unconfirmed: true } });
   }
-  const res = await fetch(mine ? `/api/hub/${encodeURIComponent(update!)}` : '/api/hub', {
+  const res = await apiFetch(mine ? `/api/hub/${encodeURIComponent(update!)}` : '/api/hub', {
     method: mine ? 'PUT' : 'POST',
     headers,
     body: form,
@@ -160,7 +161,7 @@ export async function shareToHub(project: Project, details: ShareDetails, update
 export async function removeFromHub(id: string): Promise<void> {
   const mine = myShares()[id];
   if (!mine) throw new Error('Only the browser that shared this game can remove it.');
-  const res = await fetch(`/api/hub/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'x-amble-hub': '1', 'x-amble-key': mine.key } });
+  const res = await apiFetch(`/api/hub/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'x-amble-hub': '1', 'x-amble-key': mine.key } });
   if (!res.ok) throw await errorOf(res, "The game couldn't be removed.");
   changedAt = Date.now();
   const all = myShares();
@@ -193,7 +194,7 @@ function reported(): string[] {
 }
 
 export async function reportHub(id: string): Promise<void> {
-  const res = await fetch(`/api/hub/${encodeURIComponent(id)}/report`, { method: 'POST', headers: { 'x-amble-hub': '1', 'x-amble-who': browserId() } });
+  const res = await apiFetch(`/api/hub/${encodeURIComponent(id)}/report`, { method: 'POST', headers: { 'x-amble-hub': '1', 'x-amble-who': browserId() } });
   if (!res.ok) throw await errorOf(res, "The report didn't go through.");
   try {
     localStorage.setItem(REPORTED, JSON.stringify([...new Set([...reported(), id])].slice(-200)));
@@ -221,7 +222,7 @@ export function myLikes(): Record<string, true> {
  */
 export async function likeGame(id: string, on: boolean): Promise<number | null> {
   try {
-    const res = await fetch(`/api/hub/like/${encodeURIComponent(id)}`, { method: on ? 'POST' : 'DELETE', headers: { 'x-amble-hub': '1' } });
+    const res = await apiFetch(`/api/hub/like/${encodeURIComponent(id)}`, { method: on ? 'POST' : 'DELETE', headers: { 'x-amble-hub': '1' } });
     if (!res.ok) return null;
     const body = (await res.json()) as { likes?: number };
     // A site without a hub may answer with a page instead of a count: that isn't a like either.

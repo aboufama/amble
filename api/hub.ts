@@ -1,3 +1,5 @@
+import { observe, boundedBytes } from '../server/observability.js';
+import { WindowLimit } from '../server/windowLimit.js';
 /**
  * The hub: games people share, for everyone to open, play and remix.
  *
@@ -15,7 +17,6 @@
  * to the project); on your computer, in the `.hub` folder. Without either there is no hub, and
  * GET /api/hub says so (503).
  *
- * Self-contained on purpose (no local imports), so Vercel can bundle it as it is.
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -208,20 +209,15 @@ function isOwnPage(request: Request): boolean {
 }
 
 const visitorOf = (request: Request) => (request.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || request.headers.get('x-real-ip') || 'unknown';
-const hits = new Map<string, number[]>();
+const hits = new WindowLimit(3_600_000);
 
-/** Too many of this kind from this visitor in the last hour? Shares, likes and reports are each counted on their own. */
+/** Too many of this kind from this visitor in this hour-long window? Shares, likes and reports are each counted on their own. */
 function limited(request: Request, opts: HubOptions, kind: 'share' | 'like' | 'report' = 'share'): boolean {
   const max = kind === 'like' ? (opts.likeLimit ?? 0) : opts.shareLimit;
   if (max <= 0) return false;
   const who = `${kind === 'share' ? '' : `${kind}:`}${visitorOf(request)}`;
   const now = (opts.now ?? Date.now)();
-  const recent = (hits.get(who) ?? []).filter((t) => now - t < 3_600_000);
-  if (hits.size > 5000) hits.clear();
-  const over = recent.length >= max;
-  if (!over) recent.push(now);
-  hits.set(who, recent);
-  return over;
+  return hits.exceeded(who, max, now);
 }
 
 /** For tests: forget who shared what when. */
@@ -244,6 +240,29 @@ async function readIndex(store: HubStore): Promise<{ index: HubIndex; etag?: str
   const index = JSON.parse(new TextDecoder().decode(r.body)) as HubIndex;
   if (!index || !Array.isArray(index.projects)) throw new Error("the hub's list can't be read");
   return { index, etag: r.etag };
+}
+
+// Only share pending reads. A completed request must never serve yesterday's
+// visibility decision, and writers must never mutate another reader's snapshot.
+const pending = new WeakMap<HubStore, Map<string, Promise<unknown>>>();
+function sharedRead<T>(store: HubStore, name: string, read: () => Promise<T>): Promise<T> {
+  let reads = pending.get(store);
+  if (!reads) pending.set(store, (reads = new Map()));
+  const current = reads.get(name);
+  if (current) return current as Promise<T>;
+  const result = read().finally(() => {
+    if (reads.get(name) === result) reads.delete(name);
+  });
+  reads.set(name, result);
+  return result;
+}
+
+async function publicList(store: HubStore) {
+  const { index } = await sharedRead(store, INDEX, () => readIndex(store));
+  const projects = index.projects.filter(p => !p.hidden).slice(0, MAX_LISTED).map(listed);
+  const shown = new Set(projects.map(p => p.id));
+  const likes = Object.fromEntries(Object.entries(index.likes ?? {}).filter(([k, n]) => n > 0 && (k.startsWith('demo-') || shown.has(k))));
+  return JSON.stringify({ projects, likes });
 }
 
 /**
@@ -270,6 +289,7 @@ async function writeIndex<T>(store: HubStore, change: (index: HubIndex) => T): P
     try {
       // (No list yet: it is made only if there is still none. A list that merely couldn't be found must never be replaced by a new, empty one.)
       const made = await store.write(INDEX, new TextEncoder().encode(json), 'application/json', etag ?? NEW);
+      pending.delete(store);
       if (typeof made === 'string') lastWritten.set(store, { json, etag: made, at: Date.now() });
       else lastWritten.delete(store);
       return out;
@@ -381,7 +401,9 @@ const unfit = (s: string) => {
 async function readForm(request: Request, opts: HubOptions): Promise<{ project: Uint8Array; thumb: Uint8Array | null; title: string; author: string; about: string } | Response> {
   let form: FormData;
   try {
-    form = await request.formData();
+    const bytes = await boundedBytes(request, opts.maxProjectBytes + opts.maxThumbBytes + 64_000);
+    if (!bytes) return fail(413, 'This upload is too big to share.');
+    form = await new Response(bytes, { headers: { 'content-type': request.headers.get('content-type') ?? '' } }).formData();
   } catch {
     return fail(400, 'Send the game as a form.');
   }
@@ -543,12 +565,8 @@ export async function handleHubApi(request: Request, opts: HubOptions): Promise<
       if (method === 'GET') {
         // A different function instance can have published or removed a game since our last write.
         // The write retry cache is private to one instance. Public reads use the shared index.
-        const { index } = await readIndex(store);
-        const projects = index.projects.filter((p) => !p.hidden).slice(0, MAX_LISTED).map(listed);
-        // Likes for the games listed, and for Amble's own demos.
-        const shown = new Set(projects.map((p) => p.id));
-        const likes = Object.fromEntries(Object.entries(index.likes ?? {}).filter(([k, n]) => n > 0 && (k.startsWith('demo-') || shown.has(k))));
-        return json(200, { projects, likes }, { 'cache-control': 'no-store' });
+        const body = await sharedRead(store, 'list', () => publicList(store));
+        return new Response(body, { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
       }
       if (method === 'POST') {
         if (limited(request, opts)) return fail(429, 'Lots of games shared from here in the last hour. Try again later.');
@@ -557,9 +575,9 @@ export async function handleHubApi(request: Request, opts: HubOptions): Promise<
       return fail(405, 'Use GET or POST.');
     }
     if (part === 'thumb' && method === 'GET') {
-      const { index } = await readIndex(store);
+      const { index } = await sharedRead(store, INDEX, () => readIndex(store));
       if (!index.projects.some((p) => p.id === id && !p.hidden)) return fail(404, 'No picture.');
-      const r = await store.read(thumbFile(id));
+      const r = await sharedRead(store, thumbFile(id), () => store.read(thumbFile(id)));
       if (!r) return fail(404, 'No picture.');
       return new Response(Buffer.from(r.body), { headers: { 'content-type': 'image/jpeg', 'cache-control': 'no-store' } });
     }
@@ -569,9 +587,9 @@ export async function handleHubApi(request: Request, opts: HubOptions): Promise<
     }
     if (part) return fail(404, 'Not found.');
     if (method === 'GET') {
-      const { index } = await readIndex(store);
+      const { index } = await sharedRead(store, INDEX, () => readIndex(store));
       if (!index.projects.some((p) => p.id === id && !p.hidden)) return fail(404, 'That game is no longer in the hub.');
-      const r = await store.read(projectFile(id));
+      const r = await sharedRead(store, projectFile(id), () => store.read(projectFile(id)));
       if (!r) return fail(404, 'That game is no longer in the hub.');
       return new Response(Buffer.from(r.body), { headers: { 'content-type': 'application/gzip', 'cache-control': 'no-store' } });
     }
@@ -591,6 +609,9 @@ export async function handleHubApi(request: Request, opts: HubOptions): Promise<
 let hostedHub: HubOptions | undefined;
 export default {
   fetch(request: Request): Promise<Response> {
-    return handleHubApi(request, (hostedHub ??= hubOptions(process.env, true)));
+    const route = hubPath(request);
+    const operation = route === null ? 'unknown' : !route ? 'gallery' : route.startsWith('like/') ? 'like'
+      : route.endsWith('/thumb') ? 'thumbnail' : route.endsWith('/report') ? 'report' : 'game';
+    return observe(request, 'hub', operation, () => handleHubApi(request, (hostedHub ??= hubOptions(process.env, true))));
   },
 };

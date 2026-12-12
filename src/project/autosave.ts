@@ -1,3 +1,4 @@
+import { track } from '../telemetry';
 import { gameLike, hasGame, saveGame } from './myGames';
 import { dropAllTraces } from './traces';
 import type { Project } from './types';
@@ -43,6 +44,7 @@ export class Autosave {
     if (!this.dirty) return this.writing;
     this.discard();
     const project = this.current();
+    const started = performance.now();
     this.writing = this.writing.then(async () => {
       try {
         if (JSON.stringify(project) === this.saved) return true;
@@ -51,14 +53,17 @@ export class Autosave {
         try {
           await saveGame(project);
         } catch {
+          track('save-retry');
           await dropAllTraces().catch(() => undefined);
           await saveGame(project);
         }
         this.remember(project);
+        track('saved', Math.round(performance.now() - started));
         return true;
       } catch (error) {
         console.warn('Saving the game failed', error);
         this.dirty = true;
+        track('save-failed', Math.round(performance.now() - started), true);
         this.onFailure();
         return false;
       }

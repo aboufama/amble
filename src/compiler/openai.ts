@@ -11,7 +11,7 @@ import type { CodexRunEvent } from './codexTypes';
 import { devServerConfig } from './devServer';
 import { DEFAULT_IMAGE_MODEL, DEFAULT_MODE, modeSettings } from './models';
 import { harness } from './harness';
-import { chatTokens, imageTokens, recordPlanCall, recordUsage, type ChatUsage, type ImageUsage, type SpendKind } from './spend';
+import { chatTokens, costOf, imageTokens, recordPlanCall, recordUsage, type ChatUsage, type ImageUsage, type SpendKind } from './spend';
 
 export type ReasoningEffort = 'default' | 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
@@ -377,6 +377,7 @@ export async function chatJson<T>(t: Transport, req: ChatJsonRequest): Promise<T
         continue;
       }
       // Busy (a burst of requests, a provider's per-minute cap, too many requests running at once): wait our turn and try again.
+      if (err instanceof AiError && err.code === 'amble_rate_limit') throw err;
       if (isBusy(err) && waits < RATE_LIMIT_WAITS.length && !req.signal?.aborted) {
         traceEvent('retry', { schema: req.schemaName, why: 'busy: waiting', error: (err as Error).message });
         setWaiting(1);
@@ -447,6 +448,7 @@ export async function chatText(t: Transport, req: ChatTextRequest): Promise<stri
         attempt--;
         continue;
       }
+      if (err instanceof AiError && err.code === 'amble_rate_limit') throw err;
       if (isBusy(err) && waits < RATE_LIMIT_WAITS.length && !req.signal?.aborted) {
         traceEvent('retry', { schema: req.name, why: 'busy: waiting', error: (err as Error).message });
         setWaiting(1);
@@ -564,7 +566,7 @@ async function chatOnce(t: Transport, req: ChatJsonRequest, opts: Options): Prom
   try {
     const res = await fetch(`${t.baseUrl}/chat/completions`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...t.headers, ...(t.via === 'server' ? { ...traceHeaders(), 'x-amble-task': req.schemaName } : {}) },
+      headers: { 'Content-Type': 'application/json', ...t.headers, ...(t.via === 'server' ? { ...traceHeaders(rec?.entry.n), 'x-amble-task': req.schemaName } : {}) },
       body: JSON.stringify(body),
       signal: patience ? patience.signal : req.signal,
     });
@@ -596,7 +598,7 @@ async function chatOnce(t: Transport, req: ChatJsonRequest, opts: Options): Prom
         ms: Math.round(performance.now() - started),
         ...(firstAt !== undefined ? { first: Math.round(firstAt - started) } : {}),
         chars: text.length,
-        ...(tk ? { input: tk.input, output: tk.output, reasoning: tk.reasoning, usd: typeof got.usage?.cost === 'number' ? got.usage.cost : null } : {}),
+        ...(tk ? { input: tk.input, output: tk.output, reasoning: tk.reasoning, usd: typeof got.usage?.cost === 'number' ? got.usage.cost : costOf(req.model, tk) } : {}),
       },
       text,
     );
@@ -823,7 +825,7 @@ export async function generateImage(t: Transport, req: ImageRequest): Promise<st
 
 /** Model ids available to this key (for the Settings dropdown). */
 export async function listModels(t: Transport): Promise<string[]> {
-  const res = await fetch(`${t.baseUrl}/models`, { headers: t.headers });
+  const res = await fetch(`${t.baseUrl}/models`, { headers: { ...t.headers, ...(t.via === 'server' ? traceHeaders() : {}) } });
   if (!res.ok) throw await readError(res, t);
   const json = (await res.json()) as { data?: Array<{ id: string }> };
   return (json.data ?? []).map((m) => m.id).sort();

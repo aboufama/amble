@@ -1,3 +1,4 @@
+import { apiFetch } from '../telemetry';
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
@@ -19,7 +20,7 @@ async function request(action: string, body?: Blob | string, id?: string) {
   const url = new URL('/api/account', location.origin);
   url.searchParams.set('action', action);
   if (id) url.searchParams.set('id', id);
-  const res = await fetch(url, {
+  const res = await apiFetch(url, {
     method: action === 'status' ? 'GET' : 'POST', cache: 'no-store',
     headers: { 'x-amble-account': '1', 'x-amble-owner': useSession.getState().account?.name ?? '' }, body,
   });

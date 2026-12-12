@@ -1,3 +1,5 @@
+import { observe, accountAction, boundedText, boundedBytes } from '../server/observability.js';
+import { WindowLimit } from '../server/windowLimit.js';
 /** Passkeys and private backups use their own namespace. The gallery never lists them.
  * Even on a public Blob store, only authenticated ciphertext leaves this handler. */
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
@@ -31,16 +33,10 @@ const hash = (value: string) => createHash('sha256').update(value).digest('base6
 const json = (value: unknown) => Buffer.from(JSON.stringify(value));
 const ttl = 7 * 86400;
 const type = 'application/octet-stream';
-const attempts = new Map<string, { until: number; count: number }>();
-
+const attempts = new WindowLimit(600_000);
 function limited(req: Request) {
-  const now = Date.now();
   const ip = req.headers.get('x-real-ip') || req.headers.get('x-forwarded-for')?.split(',')[0] || 'local';
-  if (attempts.size > 1000) for (const [key, item] of attempts) if (item.until <= now) attempts.delete(key);
-  const prior = attempts.get(ip);
-  const item = prior && prior.until > now ? prior : { until: now + 600_000, count: 0 };
-  attempts.set(ip, item);
-  return ++item.count > 90;
+  return attempts.exceeded(ip, 90, Date.now());
 }
 
 export async function handleAccount(req: Request, opts: AccountOptions): Promise<Response> {
@@ -58,6 +54,7 @@ export async function handleAccount(req: Request, opts: AccountOptions): Promise
       !['same-origin', null].includes(req.headers.get('sec-fetch-site'))) return fail(403, 'Open Amble to continue.');
   if (!status && limited(req)) return fail(429, 'Please wait a few minutes before trying again.');
   const prefix = opts.local ? 'amble-' : '__Host-amble-';
+  if (status && !req.headers.get('cookie')?.includes(prefix + 'session=')) return reply(null);
   const cookie = (name: string, data: string, age: number) => {
     headers.set('set-cookie', prefix + name + '=' + data + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' + age + (opts.local ? '' : '; Secure'));
   };
@@ -103,8 +100,8 @@ export async function handleAccount(req: Request, opts: AccountOptions): Promise
     if (!auth && !session) return status ? reply(null) : fail(401, 'Please log in again.');
     let response: AuthenticationResponseJSON | RegistrationResponseJSON | undefined;
     if (auth) {
-      const raw = await req.text();
-      if (raw.length > 64000) return fail(413, 'Passkey response too large.');
+      const raw = await boundedText(req, 64000);
+      if (raw === null) return fail(413, 'Passkey response too large.');
       response = JSON.parse(raw);
       if (!response?.id || typeof response.id !== 'string') return fail(400, 'Invalid passkey.');
     }
@@ -159,8 +156,8 @@ export async function handleAccount(req: Request, opts: AccountOptions): Promise
     }
     if (action === 'save') {
       if (account.backups.length >= 25) return fail(409, 'Your account has 25 saves. Delete a saved copy to make space.');
-      const bytes = new Uint8Array(await req.arrayBuffer());
-      if (bytes.length > 4_000_000) return fail(413, 'Game too large for a cloud save. Save it to your computer instead.');
+      const bytes = await boundedBytes(req, 4_000_000);
+      if (!bytes) return fail(413, 'Game too large for a cloud save. Save it to your computer instead.');
       let game;
       try { game = JSON.parse(gunzipSync(bytes, { maxOutputLength: 60_000_000 }).toString()); }
       catch { return fail(400, 'Invalid game file.'); }
@@ -201,6 +198,7 @@ export async function handleAccount(req: Request, opts: AccountOptions): Promise
 const options = hubOptions(process.env, true);
 export default {
   fetch(req: Request) {
-    return handleAccount(req, { store: options.store, secret: process.env.AMBLE_ACCOUNT_SECRET || '' });
+    return observe(req, 'account', accountAction(req), () =>
+      handleAccount(req, { store: options.store, secret: process.env.AMBLE_ACCOUNT_SECRET || '' }));
   },
 };

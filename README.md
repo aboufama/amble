@@ -39,6 +39,27 @@ Filter Vercel runtime logs by `amble` and the session ID. The editor batches act
 
 **More → Record a debug session** asks before sending future prompts, replies, error details and version source from this tab to Vercel, including private game content. Use test data. Select **Stop recording** or reload to end it. Filter by `recording` and session, then join each item's `text` by zero-based `part`. Large asset data is referenced by hash in versions. Raw keystrokes and account credentials are excluded. Full local history remains available through the developer build history download. Set `AMBLE_LOG=0` to disable hosted diagnostics.
 
+### Follow a request
+
+- Search the runtime logs for a session, then group by `build` and `call`. An `http` line gives the operation, response status and milliseconds to response headers. Match `requestId` to the response header `x-amble-request`. Deployment and region are included when available.
+- For a streamed model call, HTTP 200 only means the stream opened. Read the final `proxy` line for the outcome, in-flight and queued counts, queue time, time to headers and first byte, chunks, bytes, cancellation and timeout. A 499 means the reader left. A 504 means the model deadline elapsed. Check `refused` for capacity, queue expiration, quota or an unavailable shared limiter.
+- `events` batches carry a sequence number and elapsed milliseconds per event. A model response can include token counts and microdollars (reported when available, otherwise estimated from known prices). Other signals include slow browser tasks, asset failures, preview timeouts, trial warnings, save retries and failures. An accepted batch generates its own line. Filter failures on the events endpoint separately.
+- Each tab queues up to 256 ordinary events and sends up to two batches concurrently. A later batch reports the count lost after transport errors or overflow in `dropped`. A closed tab or disconnected device can leave gaps. Debug recordings have a separate 4 million character backlog cap. Restrict access to logs and use a retention policy appropriate for game contents.
+
+## Local stress test
+
+Run `npm run stress -- 10000 1024` for a short burst or `npm run stress -- 5000 512 45000 1500 4` for a longer workload. Arguments are sessions, maximum HTTP connections, arrival ramp in ms, simulated provider latency in ms, and sequential calls per build. Defaults are 3000, 256, 2000, 100 and 1.
+
+The runner starts a separate loopback process with no production credentials. It exercises the handlers for config, anonymous account status, gallery, two covers, opening a game and one batch of eight events. Every twentieth session likes a shared game and every tenth starts a simulated build. It uses 40 sessions per address, 300 gallery entries, in-memory storage and a synthetic streaming provider. It checks completions, likes, event and trace counts, response contents and the peak provider concurrency. The command exits nonzero on a mismatch. Latencies include client connection wait.
+
+Before a public test, use a separate deployment, isolated storage, a provider simulator or budgeted test key, and an independent log destination with sufficient retention. Start small, verify request IDs against the logs, then ramp in steps. Watch 429s, 5xx, queue time, event loss, storage conflicts and provider spending. Stop on lost writes, unexpected charges or sustained failures. Local results do not establish hosted capacity, real generation time, passkey or upload throughput, or log delivery.
+
+### Hosted model limits
+
+A single instance admits 64 model calls at once by default. Up to 768 more wait in order for up to 8 seconds, sharing a 16 MB request-body allowance. A full queue returns 429 with Retry-After. A wait expiring after a stream opens returns an in-stream 429. Generation has a 270 second deadline including queue time. See [.env.example](.env.example) for controls.
+
+For a fleet-wide ceiling, set `AMBLE_REDIS_REST_URL`, `AMBLE_REDIS_REST_TOKEN` and `AMBLE_GLOBAL_CONCURRENCY` together on the server. Use a separate HTTPS Redis REST database per environment with EVAL and sorted-set support. This enables atomic admission across instances for paid POSTs, including the rolling hourly `AMBLE_SITE_LIMIT`. The local in-flight cap remains, and excess calls retry without occupying a local queue. A crashed worker's lease expires after 310 seconds. Partial configuration or a failed admission check returns 503 before contacting the model. Investigate `releaseFailed` if slots remain occupied after a stream ends. Leave all three unset to use per-instance limits only. Per-address limits and browser event limits remain local to each instance.
+
 ## Verify a change
 
 ```sh

@@ -212,7 +212,12 @@ export function traceRequest(info: { kind: string; schema: string; model: string
 /** A request ended: its reply (whole, or as far as it got), timings, tokens, cost or error. */
 export function traceReply(handle: { trace: BuildTrace; entry: RequestTrace } | null, fields: Partial<Omit<RequestTrace, 'reply' | 'system' | 'user'>>, reply: string): void {
   if (!handle) return;
-  track('response', handle.entry.n, false, undefined, handle.trace.id);
+  track('response', handle.entry.n, false, undefined, handle.trace.id, {
+    call: handle.entry.n, duration: fields.ms, first: fields.first, chars: fields.chars,
+    input: fields.input, output: fields.output, reasoning: fields.reasoning,
+    micros: fields.usd == null ? undefined : Math.round(fields.usd * 1_000_000),
+    failed: handle.entry.error || fields.error ? 1 : 0,
+  });
   record('output', { n: handle.entry.n, ...fields, reply }, handle.trace.id);
   Object.assign(handle.entry, fields);
   handle.entry.reply = text(handle.trace, reply);

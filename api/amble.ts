@@ -1,3 +1,7 @@
+import { Slots } from '../server/slots.js';
+import { boundedText, emit, identifiers, observe } from '../server/observability.js';
+import { sharedAdmission, type Admission } from '../server/admission.js';
+
 /**
  * Amble's server side: `/api/config` (what this server offers) and `/api/openai/*`, a proxy to
  * OpenAI that adds the server's OPENAI_API_KEY, so the key never reaches the browser and visitors
@@ -12,7 +16,6 @@
  * Amble, a per-visitor rate limit and one for the whole site. None of that stops someone determined
  * to spoof a browser: also set a monthly budget on the key's OpenAI project.
  *
- * Self-contained on purpose (no local imports), so Vercel can bundle it as it is.
  */
 
 export interface AmbleApiOptions {
@@ -45,6 +48,12 @@ export interface AmbleApiOptions {
   codex: boolean;
   /** How often a waiting compile sends a heartbeat (ms). */
   heartbeatMs?: number;
+  maxInFlight?: number;
+  maxQueue?: number;
+  queueMs?: number;
+  deadlineMs?: number;
+  admission?: Admission;
+  requestId?: string;
   /**
    * Told about every request to the model once it ends, and every one turned away (hosted mode writes
    * them to the server's log as one JSON line each): what a class session looked like, afterwards.
@@ -66,7 +75,19 @@ export interface ProxyLog {
   /** What the model's service answered (200, 429…), 0 when the connection to it failed, or this server's own refusal. */
   status: number;
   /** Refused here, before the model was asked: "rate_limit" (this address) or "site_limit" (everyone). */
-  refused?: 'rate_limit' | 'site_limit';
+  refused?: 'rate_limit' | 'site_limit' | 'capacity' | 'queue_timeout' | 'admission_unavailable';
+  call?: number;
+  requestId?: string;
+  model?: string;
+  effort?: string;
+  inputBytes?: number;
+  outputBytes?: number;
+  queueMs?: number;
+  queued?: number;
+  chunks?: number;
+  firstByteMs?: number;
+  timedOut?: boolean;
+  releaseFailed?: boolean;
   /** Milliseconds: until the model's service answered, and until the reply was all sent. */
   firstMs?: number;
   ms: number;
@@ -115,14 +136,19 @@ export function hostedOptions(env: Record<string, string | undefined>): AmbleApi
     // Everyone together: 20,000 requests an hour is over a thousand new games. Past that, something is draining the key.
     siteLimit: int(env.AMBLE_SITE_LIMIT, 20_000),
     codex: false,
+    maxQueue: Math.min(2000, int(env.AMBLE_MAX_QUEUE, 768)),
+    queueMs: Math.min(15000, int(env.AMBLE_QUEUE_MS, 8000)),
+    maxInFlight: Math.max(1, int(env.AMBLE_MAX_IN_FLIGHT, 64)),
+    deadlineMs: Math.min(280_000, Math.max(1000, int(env.AMBLE_MODEL_TIMEOUT_MS, 270_000))),
+    admission: sharedAdmission(env),
     // One line per request in the host's log (AMBLE_LOG=0 turns it off).
-    ...(env.AMBLE_LOG === '0' ? {} : { log: (entry: ProxyLog) => console.log(JSON.stringify(entry)) }),
+    ...(env.AMBLE_LOG === '0' ? {} : { log: (entry: ProxyLog) => emit(entry) }),
   };
 }
 
 /** Options for the dev/preview server on your computer: your own key, any model, no limits. */
 export function devOptions(env: Record<string, string | undefined>): AmbleApiOptions {
-  return { ...hostedOptions(env), hosted: false, maxBodyBytes: 20_000_000, priority: false, rateLimit: 0, siteLimit: 0, codex: true };
+  return { ...hostedOptions(env), hosted: false, admission: undefined, maxBodyBytes: 20_000_000, priority: false, rateLimit: 0, siteLimit: 0, codex: true };
 }
 
 function json(status: number, body: unknown, extra: Record<string, string> = {}): Response {
@@ -149,6 +175,7 @@ export function isOwnPage(request: Request): boolean {
 }
 
 const hits = new Map<string, number[]>();
+let pruneAt = 0;
 /** When each request of the last hour was let through, whoever sent it. */
 let siteHits: number[] = [];
 const SITE_WINDOW_MS = 60 * 60_000;
@@ -157,36 +184,40 @@ function rateLimited(request: Request, opts: AmbleApiOptions): false | 'rate_lim
   if (!opts.hosted) return false;
   const now = (opts.now ?? Date.now)();
   // The whole site first: a crowd of addresses can't spend more than this between them.
-  if (opts.siteLimit > 0) {
+  if (!opts.admission && opts.siteLimit > 0) {
     if (siteHits.length && now - siteHits[0] >= SITE_WINDOW_MS) siteHits = siteHits.filter((t) => now - t < SITE_WINDOW_MS);
     if (siteHits.length >= opts.siteLimit) return 'site_limit';
   }
   if (opts.rateLimit > 0) {
     const ip = (request.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || request.headers.get('x-real-ip') || 'unknown';
-    const recent = (hits.get(ip) ?? []).filter((t) => now - t < opts.rateWindowMs);
+    const recent = hits.get(ip) ?? [];
+    let expired = 0;
+    while (expired < recent.length && now - recent[expired] >= opts.rateWindowMs) expired++;
+    if (expired) recent.splice(0, expired);
     // Too many addresses to remember: forget the ones with nothing recent (the others keep their counts).
-    if (hits.size > 5000) {
+    if (hits.size > 5000 && now >= pruneAt) {
+      pruneAt = now + 10_000;
       for (const [key, times] of hits) if (!times.length || now - times[times.length - 1] >= opts.rateWindowMs) hits.delete(key);
     }
-    if (recent.length >= opts.rateLimit) {
-      hits.set(ip, recent);
+    if (recent.length >= opts.rateLimit || (!recent.length && hits.size >= 50_000)) {
       return 'rate_limit';
     }
     recent.push(now);
     hits.set(ip, recent);
   }
-  if (opts.siteLimit > 0) siteHits.push(now);
+  if (!opts.admission && opts.siteLimit > 0) siteHits.push(now);
   return false;
 }
 
 /** Requests to the model running right now on this server instance. */
-let inFlight = 0;
+let pool = new Slots();
 
 /** For tests: forget the rate limit's history. */
 export function resetRateLimit(): void {
   hits.clear();
+  pruneAt = 0;
   siteHits = [];
-  inFlight = 0;
+  pool = new Slots();
 }
 
 const hostOf = (url: string) => {
@@ -318,9 +349,11 @@ async function proxy(request: Request, path: string, opts: AmbleApiOptions): Pro
   if (request.method === 'POST' && !(request.headers.get('content-type') ?? '').includes('application/json')) return fail(415, 'Send JSON.');
 
   let body: string | undefined;
+  let sent: Record<string, unknown> = {};
   if (request.method !== 'GET' && request.method !== 'HEAD') {
-    body = await request.text();
-    if (body.length > opts.maxBodyBytes) return fail(413, 'The request is too big.');
+    const text = await boundedText(request, opts.maxBodyBytes);
+    if (text === null) return fail(413, 'The request is too big.');
+    body = text;
     if (opts.hosted) {
       let parsed: unknown;
       try {
@@ -331,23 +364,31 @@ async function proxy(request: Request, path: string, opts: AmbleApiOptions): Pro
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return fail(400, 'Send a JSON object.');
       const guarded = guardBody(path, parsed as Record<string, unknown>, opts);
       if (guarded instanceof Response) return guarded;
+      sent = guarded;
       body = JSON.stringify(guarded);
     }
   }
 
   // Counted here, after the checks: only a request that would reach the model uses up the limit. (Junk
   // sent in a loop from one desk would otherwise spend the whole classroom's allowance, at no cost to the sender.)
-  const session = request.headers.get('x-amble-session') ?? '';
-  const build = request.headers.get('x-amble-build') ?? '';
-  const correlation = {
-    ...(/^[a-f0-9]{16}$/.test(session) ? { session } : {}),
-    ...(/^t[a-z0-9]{10,16}$/.test(build) ? { build } : {}),
+  const slots = pool;
+  const correlation = { ...identifiers(request), requestId: opts.requestId };
+  const reject = (refused: NonNullable<ProxyLog['refused']>) => {
+    const unavailable = refused === 'admission_unavailable';
+    const busy = unavailable || refused === 'capacity';
+    const status = unavailable ? 503 : 429;
+    opts.log?.({ amble: 'proxy', ...correlation, path, kind: 'refused', status, refused, ms: 0, inFlight: slots.active, queued: slots.queued });
+    const response = fail(status, busy ? 'All build slots are busy. Please try again shortly.' :
+      'Lots of recent builds. Wait a little, then try again.', busy ? 'amble_busy' : 'amble_rate_limit');
+    response.headers.set('retry-after', busy ? '3' : '60');
+    return response;
   };
+  if (request.signal.aborted) return new Response(null, { status: 499 });
+  const full = opts.hosted && request.method === 'POST' && slots.active >= (opts.maxInFlight ?? 64);
+  const inputBytes = Buffer.byteLength(body ?? '');
+  if (full && (opts.admission || slots.queued >= (opts.maxQueue ?? 768) || slots.bytes + inputBytes > 16_000_000)) return reject('capacity');
   const refused = rateLimited(request, opts);
-  if (refused) {
-    opts.log?.({ amble: 'proxy', ...correlation, path, kind: 'refused', status: 429, refused, ms: 0, inFlight });
-    return fail(429, 'Lots of builds from here in the last few minutes. Wait a little, then try again.', 'amble_rate_limit');
-  }
+  if (refused) return reject(refused);
 
   const send = (signal = request.signal) =>
     (opts.fetch ?? fetch)(`${opts.baseUrl}/${path}`, {
@@ -359,19 +400,47 @@ async function proxy(request: Request, path: string, opts: AmbleApiOptions): Pro
 
   // Compiles and images: answer at once and keep the line warm while the model thinks (see keepWarm).
   if (request.method === 'POST' && (path === 'chat/completions' || path === 'images/generations')) {
-    let stream = false;
-    let kind = path === 'images/generations' ? 'image' : 'plain';
-    try {
-      const sent = JSON.parse(body ?? '{}') as { stream?: unknown; response_format?: { json_schema?: { name?: unknown } } | null };
-      stream = sent.stream === true;
-      const name = sent.response_format?.json_schema?.name;
-      if (typeof name === 'string' && /^[\w.-]{1,40}$/.test(name)) kind = name;
-    } catch {
-      /* not JSON: the upstream says so */
+    if (!opts.hosted) {
+      try { sent = JSON.parse(body ?? '{}') ?? {}; } catch { /* Development upstream validates JSON. */ }
     }
-    const task = request.headers.get('x-amble-task') ?? '';
-    if (/^(amble_page|amble_page_edit|amble_ask|amble_pieces|svg_art|amble_art)$/.test(task)) kind = task;
-    return keepWarm(send, stream, request.signal, opts.heartbeatMs ?? 5000, opts.log ? { log: entry => opts.log!({ ...entry, ...correlation }), path, kind, now: opts.now ?? Date.now } : undefined);
+    const schema = (sent.response_format as { json_schema?: { name?: unknown } })?.json_schema?.name;
+    const task = request.headers.get('x-amble-task') || schema;
+    const kind = path === 'images/generations' ? 'image' : typeof task === 'string' &&
+      /^(amble_page|amble_page_edit|amble_ask|amble_pieces|svg_art|amble_art|amble_edit|amble_plan|amble_sounds)$/.test(task) ? task : 'plain';
+    const effort = (sent.reasoning as {effort?: unknown})?.effort ?? sent.reasoning_effort;
+    const info = { ...correlation, inputBytes, queued: slots.queued, queueMs: 0,
+      model: opts.hosted && typeof sent.model === 'string' ? sent.model : undefined,
+      effort: typeof effort === 'string' && /^(minimal|none|low|medium|high|xhigh)$/.test(effort) ? effort : undefined };
+    // Reserve synchronously, including time spent waiting for the shared gate.
+    let acquired = !full;
+    const running = full ? slots.active : ++slots.active;
+    let release: (() => Promise<void>) | undefined;
+    if (opts.hosted && opts.admission) {
+      try {
+        const permit = await opts.admission();
+        if (typeof permit === 'string') { slots.release(); return reject(permit); }
+        release = () => permit.release();
+      } catch {
+        slots.release();
+        return reject('admission_unavailable');
+      }
+    }
+    const start = async (signal: AbortSignal) => {
+      if (full) {
+        const began = performance.now();
+        acquired = await slots.wait(inputBytes, signal, opts.queueMs ?? 8000);
+        info.queueMs = Math.round(performance.now() - began);
+        if (!acquired) return fail(429, 'All build slots are busy. Try again shortly.', 'amble_busy');
+      }
+      signal.throwIfAborted();
+      return send(signal);
+    };
+    return keepWarm(start, sent.stream === true, request.signal, opts.heartbeatMs ?? 5000,
+      opts.log ? { log: entry => opts.log!({ ...entry, ...info, ...(full && !acquired && entry.status === 429 ? { refused: 'queue_timeout' } : {}) }), path, kind, now: opts.now ?? Date.now } : undefined,
+      running, opts.deadlineMs ?? 270_000, async () => {
+        if (acquired) slots.release();
+        if (release) await release();
+      });
   }
 
   let upstream: Response;
@@ -411,14 +480,19 @@ function keepWarm(
   stream: boolean,
   signal: AbortSignal,
   heartbeatMs: number,
-  told?: { log: (entry: ProxyLog) => void; path: string; kind: string; now: () => number },
+  told: { log: (entry: ProxyLog) => void; path: string; kind: string; now: () => number } | undefined,
+  running: number, deadlineMs: number, release?: () => Promise<void>,
 ): Response {
   const encoder = new TextEncoder();
   const started = told?.now() ?? 0;
-  const running = ++inFlight;
+  let timedOut = false;
+  let outputBytes = 0;
+  let chunks = 0;
+  let firstByteMs: number | undefined;
   let status = 0;
   let firstMs: number | undefined;
-  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+  let control!: TransformStreamDefaultController<Uint8Array>;
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>({ start(c) { control = c; } });
   const writer = writable.getWriter();
   // A reader may cancel the response without aborting the original request (e.g. a stalled stream).
   // Stop the paid request in either case, even before the first upstream byte arrives.
@@ -426,12 +500,14 @@ function keepWarm(
   const stop = () => {
     provider.abort();
     clearInterval(timer);
-    void writer.abort().catch(() => undefined);
+    control.error(new Error(timedOut ? 'Generation timed out' : 'Cancelled'));
   };
   const beat = encoder.encode(stream ? ': keep-alive\n\n' : ' ');
   const write = (chunk: Uint8Array) => writer.write(chunk).catch(() => undefined);
   void write(beat);
-  const timer = setInterval(() => void write(beat), heartbeatMs);
+  const timer = setInterval(() => { if ((writer.desiredSize ?? 0) > 0) void write(beat); }, heartbeatMs);
+  const deadline = setTimeout(() => { timedOut = true; stop(); }, deadlineMs);
+  deadline.unref?.();
   void writer.closed.catch(stop);
   if (signal.aborted) stop();
   else signal.addEventListener('abort', stop, { once: true });
@@ -442,12 +518,14 @@ function keepWarm(
   void (async () => {
     try {
       if (provider.signal.aborted) return;
-      const upstream = await send(provider.signal);
+      const stopped = new Promise<never>((_, reject) =>
+        provider.signal.addEventListener('abort', () => reject(provider.signal.reason), { once: true }));
+      const upstream = await Promise.race([send(provider.signal), stopped]);
       clearInterval(timer);
       status = upstream.status;
       if (told) firstMs = told.now() - started;
       if (!upstream.ok) {
-        const text = await upstream.text();
+        const text = await Promise.race([upstream.text(), stopped]);
         let message = `${upstream.status} ${upstream.statusText}`.trim();
         let code: string | undefined;
         try {
@@ -460,19 +538,35 @@ function keepWarm(
         await write(error(upstream.status, message, code));
       } else if (upstream.body) {
         const reader = upstream.body.getReader();
+        const cancel = () => { void reader.cancel().catch(() => {}); };
+        provider.signal.addEventListener('abort', cancel, { once: true });
+        if (provider.signal.aborted) cancel();
         for (;;) {
           const { value, done } = await reader.read();
           if (done) break;
+          if (told && firstByteMs === undefined) firstByteMs = told.now() - started;
+          outputBytes += value.byteLength;
+          chunks++;
           await write(value);
         }
       }
     } catch (err) {
-      if (!provider.signal.aborted) await write(error(502, `Proxy error: ${(err as Error).message}`));
+      if (!provider.signal.aborted) {
+        status = 502;
+        await write(error(502, 'Network error connecting to the provider.'));
+      }
     } finally {
       clearInterval(timer);
+      clearTimeout(deadline);
       signal.removeEventListener('abort', stop);
-      inFlight--;
-      told?.log({ amble: 'proxy', path: told.path, kind: told.kind, status, ...(firstMs !== undefined ? { firstMs } : {}), ms: told.now() - started, inFlight: running, ...(provider.signal.aborted ? { aborted: true } : {}) });
+      let releaseFailed = false;
+      if (release) await release().catch(() => { releaseFailed = true; });
+      try {
+        told?.log({ amble: 'proxy', path: told.path, kind: told.kind, status: timedOut ? 504 : provider.signal.aborted ? 499 : status,
+          firstMs, firstByteMs, outputBytes, chunks, ms: told.now() - started, inFlight: running,
+          ...(provider.signal.aborted ? { aborted: true } : {}), ...(timedOut ? { timedOut } : {}),
+          ...(releaseFailed ? { releaseFailed } : {}) });
+      } catch { /* A log sink failure cannot strand a response. */ }
       await writer.close().catch(() => undefined);
     }
   })();
@@ -519,6 +613,8 @@ export async function handleAmbleApi(request: Request, opts: AmbleApiOptions): P
 // The Vercel function (Web standard `fetch` export, Node.js runtime).
 export default {
   fetch(request: Request): Promise<Response> {
-    return handleAmbleApi(request, hostedOptions(process.env));
+    const route = routeOf(request);
+    const operation = route?.kind === 'config' ? 'config' : route && Object.hasOwn(ENDPOINTS, route.path) ? route.path : 'unknown';
+    return observe(request, 'model', operation, id => handleAmbleApi(request, { ...hostedOptions(process.env), requestId: id }));
   },
 };

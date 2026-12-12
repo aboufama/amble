@@ -1,4 +1,4 @@
-import { track } from '../telemetry';
+import { track, record } from '../telemetry';
 import { hasBuild } from '../project/world';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { gameSound, onGameSound, PlayerHost, setGameSound } from '../player/host';
@@ -347,7 +347,10 @@ export function StagePanel() {
         gameWentWrong();
       },
       onLog: (level, message) => {
-        if (level === 'error' || level === 'warn') track(level === 'error' ? 'console-error' : 'warn');
+        if (level === 'error' || level === 'warn') {
+          track(level === 'error' ? 'console-error' : message.includes('PCFSoftShadowMap') ? 'shadow-fallback' : 'warn');
+          record('event', { level, message: message.slice(0, 2000) });
+        }
         store().addLog(level, message);
       },
       onSpriteMoved: moveSpriteFromStage,

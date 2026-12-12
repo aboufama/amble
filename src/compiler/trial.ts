@@ -3,6 +3,7 @@
  * hidden player, with a few keys pressed the way a player would, and every error or warning it
  * reports is returned, so the code can be fixed before anyone presses the green flag.
  */
+import { track } from '../telemetry';
 import { PlayerHost } from '../player/host';
 import { buildRunPackage } from '../player/package';
 import type { Project } from '../project/types';
@@ -23,15 +24,18 @@ const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** A page game's trial plays this many times faster than life. */
 const TRIAL_SPEED = 8;
 
+export const TRIAL_TIMEOUT = 'The 2D preview timed out before loading. Press Play to check this version.';
+
 /** Plays `project` (with its compiled game) for `seconds`, and returns what went wrong, as "Target (script): message". */
 export async function trialRun(project: Project, seconds: number, signal?: AbortSignal): Promise<string[]> {
   // (Not where there is no real browser to run the player in, like the unit tests' jsdom.)
   if (typeof document === 'undefined' || /jsdom/i.test(navigator.userAgent)) return [];
+  const started = performance.now();
   const box = document.createElement('div');
   // Offscreen cross-origin frames can be throttled before their first animation tick.
   box.inert = true;
   box.setAttribute('aria-hidden', 'true');
-  box.style.cssText = 'position:fixed;left:0;top:0;opacity:0;z-index:-1;width:480px;height:360px;overflow:hidden;pointer-events:none;';
+  box.style.cssText = 'position:fixed;left:0;top:0;opacity:0.001;z-index:1;width:480px;height:360px;overflow:hidden;pointer-events:none;';
   document.body.append(box);
   const problems = new Set<string>();
   let loaded = false;
@@ -48,7 +52,10 @@ export async function trialRun(project: Project, seconds: number, signal?: Abort
     // Wait for the engine to load the game (at most a few seconds), then play.
     const deadline = performance.now() + 8000;
     while (!loaded && !problems.size && performance.now() < deadline && !signal?.aborted) await pause(100);
-    if (!loaded && !signal?.aborted && !problems.size) problems.add('The game never finished loading.');
+    if (!loaded && !signal?.aborted && !problems.size) {
+      track('trial-timeout', Math.round(performance.now() - started));
+      problems.add(TRIAL_TIMEOUT);
+    }
     const end = performance.now() + seconds * 1000;
     for (let i = 0; loaded && performance.now() < end && !signal?.aborted; i++) {
       const [key, code] = KEYS[i % KEYS.length];
@@ -61,6 +68,8 @@ export async function trialRun(project: Project, seconds: number, signal?: Abort
     host.destroy();
     box.remove();
   }
+  track('trial-2d', Math.round(performance.now() - started));
+  track('trial-errors', problems.size);
   return [...problems].slice(0, 20);
 }
 
@@ -72,6 +81,7 @@ export async function trialRun(project: Project, seconds: number, signal?: Abort
  */
 export async function pageTrial(page: string, signal?: AbortSignal, ms = 2600, warnings?: Set<string>): Promise<string[]> {
   if (typeof document === 'undefined' || /jsdom/i.test(navigator.userAgent)) return [];
+  const started = performance.now();
   const box = document.createElement('div');
   // Offscreen cross-origin frames can be throttled before their first animation tick.
   box.inert = true;
@@ -85,6 +95,7 @@ export async function pageTrial(page: string, signal?: AbortSignal, ms = 2600, w
     onError: (e) => problems.push(`${e.message}${e.line ? ` [line ${e.line}]` : ''}`),
     onLog: (level, message) => {
       if (level === 'error') problems.push(message);
+      if (level === 'warn' && message.includes('PCFSoftShadowMap')) track('shadow-fallback');
       if (level === 'warn' && warnings && warnings.size < 10) warnings.add(message);
     },
   });
@@ -110,6 +121,9 @@ export async function pageTrial(page: string, signal?: AbortSignal, ms = 2600, w
       problems.push('No visible game canvas could be captured. Initialize the renderer, attach its canvas and give it a visible size.');
     }
   } finally {
+    track('trial-3d', Math.round(performance.now() - started));
+    track('trial-errors', problems.length);
+    track('trial-warnings', warnings?.size ?? 0);
     host.destroy();
     box.remove();
   }
