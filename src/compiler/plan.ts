@@ -54,7 +54,7 @@ export function briefChanged(previous: CompiledGame | null, plans: TargetPlan[])
 /** A page is a single program. Deleting a rule needs an edit, unlike dropping a cached block. */
 export function removedPageRules(previous: CompiledGame | null, inUse: PieceRequest[]) {
   const current = new Set(inUse.map((r) => r.key));
-  return previous?.page ? (previous.pieces ?? []).filter((p) => p.kind !== 'game' && !current.has(p.key)) : [];
+  return previous?.page || previous?.runtime === 'canvas' ? (previous.pieces ?? []).filter((p) => p.kind !== 'game' && !current.has(p.key)) : [];
 }
 
 /**

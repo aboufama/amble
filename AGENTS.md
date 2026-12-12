@@ -15,6 +15,8 @@
 | Creation, cancellation and persistence | `src/actions.ts`, `src/games.ts`, `src/store.ts`, `src/project/` |
 | Model choice, costs and transport | `src/compiler/models.ts`, `spend.ts`, `openai.ts`, `api/amble.ts` |
 | Build pipeline | `src/compiler/plan.ts`, `compile.ts`, `phaserPrompt.ts` (2D), `page.ts` and `pageBuild.ts` (3D) |
+| Phaser animation, controls, bursts and shared art styles | `src/engine/sprite.ts`, `ui.ts`, `effects.ts`, `particleArt.ts`, `src/project/styles.ts` |
+| Opt-in 2D Canvas player | `/?engine=canvas#home` for new 2D ideas, `src/compiler/canvasBuild.ts`, `src/canvas/`, `e2e/canvas.spec.ts`. Existing projects follow `compiled.runtime`. |
 | World mode, sandbox and trials | `src/project/world.ts`, `src/player/package.ts`, `host.ts`, `pageFrame.ts`, `src/compiler/trial.ts` |
 | Login and private backups | `src/components/Account.tsx`, `api/account.ts`, `e2e/account.spec.ts` |
 | Session diagnostics and version history | `src/telemetry.ts`, `api/events.ts`, `src/project/traces.ts`, `src/project/versions.ts` |

@@ -219,7 +219,7 @@ export async function makeSvgSheet(jobs: AssetJob[], ctx: AssetContext): Promise
   const user = [
     `Game: ${ctx.gameTitle}`,
     `Sprite: ${first.targetName}`,
-    `Draw these ${jobs.length} costumes${style.words ? `, in the game's art style (${style.name})` : ''}. Draw the first one, then make each other one by copying it and changing only what its description asks (a leg forward, wings down, eyes closed): the same shapes, colours, line weight, size and position on the canvas, so the character doesn't flicker when the frames swap. A costume that is plainly something else (an explosion, a broken version) is drawn as asked, in the same style.`,
+    `Draw these ${jobs.length} costumes${style.words ? `, in the game's art style (${style.name})` : ''}. Draw the first one, then make each other one by copying it and changing only what its description asks (a leg forward, wings down, eyes closed): the same shapes, colours, line weight, size and position on the canvas, with the same viewBox, torso anchor and foot baseline for related poses, so the character doesn't flicker when the frames swap. A costume that is plainly something else (an explosion, a broken version) is drawn as asked, in the same style.`,
     ...jobs.map((j, i) => `- "${j.name}": ${sizes[i].width} x ${sizes[i].height} px: ${j.description}`),
   ].join('\n') + picksLine(ctx);
   const reply = await chatJson<SvgSheetReply>(ctx.transport, {
@@ -236,7 +236,9 @@ export async function makeSvgSheet(jobs: AssetJob[], ctx: AssetContext): Promise
   });
   const byName = new Map((reply.costumes ?? []).map((c) => [String(c.name ?? '').trim(), String(c.svg ?? '')]));
   return jobs.map((job, i) => {
-    const raw = byName.get(job.name) ?? reply.costumes?.[i]?.svg;
+    // Missing named frames must be redrawn. Index fallback can silently duplicate the next pose.
+    const at = reply.costumes?.[i];
+    const raw = byName.get(job.name) ?? (!String(at?.name ?? '').trim() ? at?.svg : undefined);
     if (!raw) return null;
     try {
       return sketched(svgAsset(job, sizes[i], sanitizeSvg(raw, sizes[i].width, sizes[i].height, { crispEdges: ctx.style.pixel })), job, ctx);

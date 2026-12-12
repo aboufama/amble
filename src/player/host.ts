@@ -44,9 +44,9 @@ const MODELS_KEPT = 24;
 
 const base = (): string => new URL(import.meta.env?.BASE_URL ?? '/', window.location.href).href;
 
-/** URL of the bundled player runtime: Phaser + the 2D engine, or Three.js + the 3D engine. */
-export function playerScriptUrl(mode: WorldMode = '2d'): string {
-  return new URL(mode === '3d' ? 'amble-player-3d.js' : 'amble-player.js', base()).href;
+type Runtime = WorldMode | 'canvas';
+export function playerScriptUrl(mode: Runtime = '2d'): string {
+  return new URL(mode === 'canvas' ? 'amble-canvas.js' : mode === '3d' ? 'amble-player-3d.js' : 'amble-player.js', base()).href;
 }
 
 /**
@@ -54,7 +54,7 @@ export function playerScriptUrl(mode: WorldMode = '2d'): string {
  * Content-Security-Policy that blocks all network access, so compiled game code can't read
  * editor data (like your API key) or send anything anywhere.
  */
-export function playerSrcdoc(mode: WorldMode = '2d'): string {
+export function playerSrcdoc(mode: Runtime = '2d'): string {
   const origin = window.location.origin;
   const csp = [
     "default-src 'none'",
@@ -102,9 +102,10 @@ function note(hash: string | null): void {
 export class PlayerHost {
   iframe: HTMLIFrameElement;
   /** Which player the iframe runs. */
-  mode: WorldMode = '2d';
+  mode: Runtime = '2d';
   /** A page game plays this many times faster than life (a trial run: src/compiler/trial.ts). */
   fast = 1;
+  silent = false;
   /** A page game is its own player: the page the frame holds now (null: one of Amble's players). */
   private page: string | null = null;
   /** That page's hash (null with it). */
@@ -144,7 +145,7 @@ export class PlayerHost {
 
   /** Tells the frame whether its sound is on (once it is listening). */
   tellSound(): void {
-    if (this.ready) this.post({ type: 'sound', on: this.fast === 1 && soundOn });
+    if (this.ready) this.post({ type: 'sound', on: !this.silent && this.fast === 1 && soundOn });
   }
 
   private makeFrame(doc: string = playerSrcdoc(this.mode)): HTMLIFrameElement {
@@ -199,7 +200,7 @@ export class PlayerHost {
   }
 
   /** Rebuilds the iframe with the other player (2D or 3D); messages wait for its hello. */
-  private switchMode(mode: WorldMode): void {
+  private switchMode(mode: Runtime): void {
     if (this.iframe.srcdoc && mode === this.mode && this.page === null) return;
     this.mode = mode;
     this.page = null;
@@ -329,7 +330,7 @@ export class PlayerHost {
       if (start && this.fast === 1) this.focus();
       return;
     }
-    this.switchMode(pkg.mode === '3d' ? '3d' : '2d');
+    this.switchMode(pkg.mode === '3d' ? '3d' : pkg.runtime === 'canvas' ? 'canvas' : '2d');
     this.handlers.onModels?.({}, null);
     this.send({ type: 'load', pkg, start });
   }

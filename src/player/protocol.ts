@@ -71,6 +71,8 @@ export interface RunTarget {
 }
 
 export interface RunPackage {
+  runtime?: 'canvas';
+  artStyle?: import('../project/styles').ArtStyle;
   mode: WorldMode;
   title: string;
   targets: RunTarget[];

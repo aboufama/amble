@@ -1,3 +1,5 @@
+import { buildCanvas, canvasEnabled } from './canvasBuild';
+import { traceEvent } from '../project/traces';
 import { AiError, CHATGPT_MODEL_NAME, chatJson, effectiveSettings, isRoutedModel, parseJsonReply, resolveTransport, type AiSettings, type Transport } from './openai';
 import { fetchCodexStatus } from './chatgpt';
 import { classNameFor, EDITS_GUIDE, freedomSize, piecesSystemPrompt, piecesUserPrompt, type PieceTask } from './prompt';
@@ -911,7 +913,6 @@ async function fixCode(
   transport: Transport,
   settings: AiSettings,
   opts: CompileOptions,
-  warnings: string[],
   /** Review the whole game as well (the harness's `review`): all of its code is shown, problems or not. */
   review = false,
 ): Promise<void> {
@@ -921,8 +922,10 @@ async function fixCode(
   const targets = [...sprites.map((x) => x.name), ...tasks.map((t) => t.request.targetName)];
   const quoted = problems.filter((p) => !targets.some((t) => names(p, t))).flatMap((p) => [...p.matchAll(/"([^"]+)"/g)].map((m) => m[1]));
   const mentions = (source: string) => quoted.some((q) => source.includes(`"${q}"`) || source.includes(`'${q}'`));
-  const shownSprites = sprites.filter((sp) => review || named(sp.name) || mentions(spriteSource.get(sp.id) ?? ''));
-  const shownTasks = tasks.filter((t) => code.has(t.request.key) && (review || named(t.request.targetName) || mentions(code.get(t.request.key) ?? '')));
+  const unlocated = problems.some(p => !targets.some(t => names(p, t)) && !/"[^"]+"/.test(p)) ||
+    (quoted.length > 0 && ![...spriteSource.values(), ...code.values()].some(mentions));
+  const shownSprites = sprites.filter((sp) => review || unlocated || named(sp.name) || mentions(spriteSource.get(sp.id) ?? ''));
+  const shownTasks = tasks.filter((t) => code.has(t.request.key) && (review || unlocated || named(t.request.targetName) || mentions(code.get(t.request.key) ?? '')));
   const freedom = tasks.find((t) => t.request.kind === 'game')?.request.freedom;
   const user = [
     `Game title: ${project.title || 'Untitled'}`,
@@ -961,9 +964,8 @@ async function fixCode(
     const source = String(s.code ?? '');
     if (sp && source.trim() && !instrumentTargetCode(source, 'sprite').errors.length) spriteSource.set(sp.id, source);
   }
-  if (problems.length) warnings.push(`Fixed before the first run: ${problems.join(' | ')}`);
   const changed = [...(fixed.pieces ?? []).map((p) => String(p.id)), ...(fixed.sprites ?? []).map((x) => String(x.name))].filter(Boolean);
-  if (review && changed.length) warnings.push(`Reviewed and fixed: ${changed.join(', ')}`);
+  traceEvent('repair response', { problems, changed });
 }
 
 /**
@@ -1002,9 +1004,16 @@ export async function compileProject(project: Project, options: CompileOptions):
     opts.onProgress?.({ stage: 'done', message: 'Done' });
     return game;
   }
+  if (canvasEnabled(project) && inUse.some(r => r.kind === 'game') && (!opts.offline || previous?.runtime === 'canvas')) {
+    const game = await buildCanvas(project, plans, opts, () => requireTransport(opts.settings));
+    opts.onProgress?.({ stage: 'done', message: 'Done' });
+    return game;
+  }
   const newBrief = !fresh && briefChanged(previous, plans);
 
-  const redo = opts.fixProblems?.length ? targetsInProblems(plans, opts.fixProblems) : null;
+  // Fix an existing whole game as an edit. Re-requesting the game piece would discard its cast.
+  const repairEdit = Boolean(opts.fixProblems?.length && !fresh && inUse.some(r => r.kind === 'game' && cache.has(r.key)));
+  const redo = opts.fixProblems?.length && !repairEdit ? targetsInProblems(plans, opts.fixProblems) : null;
   const tasks: PieceTask[] = [];
   for (const r of inUse) {
     if (!cache.has(r.key) || redo?.has(r.targetName)) tasks.push({ id: `p${tasks.length + 1}`, request: r });
@@ -1013,7 +1022,7 @@ export async function compileProject(project: Project, options: CompileOptions):
   // change how the whole game works, not just their own sprite.
   const asked = new Set(tasks.map((t) => t.request.key));
   const revisable: PieceTask[] = inUse.filter((r) => !asked.has(r.key)).map((r, i) => ({ id: `e${i + 1}`, request: r }));
-  const request = tasks.length > 0 || (newBrief && revisable.length > 0);
+  const request = repairEdit || tasks.length > 0 || (newBrief && revisable.length > 0);
 
   let transport: Transport | null = null;
   let settings = opts.settings;
@@ -1121,6 +1130,7 @@ export async function compileProject(project: Project, options: CompileOptions):
 
   // The harness's check: art and sounds the code uses but didn't ask for join the asset requests, and
   // code that uses names that point at nothing is fixed in one more request, while the art is made.
+  const repairTasks = [...tasks, ...revisable];
   let fixing: Promise<void> | null = null;
   if (harness().lint && reply && transport && !opts.offline) {
     // (It starts before the streamed art is done: the reply's asset list already names all of that art.)
@@ -1129,7 +1139,7 @@ export async function compileProject(project: Project, options: CompileOptions):
     const review = harness().review && tasks.some((t) => t.request.kind === 'game');
     if (found.problems.length || review) {
       const t = transport;
-      fixing = fixCode(found.problems, project, tasks, code, sprites, spriteSource, t, settings, opts, warnings, review).catch((err) => {
+      fixing = fixCode(found.problems, project, repairTasks, code, sprites, spriteSource, t, settings, opts, review).catch((err) => {
         if (opts.signal?.aborted) throw err;
         warnings.push(`Couldn't fix ${found.problems.length} problem${found.problems.length > 1 ? 's' : ''} in the code (${(err as Error).message}).`);
       });
@@ -1195,24 +1205,26 @@ export async function compileProject(project: Project, options: CompileOptions):
 
   // Put the classes together and make them safe to run (again after a fix).
   opts.onProgress?.({ stage: 'checking', message: 'Putting the game together' });
+  const assemblyWarnings: string[] = [];
   const assemble = (): CompiledCode[] => {
+    assemblyWarnings.length = 0;
     const entries: CompiledCode[] = [];
     const taken = new Set(plans.map((p) => p.className));
     for (const plan of plans) {
       const source = plan.render(code);
       const result = instrumentTargetCode(source, plan.kind);
-      for (const e of result.errors) warnings.unshift(`${plan.targetName}: ${e}`);
+      for (const e of result.errors) assemblyWarnings.unshift(`${plan.targetName}: ${e}`);
       if (result.errors.length) continue;
       entries.push({ targetId: plan.targetId, targetName: plan.targetName, className: result.className ?? plan.className, source, runSource: result.runSource });
     }
     for (const s of sprites) {
       const source = spriteSource.get(s.id);
       if (!source) {
-        warnings.push(`The new character "${s.name}" has no code, so it just sits there.`);
+        assemblyWarnings.push(`The new character "${s.name}" has no code, so it just sits there.`);
         continue;
       }
       const result = instrumentTargetCode(source, 'sprite');
-      for (const e of result.errors) warnings.unshift(`${s.name}: ${e}`);
+      for (const e of result.errors) assemblyWarnings.unshift(`${s.name}: ${e}`);
       if (result.errors.length) continue;
       const className = result.className ?? classNameFor(s.name, taken);
       taken.add(className);
@@ -1259,27 +1271,47 @@ export async function compileProject(project: Project, options: CompileOptions):
     ...mapAfterBuild(previous, reply, [...project.sprites.map((s) => s.name), ...sprites.map((s) => s.name)], newGame || Boolean(fresh)),
   };
 
-  // The harness's trial run: the game plays for a few seconds, hidden, and what goes wrong is fixed now.
-  // It runs while the last of the art is made (with placeholders by the same names: it tries the code).
-  // (A quick change gets its own, usually none: it should take seconds.)
-  const trial = tasks.some((t) => t.request.kind === 'game') ? harness().trialRun : harness().tweakTrial;
-  const tried = (async () => {
-    if (!(trial > 0 && reply && transport && !opts.offline)) return;
+  // Exercise the real player. A trial after a repair must use the repaired code and final art.
+  const trial = newGame || repairEdit ? harness().trialRun : harness().tweakTrial;
+  game.assets = await allArt();
+  if (trial > 0 && reply && transport && !opts.offline) {
+    const play = () => trialRun({ ...project, compiled: game }, trial, opts.signal);
     opts.onProgress?.({ stage: 'checking', message: 'Trying the game' });
-    const found = await trialRun({ ...project, compiled: { ...game, code: [...game.code] } }, trial, opts.signal);
-    if (!found.length) return;
-    try {
-      await fixCode(found, project, tasks, code, sprites, spriteSource, transport, settings, opts, warnings);
-      game.code = assemble();
-      game.pieces = keepPieces();
-    } catch (err) {
-      if (opts.signal?.aborted) throw err;
-      warnings.push(`Couldn't fix what the trial run found (${(err as Error).message}).`);
+    let found = await play();
+    if (found.length && !opts.signal?.aborted) {
+      const before = new Map(code);
+      const beforeSprites = new Map(spriteSource);
+      const restore = () => {
+        for (const [k, v] of before) code.set(k, v);
+        for (const [k, v] of beforeSprites) spriteSource.set(k, v);
+        game.code = assemble();
+      };
+      try {
+        await fixCode(found, project, repairTasks, code, sprites, spriteSource, transport, settings, opts);
+        game.code = assemble();
+        const changed = [...code].some(([k, v]) => before.get(k) !== v) || [...spriteSource].some(([k, v]) => beforeSprites.get(k) !== v);
+        const after = changed && !assemblyWarnings.length ? await play() : found;
+        if (after.length < found.length && after.every(p => found.includes(p)) && !assemblyWarnings.length) {
+          found = after;
+          game.pieces = keepPieces();
+        } else {
+          // A failed fix should never replace working parts with new breakage.
+          restore();
+        }
+      } catch (err) {
+        if (opts.signal?.aborted) throw err;
+        restore();
+        traceEvent('trial repair failed', String(err));
+      }
+      traceEvent('trial remaining', found);
+      warnings.push(...found);
     }
-  })();
-  const [art] = await Promise.all([allArt(), tried]);
-  game.assets = art;
-  game.warnings = [...new Set(warnings)];
+  }
+  if (opts.signal?.aborted) throw new DOMException('Stopped', 'AbortError');
+  if (reply && harness().lint) {
+    warnings.push(...lintCompiled(project, plans, code, sprites, spriteSource, reply, game.assets).problems);
+  }
+  game.warnings = [...new Set([...assemblyWarnings, ...warnings])];
 
   opts.onProgress?.({ stage: 'done', message: 'Done' });
   return game;

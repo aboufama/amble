@@ -8,12 +8,14 @@ import { buildRunPackage } from '../player/package';
 import type { Project } from '../project/types';
 
 const KEYS: Array<[string, string]> = [
-  ['ArrowRight', 'ArrowRight'],
+  ['Enter', 'Enter'],
   [' ', 'Space'],
+  ['ArrowRight', 'ArrowRight'],
+  ['d', 'KeyD'],
   ['ArrowLeft', 'ArrowLeft'],
   ['ArrowUp', 'ArrowUp'],
   ['ArrowDown', 'ArrowDown'],
-  ['Enter', 'Enter'],
+  ['w', 'KeyW'],
 ];
 
 const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -26,24 +28,29 @@ export async function trialRun(project: Project, seconds: number, signal?: Abort
   // (Not where there is no real browser to run the player in, like the unit tests' jsdom.)
   if (typeof document === 'undefined' || /jsdom/i.test(navigator.userAgent)) return [];
   const box = document.createElement('div');
+  // Offscreen cross-origin frames can be throttled before their first animation tick.
+  box.inert = true;
   box.setAttribute('aria-hidden', 'true');
-  box.style.cssText = 'position:fixed;left:-10000px;top:0;width:480px;height:360px;overflow:hidden;pointer-events:none;';
+  box.style.cssText = 'position:fixed;left:0;top:0;opacity:0;z-index:-1;width:480px;height:360px;overflow:hidden;pointer-events:none;';
   document.body.append(box);
-  const problems: string[] = [];
+  const problems = new Set<string>();
   let loaded = false;
   const host = new PlayerHost(box, {
     onLoaded: () => (loaded = true),
-    onError: (e) => problems.push(`${e.target ?? 'Game'}${e.script ? ` (${e.script})` : ''}: ${e.message}`),
+    onError: (e) => problems.add(`${e.target ?? 'Game'}${e.script ? ` (${e.script})` : ''}: ${e.message}`),
     onLog: (level, message) => {
-      if (level !== 'log') problems.push(message);
+      if (level !== 'log' && problems.size < 20) problems.add(message);
     },
   });
   try {
+    host.silent = true;
     host.load(buildRunPackage(project), true);
     // Wait for the engine to load the game (at most a few seconds), then play.
-    for (let waited = 0; !loaded && waited < 8000 && !signal?.aborted; waited += 100) await pause(100);
+    const deadline = performance.now() + 8000;
+    while (!loaded && !problems.size && performance.now() < deadline && !signal?.aborted) await pause(100);
+    if (!loaded && !signal?.aborted && !problems.size) problems.add('The game never finished loading.');
     const end = performance.now() + seconds * 1000;
-    for (let i = 0; performance.now() < end && !signal?.aborted; i++) {
+    for (let i = 0; loaded && performance.now() < end && !signal?.aborted; i++) {
       const [key, code] = KEYS[i % KEYS.length];
       host.key('down', key, code);
       await pause(220);
@@ -54,7 +61,7 @@ export async function trialRun(project: Project, seconds: number, signal?: Abort
     host.destroy();
     box.remove();
   }
-  return [...new Set(problems)];
+  return [...problems].slice(0, 20);
 }
 
 /**
@@ -63,11 +70,13 @@ export async function trialRun(project: Project, seconds: number, signal?: Abort
  * fire held, and what it reports as wrong is returned, each with its line ("[line 12]") when it has
  * one. Errors only: a warning is not a reason to hold a game back.
  */
-export async function pageTrial(page: string, signal?: AbortSignal, ms = 2600): Promise<string[]> {
+export async function pageTrial(page: string, signal?: AbortSignal, ms = 2600, warnings?: Set<string>): Promise<string[]> {
   if (typeof document === 'undefined' || /jsdom/i.test(navigator.userAgent)) return [];
   const box = document.createElement('div');
+  // Offscreen cross-origin frames can be throttled before their first animation tick.
+  box.inert = true;
   box.setAttribute('aria-hidden', 'true');
-  box.style.cssText = 'position:fixed;left:-10000px;top:0;width:480px;height:360px;overflow:hidden;pointer-events:none;';
+  box.style.cssText = 'position:fixed;left:0;top:0;opacity:0;z-index:-1;width:480px;height:360px;overflow:hidden;pointer-events:none;';
   document.body.append(box);
   const problems: string[] = [];
   let loaded = false;
@@ -76,6 +85,7 @@ export async function pageTrial(page: string, signal?: AbortSignal, ms = 2600): 
     onError: (e) => problems.push(`${e.message}${e.line ? ` [line ${e.line}]` : ''}`),
     onLog: (level, message) => {
       if (level === 'error') problems.push(message);
+      if (level === 'warn' && warnings && warnings.size < 10) warnings.add(message);
     },
   });
   host.fast = TRIAL_SPEED;

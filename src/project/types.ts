@@ -149,6 +149,7 @@ export interface MapNote {
 }
 
 export interface CompiledGame {
+  runtime?: 'canvas';
   createdAt: number;
   model: string;
   /** '2d' (games built for 3D are built again, see migrate.ts). */

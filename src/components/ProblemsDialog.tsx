@@ -1,3 +1,4 @@
+import { activeWarnings } from '../project/problems';
 import { useMemo, useState } from 'react';
 import { fixProblems } from '../actions';
 import { useStore, type OutputTab } from '../store';
@@ -17,7 +18,7 @@ const TABS: Array<{ id: Exclude<OutputTab, 'game'>; label: string }> = [
 /** How many problems the last compile and the last run had (compiler notes and runtime errors). */
 export function useProblemCount(): { count: number; errors: number } {
   const errors = useStore((s) => s.run.errors.length);
-  const warnings = useStore((s) => s.project.compiled?.warnings.length ?? 0);
+  const warnings = useStore((s) => activeWarnings(s.project.compiled?.warnings, s.run.logs).length);
   return { count: errors + warnings, errors };
 }
 
@@ -70,7 +71,7 @@ export function ProblemsDialog() {
                 <span>{e.message}</span>
               </div>
             ))}
-            {compiled?.warnings.map((w, i) => (
+            {activeWarnings(compiled?.warnings, logs).map((w, i) => (
               <div key={`w${i}`} className="problem warning">
                 <span>{w}</span>
               </div>

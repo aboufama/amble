@@ -297,6 +297,7 @@ export const useStore = create<EditorState>()(
       }),
     addLog: (level, message) =>
       set((s) => {
+        if (level !== 'log' && s.run.logs.some(l => l.level === level && l.message === message)) return;
         s.run.logs.push({ id: ++logId, level, message });
         if (s.run.logs.length > 300) s.run.logs.splice(0, s.run.logs.length - 300);
       }),

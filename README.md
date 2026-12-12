@@ -19,6 +19,12 @@ Open the URL Vite prints. To build games locally, put a provider key in the igno
 
 The default is **GPT-6.2 Sol with low reasoning**. Presets live in [models.ts](src/compiler/models.ts). Existing custom settings can override them. See [the hosted handler](api/amble.ts) for provider routing and limits.
 
+## Canvas 2D trial
+
+[Open the experimental player](https://amble-virid.vercel.app/?engine=canvas#home) and create a **new 2D game**. The URL opts in for new ideas. Each compiled game remembers its player for later edits, sharing and HTML export. Opening a Phaser game keeps its existing player. Three.js games keep their page runtime.
+
+The Canvas player supports small arcade games with an animated SVG cast, keyboard and pointer input, platform or top-down movement, static platforms and rectangular contacts. Each drawing can have pivoted limbs. The player generates the poses from that drawing and interpolates positions between fixed physics steps. The regular 2D player remains the default for broader games and existing scripts.
+
 ## Projects and sharing
 
 - **Your projects** lives in IndexedDB in this browser on this site. Opening a game on another domain or port opens a different library. Use **More → Save to your computer** and **Load from your computer** to move an editable game.

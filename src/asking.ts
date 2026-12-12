@@ -1,3 +1,4 @@
+import { canvasEnabled } from './compiler/canvasBuild';
 /**
  * While a game is made from an idea, the player gets a few quick questions about what their idea
  * leaves open (src/compiler/ask.ts), on the stage, as the game is written. Their picks go to the
@@ -131,7 +132,7 @@ export function askFirst(idea: string, settings: AiSettings, signal: AbortSignal
         }
         const real = effectiveSettings(settings, t);
         // (A 3D game is one page, written whole: it is begun as soon as the questions are up, not drawn piece by piece.)
-        const early = harness().starters && about.mode !== '3d';
+        const early = harness().starters && about.mode !== '3d' && !canvasEnabled(useStore.getState().project);
         if (early) {
           starters = drawStarters(about.mode, { transport: t, settings: real, gameTitle: '', style: artBrief(about.style), signal, mode: about.mode }, (sketches) => !settled && about.onSketches?.(starters!.list, sketches));
         }

@@ -4,7 +4,7 @@ import { STAGE_HEIGHT, STAGE_WIDTH } from '../player/protocol';
 import { AudioManager } from './audio';
 import { CameraRig } from './camera';
 import { Scheduler, STOP_GAME, isGenerator, type Coroutine } from './coroutines';
-import { Effects, ensureDot } from './effects';
+import { Effects } from './effects';
 import { Input } from './input';
 import { PhysicsWorld, toWorld, type Body, type Matter, type Point } from './physics';
 import { Entity, Sprite, Stage, withConstruction, type TargetLike } from './sprite';
@@ -105,9 +105,23 @@ export class Game {
     this._physics = new PhysicsWorld<Sprite>(scene, (host.Phaser.Physics.Matter as unknown as { Matter: Matter }).Matter);
     this.camera = new CameraRig(scene.cameras.main);
     scene.cameras.main.setBackgroundColor(0xffffff);
-    this.ui = new Ui(host.uiParent);
-    this.effects = new Effects(scene);
-    ensureDot(scene.textures);
+    const style = pkg.artStyle ?? 'cartoon';
+    this.ui = new Ui(host.uiParent, style);
+    this.effects = new Effects(scene, style, (x, y) => {
+      let nearest = 64;
+      let color: number | undefined;
+      for (const sprite of this.all) {
+        if (sprite.destroyed || !sprite.visible || sprite.opacity <= 0) continue;
+        const distance = Math.hypot(sprite.x - x, sprite.y - y);
+        if (distance >= nearest) continue;
+        const mask = sprite._look()?.mask;
+        if (!mask) continue;
+        nearest = distance;
+        color = mask.palette[0] ?? mask.color;
+      }
+      const backdrop = this.stageDef?.costumes[this.backdropIndex]?.mask;
+      return color ?? backdrop?.palette[1] ?? backdrop?.color ?? 0xffffff;
+    });
     this._audio = new AudioManager();
   }
 
@@ -194,6 +208,14 @@ export class Game {
     }
 
     beginFrame();
+    // Pick a stable UI accent once, so costume swaps never recolour controls mid-game.
+    const colors = loaded.flatMap(({ costumes }) => costumes[0]?.mask?.palette ?? []);
+    const chroma = (c: number) => {
+      const channels = [c >> 16, (c >> 8) & 255, c & 255];
+      return Math.max(...channels) - Math.min(...channels);
+    };
+    const accent = colors.sort((a, b) => chroma(b) - chroma(a))[0];
+    if (accent !== undefined) this.ui.root.style.setProperty('--accent', '#' + accent.toString(16).padStart(6, '0'));
     this.stage = this.instantiate(this.stageDef) as Stage;
     const sprites = [...this.defs.values()].sort((a, b) => a.run.layerOrder - b.run.layerOrder);
     for (const def of sprites) {
@@ -328,6 +350,7 @@ export class Game {
     this._audio.dispose();
     this.input.dispose();
     this.ui.dispose();
+    this.effects.dispose();
     const manager = this.host.phaser.scene;
     if (manager.getScene(this.scene.sys.settings.key)) manager.remove(this.scene.sys.settings.key);
     for (const key of this.textureKeys) if (this.scene.textures.exists(key)) this.scene.textures.remove(key);

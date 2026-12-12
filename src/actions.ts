@@ -1,3 +1,4 @@
+import { activeWarnings } from './project/problems';
 import { track } from './telemetry';
 import { hasBuild } from './project/world';
 import { publishFirst } from './hub/visibility';
@@ -571,9 +572,8 @@ export function fixProblems(): void {
   const problems = run.errors.map(
     (e) => `${e.target ? `${e.target}` : 'Game'}${e.script ? ` (${e.script})` : ''}: ${e.message}${e.line ? ` [line ${e.line}]` : ''}`,
   );
-  for (const log of run.logs) if (log.level !== 'log') problems.push(log.message);
-  if (!problems.length && project.compiled?.warnings.length) problems.push(...project.compiled.warnings.slice(0, 10));
-  void compile(problems.length ? problems.slice(0, 30) : ['The game does not behave the way the blocks describe. Review it carefully.']);
+  problems.push(...activeWarnings(project.compiled?.warnings, run.logs));
+  if (problems.length) void compile([...new Set(problems)].slice(0, 30));
 }
 
 /** A 3D game is put right by itself this many times per visit; after that, the warning button and its Fix are the way. */

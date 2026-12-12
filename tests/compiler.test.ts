@@ -504,6 +504,26 @@ describe('compileProject', () => {
     expect(game.code.find((c) => c.targetName === 'Amble')!.source).toContain('this.turn(15);');
   });
 
+  it('repairs an existing game as an edit without requesting a new cast', async () => {
+    const p = newProject();
+    p.sprites = [];
+    p.dial = 2;
+    p.stage.blocks = workspace(block('br_game', { WHAT: 'jump between clouds' }));
+    const server = fakeServer([
+      reply({ p1: 'this.game.vars.total = 0;' }),
+      reply({ e1: 'this.game.vars.total = 1;' }),
+    ]);
+    p.compiled = await compileProject(p, { settings });
+    const source = 'class Cloud extends Sprite {}';
+    p.compiled.sprites.push({ id: 's-cloud', name: 'Cloud', description: '', x: 10, y: 20, size: 100, direction: 90, visible: true, rotationStyle: 'all around' });
+    p.compiled.code.push({ targetId: 's-cloud', targetName: 'Cloud', className: 'Cloud', source, runSource: source });
+    const game = await compileProject(p, { settings, fixProblems: ['Stage: missing initial point'] });
+    expect(idsIn(server.calls[1].body.messages[1].content)).toEqual([]);
+    expect(game.sprites.map(s => s.name)).toEqual(['Cloud']);
+    expect(game.code.find(c => c.targetName === 'Cloud')?.source).toBe('class Cloud extends Sprite {}');
+    expect(game.code[0].source).toContain('total = 1');
+  });
+
   it('rejects a missing or empty game after one repair instead of delivering an empty stage', async () => {
     const p = newProject();
     p.dial = 2;

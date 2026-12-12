@@ -1,3 +1,5 @@
+import { styleDirection } from '../project/styles';
+import { projectStyle } from '../project/controls';
 import { serializeBlocks } from './serialize';
 import { FOR_CHILDREN } from './kids';
 import { projectVariables, type PieceRequest, type TargetPlan } from './codegen';
@@ -72,7 +74,8 @@ The author gave you the idea and trusts you to make the game. Their game: line, 
 - An arc. Gentle for the first 10 seconds, then something new every 15 to 20 seconds: a new enemy, a faster wave, a change of rules, a change of scene. It builds to a finale: a boss, a last rush, a big finish. A full play lasts two to three minutes, and losing early is easy to retry.
 - Procedural, and different every play: build levels, platforms, terrain, mazes, waves, spawn spots, patterns and decorations at play time from game.random / pick / chance / shuffle / noise, never from fixed lists of positions, so no two plays are the same (keep it fair: the first seconds are gentle and the goal is always reachable). Vary what appears too: enemies with a few behaviors picked at random, pickups that differ, small surprises that are never twice the same.
 - Effects come from the game's own art, never from outside it: particles, flashes, trails and bursts use the colors of what makes them (sprite.palette: the main colors of its drawing, e.g. effects.burst({ x, y, color: this.palette[0] }), and sprite.shatter() breaks its picture into pieces), and the backdrop's colors for the world's own effects. No stock yellow sparks on a blue jelly.
-- Juice on everything (things that go away as they touch something already break apart in their own colors by default: add the rest): particles when something is hit, collected or destroyed; a small camera shake on impacts; things pop in, squash, stretch and fade with tweens instead of appearing and vanishing; numbers that fly up from what scored them; trails behind fast things; a flash when the player is hurt, then a moment of safety.
+- Give each important contact one readable effect, timed with its sound. Collected or destroyed sprites already pop in their own colours. Reserve glow for luminous things. Match key badges, menus and HUD typography to the artwork. Show only the actual bindings used by the movement code.
+- Animate related poses on one canvas size with the same palette, pivot and foot baseline. Use this.animate for loops, dt for movement, and elapsed time for emission rates. Bind controls once.
 - Everything that touches something shows it. Every meeting between two things has an effect of its own, however small, and a sound: sparks and a jolt where two cars touch, a coin that pops, spins and flies to its counter, dust under a landing, a splash, a knock-back on a hit. None is silent or unseen.
 - The big effects are a showpiece, as immersive and impressive as you can make them: fire, smoke and explosions in layers (a bright core, embers, rolling smoke, debris that falls, a ring that spreads, a flash of light), with "ADD" blending and a shake that fits. Never a few plain dots.
 - Big and bold: the stage is only 480 x 360, so nothing is tiny. The player is 50 to 90 pixels tall, enemies and pickups 30 to 80, and the scenery reaches every corner of the screen.
@@ -271,6 +274,7 @@ export function piecesUserPrompt(input: PiecesPromptInput): string {
   parts.push(`Game title: ${project.title || 'Untitled'} (keep this exact name in the game and the reply)`);
   parts.push(project.mode === '3d' ? 'World: 3D (meters, on a ground plane about 40 m across; the Amble 3D engine)' : 'World: 2D (480 x 360 stage)');
   if ((project.notes ?? '').trim()) parts.push(`The author's notes: ${project.notes.trim()}`);
+  parts.push(styleDirection(projectStyle(project)));
   const brief = plans.flatMap((p) => p.brief);
   if (brief.length) parts.push(['Brief:', ...brief.map((b) => `- ${b}`)].join('\n'));
   const variables = projectVariables(project);

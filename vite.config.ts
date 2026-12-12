@@ -21,6 +21,7 @@ const root = path.dirname(fileURLToPath(import.meta.url));
  */
 function playerRuntime(): Plugin {
   const players = [
+    { file: 'amble-canvas.js', entry: path.join(root, 'src/canvas/index.ts'), dirs: ['canvas', 'engine', 'compiler', 'project'] },
     { file: 'amble-player.js', entry: path.join(root, 'src/engine/index.ts'), dirs: ['engine'] },
     { file: 'amble-player-3d.js', entry: path.join(root, 'src/engine3d/index.ts'), dirs: ['engine', 'engine3d', 'model3d'] },
   ];

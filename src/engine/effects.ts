@@ -1,3 +1,5 @@
+import type { ArtStyle } from '../project/styles';
+import { burstDefaults, drawParticle } from './particleArt';
 import type * as Phaser from 'phaser';
 import { parseColor } from './visuals';
 import { toWorld } from './physics';
@@ -5,8 +7,8 @@ import { toWorld } from './physics';
 export interface BurstOptions {
   x?: number;
   y?: number;
-  /** Color name or "#rrggbb" (default "#ffcc33"). */
-  color?: string;
+  /** Defaults to the closest visible costume or backdrop. */
+  color?: string | number;
   count?: number;
   /** Speed of the particles (pixels per second). */
   speed?: number;
@@ -14,58 +16,81 @@ export interface BurstOptions {
   size?: number;
   /** Seconds each particle lives. */
   lifetime?: number;
-  /** Pull particles down (true) or float (false). Default true. */
+  /** Pull particles down (true) or float (false). Defaults to the material of the effect. */
   gravity?: boolean;
 }
 
-/** A soft round dot, shared by every burst of the session. */
+// Generated trails and weather use this key directly. Phaser shares textures across scenes.
 export const DOT_TEXTURE = 'amble-dot';
 
-export function ensureDot(textures: Phaser.Textures.TextureManager): void {
-  if (textures.exists(DOT_TEXTURE)) return;
-  const canvas = textures.createCanvas(DOT_TEXTURE, 64, 64);
-  const ctx = canvas?.getContext();
-  if (!canvas || !ctx) return;
-  const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-  g.addColorStop(0, 'rgba(255,255,255,1)');
-  g.addColorStop(0.45, 'rgba(255,255,255,0.9)');
-  g.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 64, 64);
-  canvas.refresh();
-}
-
-/** Lightens a 0xrrggbb color a little. */
-function lighter(color: number): number {
-  const r = Math.min(255, ((color >> 16) & 255) + 64);
-  const g = Math.min(255, ((color >> 8) & 255) + 64);
-  const b = Math.min(255, (color & 255) + 64);
-  return (r << 16) | (g << 8) | b;
-}
-
-/** Juice: particle bursts, drawn above the sprites. */
 export class Effects {
-  constructor(private readonly scene: Phaser.Scene) {}
+  private readonly inks = new Map<number, string>();
+  private readonly defaults;
+
+  constructor(
+    private readonly scene: Phaser.Scene,
+    private readonly style: ArtStyle,
+    private readonly sample: (x: number, y: number) => number,
+  ) {
+    this.defaults = burstDefaults(style);
+    this.paint(DOT_TEXTURE);
+  }
+
+  private paint(key: string, ink?: string): void {
+    const textures = this.scene.textures;
+    const canvas = textures.exists(key) ? textures.get(key) as Phaser.Textures.CanvasTexture : textures.createCanvas(key, 64, 64);
+    if (!canvas) return;
+    drawParticle(canvas.getContext(), this.style, ink);
+    canvas.setFilter(this.style === 'pixel' ? 1 : 0); // Phaser NEAREST / LINEAR
+    canvas.refresh();
+  }
+
+  // Phaser's Canvas renderer ignores particle tint. Bake and reuse a bounded set of coloured stamps.
+  private texture(color: number): string {
+    if ('gl' in this.scene.game.renderer || color === 0xffffff) return DOT_TEXTURE;
+    const existing = this.inks.get(color);
+    if (existing) return existing;
+    if (this.inks.size >= 48) {
+      const distance = (c: number) => ((c >> 16) - (color >> 16)) ** 2 +
+        (((c >> 8) & 255) - ((color >> 8) & 255)) ** 2 + ((c & 255) - (color & 255)) ** 2;
+      const nearest = [...this.inks.keys()].reduce((a, b) => distance(a) <= distance(b) ? a : b);
+      return this.inks.get(nearest)!;
+    }
+    const key = this.scene.sys.settings.key + ':ink:' + color;
+    this.paint(key, '#' + color.toString(16).padStart(6, '0'));
+    this.inks.set(color, key);
+    return key;
+  }
+
+  dispose(): void {
+    for (const key of this.inks.values()) this.scene.textures.remove(key);
+    this.inks.clear();
+  }
 
   /** Bursts made lately (stage position and when), so a default pop doesn't double one the game made. */
   private recent: Array<{ x: number; y: number; at: number }> = [];
 
+  private expire(now: number) {
+    let n = 0;
+    while (n < this.recent.length && now - this.recent[n].at >= 250) n++;
+    if (n) this.recent.splice(0, n);
+  }
+
   /** @internal Did the game make a burst near here just now? */
   _burstNear(x: number, y: number, radius: number): boolean {
     const now = this.scene.time.now;
-    this.recent = this.recent.filter((r) => now - r.at < 250);
+    this.expire(now);
     return this.recent.some((r) => Math.hypot(r.x - x, r.y - y) < radius);
   }
 
-  /**
-   * The default for something that goes as it touches something (a coin collected, an enemy hit by a
-   * shot): its own picture breaks into pieces that fly apart, with sparks only in its own colours.
-   * Nothing in it comes from outside the drawing.
-   */
+  /** Use the disappearing costume's own colours. Reserve grid fragments for pixel art or explicit shatter(). */
   pop(image: Phaser.GameObjects.Image, x: number, y: number, palette: number[], size: number): void {
-    this.shatter(image, size < 60 ? 3 : 4);
-    for (const [i, color] of palette.slice(0, 3).entries()) {
-      this.burst({ x, y, color: `#${color.toString(16).padStart(6, '0')}`, count: Math.round(Math.min(12, 4 + size / 10) / (i + 1)), speed: Math.min(240, 80 + size * 1.4), size: Math.max(4, Math.min(10, size / 8)), lifetime: 0.42, gravity: false });
+    if (this.style === 'pixel') this.shatter(image, size < 60 ? 3 : 4);
+    const defaults = this.defaults;
+    const colors = palette.length ? palette.slice(0, 3) : [this.sample(x, y)];
+    const scale = Math.max(0.65, Math.min(1.3, size / 60));
+    for (const color of colors) {
+      this.burst({ x, y, color, count: Math.ceil(defaults.count / colors.length), size: Math.round(defaults.size * scale), speed: defaults.speed * scale });
     }
   }
 
@@ -94,7 +119,7 @@ export class Effects {
           targets: piece,
           x: image.x + (dx / len) * push,
           y: image.y + (dy / len) * push + 18,
-          angle: piece.angle + (Math.random() - 0.5) * 90,
+          angle: this.style === 'pixel' ? piece.angle : piece.angle + (Math.random() - 0.5) * 90,
           alpha: 0,
           duration: 380 + Math.random() * 160,
           ease: 'Cubic.easeOut',
@@ -105,22 +130,29 @@ export class Effects {
 
   /** A one-shot explosion of particles at (x, y), in stage coordinates. */
   burst(opts: BurstOptions = {}): void {
-    this.recent.push({ x: opts.x ?? 0, y: opts.y ?? 0, at: this.scene.time.now });
-    ensureDot(this.scene.textures);
-    const count = Math.max(1, Math.min(500, Math.round(opts.count ?? 24)));
-    const speed = opts.speed ?? 180;
-    const size = opts.size ?? 10;
-    const life = Math.max(0.05, opts.lifetime ?? 0.6);
-    const color = parseColor(opts.color, 0xffcc33);
-    const at = toWorld(opts.x ?? 0, opts.y ?? 0);
-    const emitter = this.scene.add.particles(at.x, at.y, DOT_TEXTURE, {
+    const { x = 0, y = 0 } = opts;
+    const now = this.scene.time.now;
+    this.expire(now);
+    this.recent.push({ x, y, at: now });
+    const defaults = this.defaults;
+    const count = Math.max(1, Math.min(500, Math.round(opts.count ?? defaults.count)));
+    const speed = opts.speed ?? defaults.speed;
+    const size = opts.size ?? defaults.size;
+    const life = Math.max(0.05, opts.lifetime ?? defaults.life);
+    const requested = parseColor(opts.color, -1);
+    const color = requested < 0 ? this.sample(x, y) : requested;
+    const at = toWorld(x, y);
+    const pixel = this.style === 'pixel';
+    const emitter = this.scene.add.particles(at.x, at.y, this.texture(color), {
       speed: { min: speed * 0.4, max: speed },
       angle: { min: 0, max: 360 },
       lifespan: { min: life * 600, max: life * 1000 },
-      scale: { start: size / 64, end: (size / 64) * 0.5 },
+      scale: pixel ? Math.max(1, Math.round(size)) / 64 : { start: size / 64, end: (size / 64) * 0.5 },
       alpha: { start: 1, end: 0 },
-      tint: [color, lighter(color)],
-      gravityY: opts.gravity === false ? 0 : 400,
+      tint: color,
+      blendMode: this.style === 'neon' ? 'ADD' : 'NORMAL',
+      rotate: pixel ? 0 : { min: -45, max: 45 },
+      gravityY: opts.gravity === undefined ? defaults.gravity : opts.gravity ? 400 : 0,
       emitting: false,
     });
     emitter.setDepth(1e9);

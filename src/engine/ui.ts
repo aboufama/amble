@@ -1,3 +1,4 @@
+import type { ArtStyle } from '../project/styles';
 import { STAGE_HEIGHT, STAGE_WIDTH } from '../player/protocol';
 import { normalizeKey } from './input';
 
@@ -39,15 +40,27 @@ interface ValueEntry {
 }
 
 export const UI_CSS = `
-.amble-ui { position: absolute; left: 0; top: 0; width: ${STAGE_WIDTH}px; height: ${STAGE_HEIGHT}px; transform-origin: 0 0; pointer-events: none; overflow: hidden; font-family: "Trebuchet MS", "Helvetica Neue", Arial, sans-serif; user-select: none; }
+.amble-ui { position: absolute; left: 0; top: 0; width: ${STAGE_WIDTH}px; height: ${STAGE_HEIGHT}px; transform-origin: 0 0; pointer-events: none; overflow: hidden; font-family: "Trebuchet MS", "Helvetica Neue", Arial, sans-serif; user-select: none; --accent: #3877b5; --control: color-mix(in srgb, var(--accent) 48%, #101323); }
+.amble-ui:is([data-art=pixel],[data-art=neon]) { font-family: ui-monospace, monospace; }
+.amble-ui:is([data-art=paper],[data-art=storybook],[data-art=watercolor],[data-art=origami]) { font-family: Georgia, serif; }
+.amble-ui:is([data-art=doodle],[data-art=chalk],[data-art=comic]) { font-family: "Chalkboard SE", "Comic Sans MS", cursive; }
+.amble-ui:is([data-art=pixel],[data-art=lowpoly],[data-art=origami],[data-art=glass]) :is(.amble-ui__value, .amble-ui__value span, .amble-ui__button, .amble-ui__hint, kbd) { border-radius: 0; box-shadow: 2px 2px 0 #101320; text-shadow: none; }
+.amble-ui[data-art=pixel] .amble-ui__text { border-radius: 0; text-shadow: 1px 1px 0 #101320; }
+.amble-ui[data-art=pixel] .amble-ui__button { transition: none; }
+.amble-ui[data-art=pixel] .amble-ui__button:hover { transform: translate(-50%, -50%); }
+.amble-ui[data-art=neon] :is(.amble-ui__button,.amble-ui__value,.amble-ui__hint) { box-shadow: inset 0 0 0 1px var(--accent), 0 0 7px var(--accent); }
+.amble-ui:is([data-art=paper],[data-art=storybook],[data-art=watercolor]) .amble-ui__button { border-radius: 3px 8px 4px 10px; box-shadow: 2px 3px 0 #38201550; }
+.amble-ui:is([data-art=realistic],[data-art=minimal],[data-art=silhouette]) :is(.amble-ui__button,.amble-ui__value,.amble-ui__hint,.amble-ui__text) { border-radius: 4px; box-shadow: none; text-shadow: none; }
+.amble-ui:is([data-art=doodle],[data-art=chalk],[data-art=comic]) .amble-ui__button { border-radius: 9px 14px 10px 13px; box-shadow: 0 0 0 2px #191826, 2px 4px 0 #191826; }
+.amble-ui[data-art=clay] .amble-ui__button { border-radius: 24px; box-shadow: inset 0 3px 4px #ffffff70, inset 0 -4px 5px #0003, 0 3px 2px #0004; }
 .amble-ui__text { position: absolute; white-space: pre; line-height: 1.15; border-radius: 8px; text-shadow: 0 2px 0 rgba(0,0,0,0.35), 0 0 6px rgba(0,0,0,0.25); }
 .amble-ui__value { position: absolute; display: flex; gap: 6px; align-items: center; padding: 3px 4px 3px 8px; background: rgba(255,255,255,0.92); border: 1px solid rgba(0,0,0,0.15); border-radius: 7px; font-size: 12px; font-weight: 700; color: #585c78; }
-.amble-ui__value span { min-width: 30px; padding: 1px 6px; border-radius: 5px; background: #f87d21; color: white; text-align: center; }
-.amble-ui__button { position: absolute; pointer-events: auto; cursor: pointer; border: none; border-radius: 12px; padding: 8px 18px; font: inherit; font-weight: 700; line-height: 1.15; white-space: pre; color: white; background: #149deb; box-shadow: 0 4px 0 rgba(0,0,0,0.25); transform: translate(-50%, -50%); transition: transform 70ms ease-out, filter 90ms, box-shadow 70ms; }
+.amble-ui__value span { min-width: 30px; padding: 1px 6px; border-radius: 5px; background: var(--control); color: white; text-align: center; }
+.amble-ui__button { position: absolute; pointer-events: auto; cursor: pointer; border: none; border-radius: 12px; padding: 8px 18px; font: inherit; font-weight: 700; line-height: 1.15; white-space: pre; color: white; background: var(--control); box-shadow: 0 4px 0 rgba(0,0,0,0.25); transform: translate(-50%, -50%); transition: transform 70ms ease-out, filter 90ms, box-shadow 70ms; }
 .amble-ui__button:hover { filter: brightness(1.12); transform: translate(-50%, -50%) scale(1.05); }
 .amble-ui__button:active { transform: translate(-50%, calc(-50% + 3px)); box-shadow: 0 1px 0 rgba(0,0,0,0.25); }
 .amble-ui__button--off, .amble-ui__button--off:hover, .amble-ui__button--off:active { cursor: default; filter: grayscale(0.9) brightness(0.8); opacity: 0.6; transform: translate(-50%, -50%); box-shadow: 0 4px 0 rgba(0,0,0,0.25); }
-.amble-ui__button--picked { outline: 3px solid #ffe066; outline-offset: 2px; }
+.amble-ui__button--picked { outline: 3px solid var(--accent); outline-offset: 2px; }
 .amble-ui__button kbd { position: absolute; top: -7px; right: -7px; min-width: 16px; padding: 0 4px; border-radius: 6px; background: rgba(0,0,0,0.72); color: white; font-family: inherit; font-size: 10px; font-weight: 700; line-height: 15px; text-align: center; }
 .amble-ui__button:active { transform: translate(-50%, calc(-50% + 3px)); box-shadow: 0 1px 0 rgba(0,0,0,0.25); }
 .amble-ui__bubble { position: absolute; width: max-content; max-width: 170px; padding: 6px 10px; background: white; color: #333; border: 2px solid rgba(0,0,0,0.2); border-radius: 14px; font-size: 13px; line-height: 1.25; transform: translate(-50%, -100%); white-space: pre-wrap; word-break: break-word; }
@@ -56,7 +69,7 @@ export const UI_CSS = `
 .amble-ui__ask b { font-size: 13px; color: #333; }
 .amble-ui__ask form { display: flex; gap: 6px; }
 .amble-ui__ask input { flex: 1; border: 1px solid #ccc; border-radius: 6px; padding: 5px 8px; font: inherit; font-size: 13px; }
-.amble-ui__ask button { border: none; border-radius: 6px; background: #149deb; color: white; font-weight: 700; padding: 0 12px; cursor: pointer; }
+.amble-ui__ask button { border: none; border-radius: 6px; background: var(--control); color: white; font-weight: 700; padding: 0 12px; cursor: pointer; }
 .amble-ui__banner { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); padding: 18px 0; text-align: center; font-size: 34px; font-weight: 800; color: white; background: rgba(0,0,0,0.55); text-shadow: 0 3px 0 rgba(0,0,0,0.4); }
 .amble-ui__banner small { display: block; margin-top: 4px; font-size: 13px; font-weight: 600; opacity: 0.85; }
 .amble-ui__hint { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); padding: 4px 10px; font-size: 12px; color: white; background: rgba(0,0,0,0.45); border-radius: 10px; }
@@ -90,9 +103,10 @@ export class Ui {
   private hint: HTMLDivElement | null = null;
   private asking: Promise<string> | null = null;
 
-  constructor(parent: HTMLElement) {
+  constructor(parent: HTMLElement, style: ArtStyle = 'cartoon') {
     this.root = document.createElement('div');
     this.root.className = 'amble-ui';
+    this.root.dataset.art = style;
     parent.append(this.root);
   }
 
@@ -188,10 +202,10 @@ export class Ui {
     el.setAttribute('aria-disabled', String(!enabled));
     place(el, opts.x ?? 0, opts.y ?? 0);
     el.style.fontSize = `${opts.size ?? 16}px`;
-    if (opts.background) el.style.background = opts.background;
-    if (opts.color) el.style.color = opts.color;
-    if (opts.width) el.style.width = `${opts.width}px`;
-    if (opts.height) el.style.height = `${opts.height}px`;
+    el.style.background = opts.background ?? '';
+    el.style.color = opts.color ?? '';
+    el.style.width = opts.width ? `${opts.width}px` : '';
+    el.style.height = opts.height ? `${opts.height}px` : '';
     const press = () => {
       if (enabled) this.queue.push(onClick);
     };
@@ -199,7 +213,14 @@ export class Ui {
       e.stopPropagation();
       press();
     };
-    el.onpointerdown = (e) => e.stopPropagation();
+    // Native Enter/Space activation and a game shortcut can otherwise fire the same action twice.
+    el.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.stopPropagation();
+        if (e.repeat) e.preventDefault();
+      }
+    };
+    el.onpointerdown = (e) => { e.stopPropagation(); e.preventDefault(); };
     el.style.display = '';
     if (key) this.shortcuts.set(id, { key, press, el });
     else this.shortcuts.delete(id);
@@ -263,7 +284,7 @@ export class Ui {
       this.hint.className = 'amble-ui__hint';
       this.root.append(this.hint);
     }
-    this.hint.textContent = text;
+    if (this.hint.textContent !== text) this.hint.textContent = text;
   }
 
   /** Asks the player a question; resolves with their answer. */

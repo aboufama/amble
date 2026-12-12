@@ -9,7 +9,8 @@
  * over, and a page that is still broken is never handed over.
  */
 import { AiError, chatText, effectiveSettings, type AiSettings, type Transport } from './openai';
-import { DIAL_STOPS, projectDial } from '../project/controls';
+import { styleDirection } from '../project/styles';
+import { DIAL_STOPS, projectDial, projectStyle } from '../project/controls';
 import { piecesInUse, planProject, removedPageRules } from './plan';
 import { harness } from './harness';
 import { answersGuide } from './ask';
@@ -41,7 +42,7 @@ export interface PageBuild {
 // Keep speculative and normal builds on the same brief. The dial also forms part of the game piece key.
 export function pageRules(project: Project, pieces = piecesInUse(planProject(project))): string[] {
   const size = DIAL_STOPS[projectDial(project)];
-  return [`Use the author’s exact title for <title> and in the game: ${JSON.stringify(project.title)}`, `Size: ${size.label}. ${size.hint}`, ...pieces.filter((r) => r.kind !== 'game').map((r) => r.words)];
+  return [`Use the author’s exact title for <title> and in the game: ${JSON.stringify(project.title)}`, `Size: ${size.label}. ${size.hint}`, styleDirection(projectStyle(project)), ...pieces.filter((r) => r.kind !== 'game').map((r) => r.words)];
 }
 
 /** How many times a page with something wrong is sent back to be put right before it is given up on. */
@@ -100,8 +101,11 @@ export async function buildPageGame(project: Project, opts: CompileOptions, b: P
     };
   };
 
-  // Nothing new to build.
-  if (!whole && !added.length && !removed.length && !fixing) return done(had, previous?.model ?? '', false);
+  // Keep unresolved diagnostics if no new code was tested.
+  if (!whole && !added.length && !removed.length && !fixing) {
+    b.warnings.push(...(previous?.warnings ?? []));
+    return done(had, previous?.model ?? '', false);
+  }
   // A 3D game from before pages (it runs on Amble's own 3D engine) stays as it is until something is asked of it: then it is made again, as a page.
   if (!had && previous?.code.length && idea && known.has(idea.key) && !added.length && !fixing) return { ...previous, inputHash: b.inputHash };
   if (opts.offline) {
@@ -123,7 +127,7 @@ export async function buildPageGame(project: Project, opts: CompileOptions, b: P
     return next;
   };
   const edit = async (page: string, ask: { changes: string[]; aim?: string; problems?: string[] }): Promise<string> => {
-    const send = (user: string) => chatText(t, { model, system: EDIT_SYSTEM, user, name: 'amble_page_edit', reasoningEffort: 'low', kind: 'code', signal: opts.signal, onProgress: (p) => writing(USUAL * 0.3 + p.chars * 2) });
+    const send = (user: string) => chatText(t, { model, system: EDIT_SYSTEM, user: styleDirection(projectStyle(project)) + '\n' + user, name: 'amble_page_edit', reasoningEffort: 'low', kind: 'code', signal: opts.signal, onProgress: (p) => writing(USUAL * 0.3 + p.chars * 2) });
     const reply = await send(editUser({ page, ...ask }));
     if (/^\s*(?:```(?:html)?\s*)?<!doctype html/i.test(reply)) return pageOf(reply);
     const first = applyEdits(page, parseEdits(reply));
@@ -138,11 +142,11 @@ export async function buildPageGame(project: Project, opts: CompileOptions, b: P
   };
 
   /** What is wrong with a page: code that doesn't parse, or else what it reports when it is played, hidden, for a moment. */
-  const wrongWith = async (page: string): Promise<string[]> => {
+  const wrongWith = async (page: string, warnings: Set<string>): Promise<string[]> => {
     const plain = checkPage(page);
     if (plain.length) return plain;
     const lines = page.split('\n');
-    return (await pageTrial(page, opts.signal)).map((p) => {
+    return (await pageTrial(page, opts.signal, 2600, warnings)).map((p) => {
       const at = /\[line (\d+)\]/.exec(p);
       const line = at ? lines[Number(at[1]) - 1]?.trim().slice(0, 160) : '';
       return line ? `${p} (at: ${line})` : p;
@@ -156,9 +160,30 @@ export async function buildPageGame(project: Project, opts: CompileOptions, b: P
   const sound = async (page: string, broken: string): Promise<string> => {
     let now = page;
     for (let round = 0; ; round++) {
-      const problems = await wrongWith(now);
+      const warnings = new Set<string>();
+      const problems = await wrongWith(now, warnings);
       if (opts.signal?.aborted) throw new DOMException('Stopped', 'AbortError');
-      if (!problems.length) return now;
+      if (!problems.length) {
+        // Give concrete runtime diagnostics one attempt. A failed optional edit must not lose a playable page.
+        const actionable = [...warnings].filter(w => /NaN|undefined|missing|invalid|not found|does not exist|cannot|failed/i.test(w));
+        if (actionable.length && round < FIX_ROUNDS) {
+          traceEvent('page warnings', actionable);
+          opts.onProgress?.({ stage: 'repairing', message: 'Checking warnings' });
+          try {
+            const candidate = await change(now, { changes: [], problems: actionable });
+            const remaining = new Set<string>();
+            if (candidate !== now && !(await wrongWith(candidate, remaining)).length && remaining.size < warnings.size && [...remaining].every(w => warnings.has(w)) && !opts.signal?.aborted) {
+              b.warnings.push(...remaining);
+              return candidate;
+            }
+          } catch (err) {
+            if (opts.signal?.aborted) throw err;
+            traceEvent('warning repair failed', String(err));
+          }
+        }
+        b.warnings.push(...warnings);
+        return now;
+      }
       traceEvent('problems', { round, problems });
       if (round >= FIX_ROUNDS) throw new AiError(broken);
       opts.onProgress?.({ stage: 'repairing', message: 'Fixing the code' });

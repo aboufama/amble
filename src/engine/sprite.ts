@@ -304,6 +304,7 @@ export class Sprite extends Entity {
   private _angle = 0;
   private _rotationStyle: 'all around' | 'left-right' | "don't rotate" = 'all around';
   private _animation: Coroutine | null = null;
+  private _animationKey = '';
   private _walking: Coroutine | null = null;
   private _jumping: Coroutine | null = null;
   private _bubble: HTMLDivElement | null = null;
@@ -497,22 +498,31 @@ export class Sprite extends Entity {
 
   /** Flip-book animation through costumes (default: all), `fps` frames per second. */
   animate(costumes?: string[], fps = 8, loop = true): void {
+    const frames = costumes?.length ? [...costumes] : this.costumes;
+    const rate = Math.max(0.1, Math.min(60, Number(fps) || 8));
+    const key = JSON.stringify([frames, rate]);
+    // A movement script may request the same cycle every tick. Keep its original phase.
+    if (loop && this._animation && !this._animation.done && key === this._animationKey) return;
     this.stopAnimation();
-    const frames = costumes?.length ? costumes : this.costumes;
     if (!frames.length) return;
-    const self = this;
+    this._animationKey = loop ? key : '';
+    const start = this.game.time;
     this._animation = this.run(function* animation() {
-      do {
-        for (const frame of frames) {
-          self.costume = frame;
-          yield* self.wait(1 / Math.max(0.1, fps));
-        }
-      } while (loop);
+      let last = -1;
+      for (;;) {
+        // Derive phase from the simulation clock. Rounding each frame's wait to ticks accumulates drift.
+        const frame = Math.floor((this.game.time - start) * rate + 1e-8);
+        if (!loop && frame >= frames.length) return;
+        if (frame !== last) this.costume = frames[frame % frames.length];
+        last = frame;
+        yield;
+      }
     });
   }
   stopAnimation(): void {
     this._animation?.stop();
     this._animation = null;
+    this._animationKey = '';
   }
 
   /** Size in percent (100 = costume's natural size). */
@@ -946,6 +956,8 @@ export class Sprite extends Entity {
               dy = ty / d;
             }
           }
+          // A jump key must not reduce horizontal speed when physics owns the vertical axis.
+          if (this._isDynamic()) dy = 0;
           // Diagonals no faster than straight lines.
           const len = Math.hypot(dx, dy);
           if (len > 1) {

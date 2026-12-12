@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "test": "vitest run",
-    "test:ui": "playwright test e2e/account.spec.ts e2e/map.spec.ts e2e/page.spec.ts e2e/recovery.spec.ts",
+    "test:ui": "playwright test e2e/account.spec.ts e2e/canvas.spec.ts e2e/map.spec.ts e2e/page.spec.ts e2e/recovery.spec.ts",
     "test:e2e": "playwright test"
   },
   "dependencies": {

@@ -1,6 +1,10 @@
+import { projectStyle } from '../project/controls';
+import { artStyle, styleWords } from '../project/styles';
 import { is3d } from '../project/world';
 import type { CompiledAsset, CostumeAsset, Project, SoundAsset, SpriteTarget } from '../project/types';
 import type { RunCostume, RunPackage, RunSound, RunTarget, WorldMode } from './protocol';
+
+const gameStyle = (project: Project) => artStyle(styleWords(project.compiled?.style ?? '') || projectStyle(project));
 
 /** Meters a model costume is tall when it doesn't say: its sketch's pixels read as centimeters, within reason. */
 const modelMeters = (px: number) => Math.max(0.2, Math.min(12, (Number(px) || 100) / 100));
@@ -101,7 +105,7 @@ export function buildRunPackage(project: Project): RunPackage {
     .filter((s) => !userNames.has(s.name))
     .forEach((s, i) => targets.push(sprite({ ...s, costumes: [], sounds: [], currentCostume: 0 }, project.sprites.length + i + 1)));
 
-  return { mode, title: project.title, targets };
+  return { mode, title: project.title, targets, ...(compiled?.runtime ? { runtime: compiled.runtime } : {}), artStyle: gameStyle(project) };
 }
 
 /** A quick hash of a text (FNV-1a), to tell two pages apart. */
@@ -132,6 +136,8 @@ export function packageKey(project: Project): string {
   const c = project.compiled;
   return [
     project.title,
+    gameStyle(project),
+    c?.runtime ?? '',
     is3d(project) ? '3d' : '2d',
     target(project.stage),
     ...project.sprites.map(target),

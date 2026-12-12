@@ -7,7 +7,7 @@
  * game, so that pictures drawn in separate requests share a look (palette, outline weight, shading).
  */
 export interface StylePreset {
-  id: string;
+  id: ArtStyle;
   /** Shown on the knob. */
   label: string;
   /** What goes in the `art style:` block (and so to the compiler). */
@@ -126,39 +126,41 @@ const art = (id: string) => STYLE_PRESETS.find((p) => p.id === id)!.art;
  * Styles an author may name in their own words, and how each is drawn in SVG: the first one that
  * matches is the technique (typing "8-bit" gets the pixel preset's recipe), most particular first.
  */
-const RECIPES: Array<{ match: RegExp; art: string; pixel?: boolean; extra?: boolean }> = [
-  { match: /pixel|\b(8|16|32)[- ]?bit|retro game|arcade|game ?boy|\bnes\b|console game|minecraft|voxel|blocky/, art: art('pixel'), pixel: true },
-  { match: /neon|synthwave|vaporwave|cyberpunk|\btron\b/, art: art('neon') },
-  { match: /\bpaper|cut[- ]?out|collage|\bfelt\b|\bcraft/, art: art('paper') },
+const RECIPES: Array<{ style?: ArtStyle; match: RegExp; art: string; pixel?: boolean; extra?: boolean }> = [
+  { style: 'pixel', match: /pixel|\b(8|16|32)[- ]?bit|retro game|arcade|game ?boy|\bnes\b|console game|minecraft|voxel|blocky/, art: art('pixel'), pixel: true },
+  { style: 'neon', match: /neon|synthwave|vaporwave|cyberpunk|\btron\b/, art: art('neon') },
+  { style: 'origami', match: /origami|folded paper/, art: art('origami') },
+  { style: 'paper', match: /\bpaper|cut[- ]?out|collage|\bfelt\b|\bcraft/, art: art('paper') },
   {
-    match: /comic|manga|pop[- ]?art|superhero|graphic novel/,
+    style: 'comic', match: /comic|manga|pop[- ]?art|superhero|graphic novel/,
     art: 'A comic book: black ink outlines of varying weight (4 px around the silhouette, 2 px inside), flat primary colours (red #e63946, yellow #ffd60a, blue #1d6fb8) with skin and white, shadows as solid black shapes or halftone dots (define a <pattern id="dots" width="4" height="4" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="#1b1b1f"/></pattern> and fill the shadow shapes with url(#dots)), white highlights, and speed or impact lines where there is action.',
   },
   {
-    match: /low[- ]?poly|polygon|origami|facet/,
+    style: 'lowpoly', match: /low[- ]?poly|polygon|facet/,
     art: 'Low-poly: every form is built from flat triangles and quads (<polygon>), no curves and no outlines; neighbouring facets of one form differ a little in lightness, as if lit from the upper left; give each facet a 0.5 px stroke of its own fill colour to hide the seams.',
   },
   {
-    match: /silhouette|shadow puppet|limbo/,
+    style: 'silhouette', match: /silhouette|shadow puppet|limbo/,
     art: 'Silhouettes: each sprite is one solid dark shape (#14141c) with no inside detail except cut-out eyes or one small accent colour; backdrops are flat layers of hills and trees in lighter and lighter tints of one hue, fading with distance.',
   },
   {
-    match: /stained glass|mosaic/,
+    style: 'glass', match: /stained glass|mosaic/,
     art: 'Stained glass: flat pieces of jewel colours (ruby #c1272d, amber #f2a900, emerald #1f8a4c, sapphire #1f5fbf, violet #6a3fa0) separated by thick dark lead lines (stroke #1b1b1f, 3 px), each piece with a radialGradient that is lighter at its centre.',
   },
   {
-    match: /chalk|blackboard|crayon|pencil|charcoal/,
+    style: 'chalk', match: /chalk|blackboard|crayon|pencil|charcoal/,
     art: 'Chalk, crayon or pencil: rough strokes, not clean fills. Outlines are 3 px strokes with round caps at 0.9 opacity; areas are filled with rows of back-and-forth strokes in the colour, with gaps showing through. Roughen everything with <filter id="rough" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="2"/></filter> on one <g> around the drawing. Chalk is pale (#f5f5f0 and pastels) and its backdrops are a dark board (#2f4a3c); crayon and pencil are on off-white paper.',
   },
-  { match: /clay|plasticine|play[- ]?doh|stop[- ]?motion/, art: art('clay') },
+  { style: 'clay', match: /clay|plasticine|play[- ]?doh|stop[- ]?motion/, art: art('clay') },
   {
-    match: /\b3[- ]?d\b|realistic|render|plastic toy/,
+    style: 'realistic', match: /\b3[- ]?d\b|realistic|render|plastic toy/,
     art: 'As three-dimensional as SVG gets: no outlines; every form has volume from a gradient (lighter on the upper left, darker on the lower right), a small highlight, and a soft blurred shadow where forms meet (a darker shape at 0.35 opacity under <filter id="soft"><feGaussianBlur stdDeviation="1.5"/></filter>).',
   },
-  { match: /water[- ]?colou?r|storybook|picture[- ]?book|gouache/, art: art('storybook') },
-  { match: /doodle|hand[- ]?drawn|marker|notebook|scribbl|wobbly|sketch/, art: art('doodle') },
-  { match: /minimal|flat shapes|bauhaus|geometric/, art: art('minimal') },
-  { match: /cartoon|scratch|thick (dark )?outline/, art: art('cartoon') },
+  { style: 'storybook', match: /storybook|picture[- ]?book|gouache/, art: art('storybook') },
+  { style: 'watercolor', match: /water[- ]?colou?r/, art: art('watercolor') },
+  { style: 'doodle', match: /doodle|hand[- ]?drawn|marker|notebook|scribbl|wobbly|sketch/, art: art('doodle') },
+  { style: 'minimal', match: /minimal|flat shapes|bauhaus|geometric/, art: art('minimal') },
+  { style: 'cartoon', match: /cartoon|scratch|thick (dark )?outline/, art: art('cartoon') },
   // These two say who is drawn or in which colours, and go with any technique above.
   {
     match: /kawaii|chibi|anime/,
@@ -238,4 +240,41 @@ export function styleWords(lines: string): string {
 export function pixelGrid(width: number, height: number, backdrop = false): { size: number; columns: number; rows: number } {
   const size = backdrop || Math.max(width, height) > 128 ? 8 : Math.min(width, height) < 32 ? 2 : 4;
   return { size, columns: Math.floor(width / size), rows: Math.floor(height / size) };
+}
+
+
+// Shared by the runtime and the art direction for generated code.
+const EFFECTS = {
+  cartoon: 'punchy ink-outlined sparkles with quick ease-out',
+  pixel: 'small square pixel chips, integer edges, stepped movement and no blur',
+  neon: 'bright tapered streaks with a restrained halo on dark surfaces',
+  paper: 'tumbling cut-paper scraps with a tiny offset shadow',
+  storybook: 'soft painted flecks drifting in an arc',
+  doodle: 'wobbly pen strokes and hand-drawn little stars',
+  clay: 'rounded clay crumbs with a soft highlight and weight',
+  minimal: 'sparse, precise flat shapes and short clean transitions',
+  realistic: 'fine dust or physical debris lit by the scene',
+  lowpoly: 'flat-shaded faceted chips with crisp edges',
+  comic: 'sharp inked impact stars and short action lines',
+  watercolor: 'translucent overlapping pigment washes with a gentle drift',
+  chalk: 'broken dry strokes and scattered chalk dust',
+  origami: 'folded triangles with two distinct planes',
+  glass: 'angular translucent shards with dark leading',
+  silhouette: 'solid high-contrast fragments without highlights',
+};
+export type ArtStyle = keyof typeof EFFECTS;
+
+function matchedStyle(words: string): ArtStyle | undefined {
+  const lower = words.toLowerCase();
+  return presetOf(words)?.id ?? RECIPES.find((r) => r.style && r.match.test(lower))?.style;
+}
+
+export function artStyle(words: string): ArtStyle {
+  return matchedStyle(words) ?? 'cartoon';
+}
+
+export function styleDirection(words: string): string {
+  const style = matchedStyle(words);
+  return 'Match particles, trails, HUD and key hints to the actual artwork, its palette, materials and edge treatment.' +
+    (style ? ' For effects use ' + EFFECTS[style] + ' where appropriate.' : '');
 }
