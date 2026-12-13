@@ -53,7 +53,7 @@ const ENGINE = new Set(['Phaser', 'Sprite', 'Stage', 'arguments', 'undefined', '
  * stage shares). Stage code that calls one fails as the game runs. Only these are flagged: anything
  * else may be the engine's own (the compiled blocks call internals like this._script()).
  */
-const SPRITE_ONLY = new Set(['addPhysics', 'animate', 'applyForce', 'applyImpulse', 'beSolid', 'bounceOffEdges', 'bounds', 'bringToFront', 'clone', 'destroy', 'directionTo', 'distanceTo', 'fallWithGravity', 'glideTo', 'goTo', 'hide', 'isOffStage', 'isOnGround', 'groundNormal', 'placeOn', 'jumpWith', 'keepOnStage', 'moveForward', 'moveSideways', 'moveTowards', 'nextCostume', 'pointTowards', 'previousCostume', 'removePhysics', 'say', 'sayFor', 'sendToBack', 'setPosition', 'show', 'stopAnimation', 'touching', 'turn', 'walkWith']);
+const SPRITE_ONLY = new Set(['addPhysics', 'animate', 'applyForce', 'applyImpulse', 'beSolid', 'bounceOffEdges', 'bounds', 'bringToFront', 'clone', 'destroy', 'directionTo', 'distanceTo', 'fallWithGravity', 'glideTo', 'goTo', 'hide', 'isOffStage', 'isOnGround', 'groundNormal', 'placeOn', 'supportHeight', 'jumpWith', 'keepOnStage', 'moveForward', 'moveSideways', 'moveTowards', 'nextCostume', 'pointTowards', 'previousCostume', 'removePhysics', 'say', 'sayFor', 'sendToBack', 'setPosition', 'show', 'stopAnimation', 'touching', 'turn', 'walkWith']);
 
 const SOUND_CALLS = new Set(['playSound', 'playSoundUntilDone', 'music']);
 const SPRITE_CALLS = new Set(['find', 'findAll', 'spawn', 'count']);
@@ -138,11 +138,47 @@ function has(set: Set<string>, name: string): boolean {
   return false;
 }
 
+// An early return can hide an unconnected controller from a smoke test.
+// Check only required game callbacks. Optional branches and late-bound
+// providers must remain valid, even if the defining class runs later.
+function requiredCallbacks(main: AnyNode | null): string[] {
+  const required: string[] = [];
+  const field = (expr: AnyNode) => expr?.type === 'MemberExpression' && !expr.computed &&
+    expr.object.type === 'MemberExpression' && expr.object.property.name === 'vars' && isGame(expr.object.object)
+    ? expr.property.name as string : undefined;
+  for (const method of main?.body.body ?? []) {
+    if (method.key?.name !== 'update' || method.type !== 'MethodDefinition') continue;
+    const aliases = new Map<string, string>();
+    for (const stmt of method.value.body.body) {
+      if (stmt.type === 'VariableDeclaration') {
+        for (const decl of stmt.declarations) {
+          const name = field(decl.init);
+          if (name && decl.id.type === 'Identifier') aliases.set(decl.id.name, name);
+        }
+        continue;
+      }
+      if (stmt.type !== 'IfStatement' || stmt.alternate || stmt.consequent.type !== 'ReturnStatement') break;
+      const guard = (test: AnyNode): void => {
+        if (test.type === 'LogicalExpression' && test.operator === '||') { guard(test.left); guard(test.right); return; }
+        if (test.type !== 'BinaryExpression' || !['!==', '!='].includes(test.operator) ||
+            test.left.operator !== 'typeof' || test.right.value !== 'function') return;
+        const expr = test.left.argument;
+        const name = field(expr) ?? aliases.get(expr.name);
+        if (name) required.push(name);
+      };
+      guard(stmt.test);
+    }
+  }
+  return required;
+}
+
 export function lintGame(input: LintInput): LintResult {
   const available = input.available ?? ((name: string) => name in globalThis);
   const missingCostumes: LintResult['missingCostumes'] = [];
   const missingSounds = new Set<string>();
   const problems: string[] = [];
+  const shared = new Set<string>();
+  let indirect = false;
   const wantCostume = (target: string, name: string) => {
     const own = input.costumes.get(target) ?? new Set<string>();
     if (!name || has(own, name) || missingCostumes.some((m) => m.target === target && m.name === name)) return;
@@ -220,9 +256,20 @@ export function lintGame(input: LintInput): LintResult {
           }
           break;
         }
+        case 'Property':
+          if (node.computed && node.key.type !== 'Literal') indirect = true;
+          else shared.add(node.key.name ?? node.key.value);
+          break;
         case 'AssignmentExpression': {
           const left = node.left as AnyNode;
-          if (left.type !== 'MemberExpression' || left.computed) break;
+          if (left.type !== 'MemberExpression') break;
+          if (left.computed) {
+            const key = stringOf(left.property);
+            if (key) shared.add(key);
+            else if (left.object.property?.name === 'vars' || left.object.type === 'Identifier') indirect = true;
+            break;
+          }
+          shared.add(left.property.name);
           const prop = left.property.name as string;
           if (isThis(left.object)) members.add(prop);
           if (prop === 'costume' && isThis(left.object) && cls.kind === 'sprite' && ownThis(anc)) for (const s of stringsOf(node.right)) wantOwn(cls.target, s);
@@ -231,7 +278,7 @@ export function lintGame(input: LintInput): LintResult {
         }
       }
     };
-    ancestor(ast, { VariableDeclarator: visit, FunctionDeclaration: visit, FunctionExpression: visit, ArrowFunctionExpression: visit, ClassDeclaration: visit, ClassExpression: visit, CatchClause: visit, Identifier: visit, CallExpression: visit, AssignmentExpression: visit, MethodDefinition: visit, PropertyDefinition: visit } as never);
+    ancestor(ast, { Property: visit, VariableDeclarator: visit, FunctionDeclaration: visit, FunctionExpression: visit, ArrowFunctionExpression: visit, ClassDeclaration: visit, ClassExpression: visit, CatchClause: visit, Identifier: visit, CallExpression: visit, AssignmentExpression: visit, MethodDefinition: visit, PropertyDefinition: visit } as never);
     const missing = new Set<string>();
     for (const c of stageCalls) {
       if (!SPRITE_ONLY.has(c.name) || members.has(c.name) || missing.has(c.name)) continue;
@@ -246,6 +293,15 @@ export function lintGame(input: LintInput): LintResult {
       problems.push(
         `${cls.target} (line ${r.line}): \`${r.name}\` is not defined${isClass ? `. No sprite's class is called ${r.name} (they are ${[...spriteClasses.keys()].join(', ') || 'none'}): extend or use one of those, or reach a sprite with this.game.find("Name") / findAll / spawn.` : '.'}`,
       );
+    }
+  }
+  if (!indirect && parsed.length === input.classes.length) {
+    for (const { main, cls } of parsed) {
+      for (const field of requiredCallbacks(main)) {
+        if (shared.has(field) || parsed.some(({ cls }) => cls.source.includes('defineProperty('))) continue;
+        // No target prefix. A contract mismatch needs both sides in the repair context.
+        problems.push(`Shared state mismatch. ${cls.target}.update returns until game.vars.${field} is a function, but no class supplies it. Reconcile the stage and sprites. Use one owner for motion, scoring and completion, with all displays reading the same state.`);
+      }
     }
   }
   // A sprite whose class builds on another's runs that code too, so it needs the costumes that code uses.

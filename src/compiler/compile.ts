@@ -535,7 +535,17 @@ async function writePieces(
       failed.length ? `these pieces: ${failed.map((f) => f.task.id).join(', ')}` : '',
       brokenSprites.length ? `these sprites, each with its whole class: ${brokenSprites.map((sp) => `"${sp.name}"`).join(', ')}` : '',
     ].filter(Boolean);
-    const again = `${user}\n\n## Your previous code for these pieces didn't work\n${problems.join('\n')}\n\nReply again with only ${wanted.join(', and ')} (${brokenSprites.length ? 'no other sprites; ' : 'sprites and '}assets can be empty).`;
+    // A parse repair replaces only the broken units. Without the code
+    // staying behind the writer can silently invent a different game API.
+    const peers = [
+      ...(reply.pieces ?? []).map(p => 'Piece ' + p.id + '\n' + p.code),
+      ...(reply.sprites ?? []).map(sp => 'Sprite ' + sp.name + '\n' + sp.code),
+    ];
+    const context = !mode3d && (brokenSprites.length || failed.some(f => f.task.request.kind === 'game')) && peers.length
+      ? '\n\n## Current implementation\n' + peers.join('\n\n').slice(0, 64000) +
+        '\nRepair in place. Unchanged units will still run verbatim. Preserve their shared fields, event names, movement ownership, art and callbacks. Do not invent a second simulation, score or finish flow.'
+      : '';
+    const again = `${user}${context}\n\n## Your previous code for these pieces didn't work\n${problems.join('\n')}\n\nReply again with only ${wanted.join(', and ')} (${brokenSprites.length ? 'no other sprites; ' : 'sprites and '}assets can be empty).`;
     const second = await ask(again);
     failed = check(second, failed.map((f) => f.task));
     // A character sent again replaces the broken one.

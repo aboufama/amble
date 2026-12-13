@@ -524,6 +524,23 @@ describe('compileProject', () => {
     expect(game.code[0].source).toContain('total = 1');
   });
 
+  it('shows the surviving controller during a stage syntax repair so both can share one state', async () => {
+    const p = newProject();
+    p.sprites = [];
+    p.dial = 2;
+    p.stage.blocks = workspace(block('br_game', { WHAT: 'run over hills' }));
+    const source = 'class Walker extends Sprite { update(){this.y = this.game.vars.heightAt(this.x)} }';
+    const server = fakeServer([
+      () => ({ ...reply({ p1: 'this.game.vars.heightAt = (' })(), sprites: [
+        { name:'Walker', description:'', code:source, x:0, y:0, size:100, direction:90, visible:true },
+      ] }),
+      reply({ p1: 'this.game.vars.heightAt = x => 0;' }),
+    ]);
+    const game = await compileProject(p, { settings });
+    expect(server.calls[1].body.messages[1].content).toContain(source);
+    expect(game.code.find(c => c.targetName === 'Walker')?.source).toBe(source);
+  });
+
   it('rejects a missing or empty game after one repair instead of delivering an empty stage', async () => {
     const p = newProject();
     p.dial = 2;

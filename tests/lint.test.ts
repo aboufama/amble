@@ -79,3 +79,21 @@ describe('lintGame', () => {
     expect(lintGame(base([{ target: 'Hen', kind: 'sprite', source: 'class Hen extends Sprite { start( { }' }]))).toEqual({ missingCostumes: [], missingSounds: [], problems: [] });
   });
 });
+
+describe('required controller state', () => {
+  const check = (source: string, update: string) => lintGame(base([
+    { target: 'Track', kind: 'stage', source: 'class Course extends Stage { start(){' + source + '} }' },
+    { target: 'Rider', kind: 'sprite', source: 'class Rider extends Sprite { update(){' + update + '} }' },
+  ])).problems;
+  const read = "const hill = this.game.vars.surfaceY; if (typeof hill !== 'function' || this.game.vars.finished) return; this.y=hill(this.x)";
+  it('finds a controller silently disabled after the stage changed its shared API', () => {
+    expect(check('this.game.vars.world={height:x=>x}', read)).toEqual([expect.stringContaining('game.vars.surfaceY')]);
+    expect(check('', "if(typeof this.game.vars.nextBeat !== 'function') return; this.game.vars.nextBeat()"))
+      .toEqual([expect.stringContaining('game.vars.nextBeat')]);
+  });
+  it('preserves working providers, computed assignments and optional callbacks', () => {
+    expect(check('const shared=this.game.vars;shared.surfaceY=x=>x', read)).toEqual([]);
+    expect(check("const key='surfaceY';this.game.vars[key]=x=>x", read)).toEqual([]);
+    expect(check('', "if(typeof this.game.vars.extra === 'function')this.game.vars.extra()")).toEqual([]);
+  });
+});
