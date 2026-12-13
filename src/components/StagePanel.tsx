@@ -385,7 +385,6 @@ export function StagePanel() {
     });
     hostRef.current = host;
     registerPlayer(host);
-    previewProject(store().project);
     return () => {
       registerPlayer(null);
       host.destroy();

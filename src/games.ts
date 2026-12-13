@@ -10,7 +10,7 @@ import { setFirstPublication } from './hub/visibility';
 import { useStore } from './store';
 import { fade } from './fade';
 import { cancelCompile, flushBlocks, getPlayer, hasGameLine, onBuilt, startGame, type Built } from './actions';
-import { hasBuild } from './project/world';
+import { hasBuild, is3d } from './project/world';
 import { inputHash } from './compiler/plan';
 import { uid } from './project/ids';
 import { blankProject, isBlankProject } from './project/examples';
@@ -259,6 +259,7 @@ export interface OpenOptions {
 export async function openGame(project: Project, opts: OpenOptions = {}): Promise<Project> {
   const s = useStore.getState();
   if (opts.share && !hasBuild(project)) throw new Error('Finish making this game before sharing it.');
+  let playPage = false;
   if (s.project.id !== project.id || opts.fresh !== false) {
     if (!(await saves.beforeSwitch(flushBlocks))) return useStore.getState().project;
     // The stage still shows the game being left: its picture is asked for before the next one loads.
@@ -266,7 +267,10 @@ export async function openGame(project: Project, opts: OpenOptions = {}): Promis
     const game = opts.fresh === false ? project : { ...project, id: uid('p') };
     if (opts.publish) setFirstPublication(game.id, true);
     if (opts.keep) await saveGame(game);
-    s.setProject(game);
+    // Shared pages already contain the entire playable build. Mount it once
+    // in play mode instead of starting a preview and replacing it on a timer.
+    playPage = Boolean(opts.play && !opts.look && is3d(game) && game.compiled?.mode === '3d' && game.compiled.page);
+    s.setProject(game, { playPage });
     setOpenGameId(game.id);
     if (opts.look && opts.fresh !== false && !opts.keep) draft = { id: game.id };
   }
@@ -280,7 +284,10 @@ export async function openGame(project: Project, opts: OpenOptions = {}): Promis
     if (opts.share) useStore.getState().setDialog('share');
     if ((opts.play && opts.look) || (!opts.play && unbuilt)) useStore.getState().setLook(true);
   });
-  if (opts.play && !opts.look) window.setTimeout(startGame, 50);
+  if (opts.play && !opts.look && !playPage) {
+    const load = useStore.getState().projectLoads;
+    window.setTimeout(() => { if (useStore.getState().projectLoads === load) startGame(); }, 50);
+  }
   return useStore.getState().project;
 }
 

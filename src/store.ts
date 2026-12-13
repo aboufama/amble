@@ -65,6 +65,8 @@ export interface EditorState {
   project: Project;
   /** Counts whole-project replacements (loading a file, New, examples), so editors reload. */
   projectLoads: number;
+  /** Initial stage mode for this whole-project load, never saved in the game. */
+  playPageOnLoad: boolean;
   selectedId: string;
   tab: Tab;
   stageSize: StageSize;
@@ -126,7 +128,7 @@ export interface EditorState {
   /** The pending change and its target. */
   wish: { words: string; aim: string | null } | null;
 
-  setProject(project: Project): void;
+  setProject(project: Project, options?: { playPage?: boolean }): void;
   update(fn: (draft: Project) => void): void;
   select(id: string): void;
   setTab(tab: Tab): void;
@@ -182,6 +184,7 @@ export const useStore = create<EditorState>()(
   immer((set) => ({
     project: initial,
     projectLoads: 0,
+    playPageOnLoad: false,
     selectedId: initial.sprites[0]?.id ?? initial.stage.id,
     tab: 'code',
     stageSize: 'large',
@@ -214,11 +217,12 @@ export const useStore = create<EditorState>()(
     setExpansion: (expansion) => set({ expansion }),
     inspect: null,
 
-    setProject: (project) =>
+    setProject: (project, options) =>
       set((s) => {
         // Projects from older versions of Amble get the current blocks.
         s.project = migrateProject(project);
         s.projectLoads += 1;
+        s.playPageOnLoad = Boolean(options?.playPage && s.project.compiled?.page);
         s.expansion = null;
         s.models = { game: '', pictures: {} };
         s.look = false;

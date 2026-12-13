@@ -40,6 +40,12 @@ let player: PlayerHost | null = null;
 export function registerPlayer(host: PlayerHost | null): void {
   player = host;
   lastPreviewKey = '';
+  if (!host) return;
+  const { project, playPageOnLoad } = useStore.getState();
+  // This host belongs to the new project. An old build still winding down
+  // cannot gate playback of the page we already have.
+  if (playPageOnLoad) runGame();
+  else previewProject(project);
 }
 
 export function getPlayer(): PlayerHost | null {

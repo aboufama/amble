@@ -789,3 +789,60 @@ test('the cover uses the visible stage even with larger hidden canvases and a hi
   expect(pixel[1]).toBeGreaterThan(245);
   expect(pixel[0]).toBeLessThan(10);
 });
+
+test('a public 3D link mounts one playing page and only an explicit restart replaces it', async ({ page }) => {
+  const { gzipSync } = await import('node:zlib');
+  const { readFileSync } = await import('node:fs');
+  const game = JSON.parse(readFileSync('public/demos/sky-whale.amble', 'utf8'));
+  Object.assign(game, { mode: '3d', engine3d: 1, title: 'Box Parade', sprites: [] });
+  game.stage.blocks = { blocks: { blocks: [] } };
+  game.compiled = { mode: '3d', code: [], sprites: [], assets: [], pieces: [], warnings: [], page: PAGE };
+  const requests: Call[] = [];
+  await mockModel(page, requests);
+  await page.route('**/api/hub**', route => new URL(route.request().url()).pathname.endsWith('/box12345')
+    ? route.fulfill({ body: gzipSync(JSON.stringify(game)) })
+    : route.fulfill({ json: { projects: [] } }));
+  await page.addInitScript(() => {
+    if (window !== window.top) return;
+    const stages: boolean[] = [];
+    Object.assign(window, { stages });
+    new MutationObserver(records => {
+      for (const record of records) for (const node of record.addedNodes) {
+        if (node instanceof HTMLIFrameElement && node.matches('.player-frame') && node.srcdoc.includes('window.__page =')) {
+          stages.push(node.srcdoc.includes('let running = true;'));
+        }
+      }
+    }).observe(document, { childList:true, subtree:true });
+  });
+  const stages = () => page.evaluate(() => (window as unknown as { stages:boolean[] }).stages);
+  await page.goto('/#play/box12345');
+  await expect.poll(stages).toContain(true);
+  await expect.poll(async () => (await running(page))?.frames ?? 0).toBeGreaterThan(8);
+  expect(await stages()).toEqual([true]);
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(async () => (await gameFrame(page)).evaluate(() => (window as unknown as { __keys:string[] }).__keys)).toContain('ArrowUp');
+  await page.getByRole('button', { name:'Restart', exact:true }).click();
+  await expect.poll(stages).toEqual([true, true]);
+  expect(requests).toHaveLength(0);
+
+  // A model response for the previous project can still be in flight.
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  let editing = false;
+  await page.route('https://api.openai.com/v1/**', async route => {
+    editing = true;
+    await pending;
+    await route.fallback();
+  });
+  const change = page.getByPlaceholder(/Change something/);
+  await change.fill('spin faster');
+  await change.press('Enter');
+  try {
+    await expect.poll(() => editing, { timeout: 7000 }).toBe(true);
+    await page.evaluate(() => { location.hash = '#play/box12345'; });
+    await expect.poll(stages, { timeout: 7000 }).toEqual([true, true, true]);
+    await expect.poll(async () => (await running(page))?.frames ?? 0).toBeGreaterThan(8);
+  } finally {
+    release();
+  }
+});
