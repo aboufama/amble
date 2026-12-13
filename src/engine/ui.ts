@@ -70,9 +70,21 @@ export const UI_CSS = `
 .amble-ui__ask form { display: flex; gap: 6px; }
 .amble-ui__ask input { flex: 1; border: 1px solid #ccc; border-radius: 6px; padding: 5px 8px; font: inherit; font-size: 13px; }
 .amble-ui__ask button { border: none; border-radius: 6px; background: var(--control); color: white; font-weight: 700; padding: 0 12px; cursor: pointer; }
-.amble-ui__banner { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); padding: 18px 0; text-align: center; font-size: 34px; font-weight: 800; color: white; background: rgba(0,0,0,0.55); text-shadow: 0 3px 0 rgba(0,0,0,0.4); }
-.amble-ui__banner small { display: block; margin-top: 4px; font-size: 13px; font-weight: 600; opacity: 0.85; }
-.amble-ui__hint { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); padding: 4px 10px; font-size: 12px; color: white; background: rgba(0,0,0,0.45); border-radius: 10px; }
+.amble-ui :is(.amble-ui__text,.amble-ui__value,.amble-ui__banner) { font-variant-numeric: tabular-nums; }
+.amble-ui__button:focus-visible, .amble-ui__replay:focus-visible { outline: 2px solid white; outline-offset: 2px; box-shadow: 0 0 0 6px #101323; }
+.amble-ui__banner, .amble-ui__hint { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); box-sizing: border-box; overflow-wrap: anywhere; color: white; background: color-mix(in srgb, var(--accent) 19%, #101323); border-radius: 10px; }
+.amble-ui__hint { font-size: 14px; line-height: 1.35; padding: 6px 12px; text-align: center; text-wrap: balance; }
+.amble-ui__banner { display: flex; align-items: center; gap: 18px; padding: 10px 12px 10px 16px; box-shadow: inset 0 3px var(--accent), 0 3px 12px #0003; font-size: 19px; font-weight: 800; z-index: 1; }
+.amble-ui__banner [role=status] { min-width: 0; max-height: 280px; overflow-y: auto; white-space: pre-wrap; pointer-events: auto; }
+.amble-ui__banner small { display: block; margin-top: 3px; font-size: 14px; font-weight: 500; }
+.amble-ui:has(> .amble-ui__banner) > .amble-ui__button { display: none; }
+.amble-ui__replay { pointer-events: auto; flex: none; cursor: pointer; border-radius: 6px; border: none; padding: 0 10px; min-height: 40px; font: inherit; font-size: 14px; background: #fff; color: #101323; transition: background-color 120ms, scale 80ms; }
+.amble-ui__replay kbd { margin-left: 8px; border: 1px solid currentColor; border-bottom-width: 2px; border-radius: 4px; font: 600 11px system-ui; padding: 1px 4px; }
+.amble-ui__replay:hover { background: color-mix(in srgb, var(--accent) 22%, white); }
+.amble-ui__replay:active { scale: .96; }
+.amble-ui:is([data-art=pixel],[data-art=lowpoly],[data-art=origami]) :is(.amble-ui__banner,.amble-ui__replay) { border-radius: 2px; }
+.amble-ui:is([data-art=doodle],[data-art=comic],[data-art=storybook],[data-art=paper]) .amble-ui__banner { border-radius: 5px 13px 6px 14px; }
+@media (prefers-reduced-motion: reduce) { .amble-ui__replay { transition: none; scale: none; } }
 `;
 
 /** How far to move a box of `size` starting at `start` so it sits inside 0..`span`, a few pixels from the edge. */
@@ -100,10 +112,11 @@ export class Ui {
   private buttons = new Map<string, HTMLButtonElement>();
   private values = new Map<string, ValueEntry>();
   private banner: HTMLDivElement | null = null;
+  private replayButton: HTMLButtonElement | null = null;
   private hint: HTMLDivElement | null = null;
   private asking: Promise<string> | null = null;
 
-  constructor(parent: HTMLElement, style: ArtStyle = 'cartoon') {
+  constructor(parent: HTMLElement, style: ArtStyle = 'cartoon', private readonly replay?: () => void) {
     this.root = document.createElement('div');
     this.root.className = 'amble-ui';
     this.root.dataset.art = style;
@@ -257,24 +270,56 @@ export class Ui {
     [...this.texts.keys(), ...this.buttons.keys(), ...this.values.keys()].forEach((id) => this.remove(id));
     this.banner?.remove();
     this.banner = null;
+    this.replayButton = null;
+    this.showHint(null);
+  }
+
+  /** The game loop has stopped. Replay cannot wait for the next tick's button queue. */
+  tryReplay(): boolean {
+    const button = this.replayButton;
+    if (!button?.isConnected) return false;
+    button.click();
+    return true;
   }
 
   showBanner(title: string, subtitle?: string): void {
+    this.showHint(null);
     this.banner?.remove();
     const el = document.createElement('div');
     el.className = 'amble-ui__banner';
-    el.textContent = title;
-    if (subtitle) {
+    const result = document.createElement('div');
+    result.setAttribute('role', 'status');
+    result.textContent = title;
+    if (subtitle && subtitle !== title) {
       const small = document.createElement('small');
       small.textContent = subtitle;
-      el.append(small);
+      result.append(small);
+    }
+    el.append(result);
+    if (this.replay) {
+      const button = document.createElement('button');
+      button.className = 'amble-ui__replay';
+      button.type = 'button';
+      button.textContent = 'Play again';
+      button.setAttribute('aria-keyshortcuts', 'Enter');
+      const key = document.createElement('kbd');
+      key.setAttribute('aria-hidden', 'true');
+      key.textContent = 'Enter';
+      button.append(key);
+      button.onclick = () => {
+        if (!button.isConnected || button.disabled) return;
+        button.disabled = true;
+        this.replay?.();
+      };
+      this.replayButton = button;
+      el.append(button);
     }
     this.root.append(el);
     this.banner = el;
   }
 
   showHint(text: string | null): void {
-    if (!text) {
+    if (!text || this.banner) {
       this.hint?.remove();
       this.hint = null;
       return;

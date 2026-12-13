@@ -101,8 +101,8 @@ export class Game {
     private readonly host: GameHost,
     readonly pkg: RunPackage,
   ) {
-    this.input = new Input(host.canvas);
-    this.ui = new Ui(host.uiParent);
+    this.input = new Input(host.canvas, () => this.ui.tryReplay());
+    this.ui = new Ui(host.uiParent, pkg.artStyle, () => host.requestRestart());
     this._audio = new AudioManager();
     this.camera = new CameraRig(this.input, STAGE_WIDTH / STAGE_HEIGHT);
     this.effects = new Effects((x, z) => this._physics.surfaceBelow(x, z, 1e6));

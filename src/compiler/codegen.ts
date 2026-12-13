@@ -10,9 +10,10 @@
  * the whole game works, so a compile request sees every piece and may revise any of them).
  */
 import { BLOCK_BY_TYPE, FREEDOM_LEVELS, freedomOf, type CharacterSpecial, type Freedom } from '../blocks/spec';
+import { isPolish } from './quality';
 import { hashString } from '../project/ids';
 import type { Project, Target } from '../project/types';
-import { MENU_MARK, blockText, characterLabel, inputBlock, isDisabled, oneLine, topBlocks, type JsonBlock } from './serialize';
+import { MENU_MARK, blockText, changeLine, characterLabel, inputBlock, isDisabled, oneLine, topBlocks, type JsonBlock } from './serialize';
 
 /**
  * - action: runs where the block is; the script waits for it (a generator).
@@ -778,10 +779,24 @@ class TargetCompiler {
   }
 
   private piece(b: JsonBlock, kind: PieceKind, field: string): string {
-    const words = oneLine(b.fields?.[field]);
+    const value = b.fields?.[field];
+    const words = b.type === 'ga_rule' && this.project.mode === '3d' ? changeLine(value) : oneLine(value);
     const inLoop = this.loopDepth > 0 || this.repeating;
     const freedom = kind === 'game' ? this.freedom : undefined;
-    const key = pieceKey({ kind, target: this.target.name, type: b.type, words, inLoop, mode: this.project.mode, freedom });
+    let key = pieceKey({ kind, target: this.target.name, type: b.type, words, inLoop, mode: this.project.mode, freedom });
+    // A saved map written before literal spacing was supported still has
+    // the old key. Loading it must never regenerate or replace a working game.
+    if (words !== oneLine(value) && !this.project.compiled?.pieces?.some(p => p.key === key)) {
+      const old = pieceKey({ kind, target: this.target.name, type: b.type, words: oneLine(value), inLoop, mode: this.project.mode, freedom });
+      if (!this.pieces.has(old) && this.project.compiled?.pieces?.some(p => p.key === old)) key = old;
+    }
+    // Repeating a refinement is a new request, even when its words match.
+    // Keep the first key and all declarative block caches backwards compatible.
+    if (this.project.mode === '3d' && kind === 'rule' && this.pieces.has(key) && isPolish(words)) {
+      const base = key;
+      let repeat = 1;
+      do { key = hashString(base + ':' + ++repeat) + base; } while (this.pieces.has(key));
+    }
     const method = `_w${key.slice(0, 10)}`;
     if (!this.pieces.has(key)) {
       this.pieces.set(key, { key, method, kind, targetId: this.target.id, targetName: this.target.name, words, block: blockText(b), inLoop, script: this.script, ...(freedom ? { freedom } : {}) });

@@ -1,3 +1,4 @@
+import type { Expansion } from './compiler/expansion';
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 import type { CompileProgress } from './compiler/compile';
@@ -119,7 +120,10 @@ export interface EditorState {
   view: 'map' | 'inside';
   /** The character whose rules and code are open (Look inside), by name. */
   inspect: string | null;
-  /** A change being built: the author's words (held in a bubble over what they change) and the character it's aimed at. */
+  /** Optional next edit for this build only, outside the saved game. */
+  expansion: Expansion | null;
+  setExpansion(kind: Expansion | null): void;
+  /** The pending change and its target. */
   wish: { words: string; aim: string | null } | null;
 
   setProject(project: Project): void;
@@ -206,6 +210,8 @@ export const useStore = create<EditorState>()(
     aim: null,
     view: loadView(),
     wish: null,
+    expansion: null,
+    setExpansion: (expansion) => set({ expansion }),
     inspect: null,
 
     setProject: (project) =>
@@ -213,6 +219,7 @@ export const useStore = create<EditorState>()(
         // Projects from older versions of Amble get the current blocks.
         s.project = migrateProject(project);
         s.projectLoads += 1;
+        s.expansion = null;
         s.models = { game: '', pictures: {} };
         s.look = false;
         s.selectedId = project.sprites[0]?.id ?? project.stage.id;
@@ -271,6 +278,7 @@ export const useStore = create<EditorState>()(
       }),
     setCompile: (patch) =>
       set((s) => {
+        if (patch.status === 'running') s.expansion = null;
         Object.assign(s.compile, patch);
       }),
     setNeedsAccount: (needs) =>
@@ -364,6 +372,7 @@ export const useStore = create<EditorState>()(
     setWish: (wish) =>
       set((s) => {
         s.wish = wish;
+        if (wish) s.expansion = null;
       }),
     setView: (view) =>
       set((s) => {

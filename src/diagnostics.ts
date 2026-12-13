@@ -2,7 +2,7 @@
 // No browser identifier survives a reload.
 export const events = [
   'open','home','project','map','stage','menu','dialog','button','field','submit','change','shortcut','input','pointer',
-  'new','idea','world','look','wish','select','play','restart','stop','fullscreen','exit','sound','problems','repair','auto-repair','repair-skipped',
+  'new','idea','world','look','wish','select','play','restart','stop','fullscreen','exit','sound','problems','repair','auto-repair','repair-skipped','expansion-accepted','expansion-declined',
   'running','loading','paused','stopped','idle','start','done','error','cancelled','retry','version','saved','restore','login','logout','backup',
   'share','unpublish','visibility','remix','delete','like','report','copy','refresh','open-game','load','model','response','request',
   'preparing','thinking','writing','assets','checking','repairing','mended','2d','3d','network','failed','hidden','visible',

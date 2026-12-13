@@ -1,6 +1,6 @@
 import { gzipSync } from 'node:zlib';
-import { beforeEach, describe, expect, it } from 'vitest';
-import { handleHubApi, hubPath, memoryStore, resetHubLimits, type HubOptions } from '../api/hub.ts';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { StaleError, handleHubApi, hubPath, memoryStore, resetHubLimits, type HubOptions } from '../api/hub.ts';
 
 const SITE = 'https://amble.example';
 const game = (title = 'Slime Towers') => gzipSync(JSON.stringify({ format: 'amble', version: 1, id: 'p1', title, mode: '2d', stage: {}, sprites: [], compiled: null }));
@@ -238,15 +238,45 @@ describe('the hub', () => {
     const { store, opts } = options();
     await handleHubApi(own('', { method: 'POST', body: form({ project: game(), title: 'First' }) }), opts);
     // Storage that says "no list" although there is one (a read that failed, a stale answer), from a server that has not written yet.
+    let conflict!: () => void;
+    const started = new Promise<void>(resolve => { conflict = resolve; });
     const blind: typeof store = { ...store, read: async (name) => (name === 'hub/index.json' ? null : store.read(name)), write: async (name, body, type, ifMatch) => {
-      if (ifMatch === 'new' && store.files.has(name)) throw new (await import('../api/hub.ts')).StaleError(name);
+      if (ifMatch === 'new' && store.files.has(name)) { conflict(); throw new StaleError(name); }
       return store.write(name, body, type, ifMatch === 'new' ? undefined : ifMatch);
     } };
-    const res = await handleHubApi(own('', { method: 'POST', body: form({ project: game(), title: 'Second' }) }), { ...opts, store: blind });
-    expect(res.status).toBe(502);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const result = handleHubApi(own('', { method: 'POST', body: form({ project: game(), title: 'Second' }) }), { ...opts, store: blind });
+      await started;
+      await vi.advanceTimersByTimeAsync(12_001);
+      expect((await result).status).toBe(502);
+    } finally { vi.useRealTimers(); }
     const list = await (await handleHubApi(new Request(`${SITE}/api/hub`), opts)).json();
     expect(list.projects.map((p: { title: string }) => p.title)).toEqual(['First']);
-  }, 30_000);
+  });
+
+  it('does not start a late index write after a timed out share was cleaned up', async () => {
+    const { store, opts } = options();
+    let resume!: () => void;
+    const original = store.read;
+    const slow = new Promise<void>(resolve => { resume = resolve; });
+    let reading!: () => void;
+    const started = new Promise<void>(resolve => { reading = resolve; });
+    store.read = async name => {
+      if (name === 'hub/index.json') { reading(); await slow; }
+      return original(name);
+    };
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const result = handleHubApi(own('', { method: 'POST', body: form({ project: game() }) }), opts);
+      await started;
+      await vi.advanceTimersByTimeAsync(12_001);
+      expect((await result).status).toBe(502);
+      resume();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(store.files.size).toBe(0);
+    } finally { resume(); vi.useRealTimers(); }
+  });
 
   it('says when the site has no hub', async () => {
     const res = await handleHubApi(new Request(`${SITE}/api/hub`), { ...options().opts, store: null });

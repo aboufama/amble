@@ -111,7 +111,7 @@ export async function handleAccount(req: Request, opts: AccountOptions): Promise
     const file = await store.read(path);
     let account: Account | null = file ? JSON.parse(unseal(path, file.body).toString()) : null;
     const save = (data: Account) => store.write(path, seal(path, json(data)), type, file?.etag ?? 'new');
-    const current = (data: Account) => reply({ name: data.name, backups: data.backups });
+    const current = (data: Account, expires = session?.expires) => reply({ name: data.name, backups: data.backups, expires });
     const now = Date.now();
     if (response && ticket) {
       const expected = { expectedChallenge: ticket.challenge, expectedOrigin: origin, expectedRPID: rpID, requireUserVerification: true };
@@ -139,7 +139,7 @@ export async function handleAccount(req: Request, opts: AccountOptions): Promise
       account.sessions.push({ token: hash(token), expires });
       await save(account);
       cookie('session', seal('session', json({ owner, token, expires })).toString('base64url'), ttl);
-      return current(account);
+      return current(account, expires);
     }
     if (!session || !account || !account.sessions.some(x => x.token === hash(session.token) && x.expires > now)) {
       return status ? reply(null) : fail(401, 'Please log in again.');

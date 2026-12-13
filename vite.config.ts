@@ -1,3 +1,4 @@
+import { pageRuntime } from './server/runtime.ts';
 import { collect } from './api/events.ts';
 /// <reference types="vitest/config" />
 import { defineConfig, loadEnv, type Plugin, type Connect } from 'vite';
@@ -235,7 +236,7 @@ export default defineConfig(({ mode }) => {
   return {
     // Relative asset paths, so the build works from any sub-path (e.g. GitHub Pages at /amble/).
     base: './',
-    plugins: [react(), playerRuntime(), threeForPages(), openaiProxy(env)],
+    plugins: [react(), playerRuntime(), threeForPages(), pageRuntime(root), openaiProxy(env)],
     server: {
       // A dependency refresh during a test would navigate away from the game under test.
       ...(env.AMBLE_E2E === '1' ? { hmr: false as const } : {}),

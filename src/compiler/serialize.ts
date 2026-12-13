@@ -42,6 +42,13 @@ export function inputBlock(b: JsonBlock, name: string): JsonBlock | undefined {
   return slot?.shadow;
 }
 
+/** A row like "  ..  " in a quoted tile map has meaningful spacing.
+ * Keep the normal sentence cleanup everywhere outside a quoted string. */
+export function changeLine(value: unknown): string {
+  const line = String(value ?? '').replace(/\s*\n\s*/g, ' / ').trim();
+  return line.replace(/"(?:[^"\\]|\\.)*"|\s+/g, token => token.startsWith('"') ? token : ' ');
+}
+
 export function oneLine(value: unknown): string {
   return String(value ?? '')
     .replace(/\s*\n\s*/g, ' / ')

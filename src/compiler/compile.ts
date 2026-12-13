@@ -1,3 +1,5 @@
+import { asksForUI } from './gameUI';
+import { dialogueGuide } from './dialogue';
 import { buildCanvas, canvasEnabled } from './canvasBuild';
 import { traceEvent } from '../project/traces';
 import { AiError, CHATGPT_MODEL_NAME, chatJson, effectiveSettings, isRoutedModel, parseJsonReply, resolveTransport, type AiSettings, type Transport } from './openai';
@@ -72,6 +74,8 @@ export interface CompileOptions {
   ahead?: Ahead;
   /** A complete prefix of a streamed Three.js module, for the isolated portrait renderer. */
   onModels?(page: string): void;
+  /** A successful edit may suggest one separate change. Never part of game data. */
+  onExpansion?(kind: import('./expansion').Expansion): void;
   onProgress?(p: CompileProgress): void;
   /** A new game's title and how to play, as soon as the model has written them (while the rest is made). */
   onOutline?(o: { title?: string; howToPlay?: string }): void;
@@ -299,7 +303,10 @@ async function writePieces(
   // Writing the game piece (the whole game from the game: line) brings the directing notes with it.
   const freedom = tasks.find((t) => t.request.kind === 'game')?.request.freedom;
   const mode3d = project.mode === '3d';
-  const system = piecesSystemPrompt(project.mode, { freedom });
+  const requests = [...tasks.map(task => task.request.words), opts.answers];
+  const dialogue = opts.fixProblems?.length ? '' : dialogueGuide(requests);
+  const ui = asksForUI(requests);
+  const system = piecesSystemPrompt(project.mode, { freedom, ui }) + dialogue;
   const size = harness().sizeReminder && freedom ? freedomSize(freedom) + (harness().fullSize ? FULL_SIZE : '') : '';
   // A quick change (no new game, and code already written to change): it comes back as edits.
   const editing = harness().edits && !freedom && (revisable.length > 0 || Boolean(project.compiled?.sprites.length));
@@ -461,7 +468,7 @@ async function writePieces(
     ? await writeGameSplit({
         game: gameTask,
         system,
-        castSystem: piecesSystemPrompt(project.mode),
+        castSystem: piecesSystemPrompt(project.mode, { ui }) + dialogue,
         user: base,
         transport,
         settings,

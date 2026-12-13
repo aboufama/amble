@@ -4,7 +4,7 @@ import { Input, keyFromEvent } from '../engine/input';
 import { Ui, UI_CSS } from '../engine/ui';
 import { soundSwitch } from '../player/sound';
 import type { RunPackage } from '../player/protocol';
-import { Clock } from './motion';
+import { Clock, DT } from './motion';
 import { loadArt, Stage } from './world';
 
 const style = document.createElement('style');
@@ -76,11 +76,10 @@ function draw(now: number) {
   }
 }
 function key(phase: 'down' | 'up', name: string) {
-  if (phase === 'down' && name === 'enter' && game?.ended && current) void load(current, true);
-  else if (phase === 'down') input?.keyDown(name);
+  if (phase === 'down') input?.keyDown(name);
   else input?.keyUp(name);
 }
-async function load(pkg: RunPackage, play: boolean) {
+async function load(pkg: RunPackage, play: boolean, trialSeconds = 0) {
   current = pkg;
   if (running && !play) return;
   stop();
@@ -98,8 +97,8 @@ async function load(pkg: RunPackage, play: boolean) {
     const art = await loadArt(pkg);
     if (id !== pending) return;
     const style = pkg.artStyle ?? 'cartoon';
-    ui = new Ui(root, style);
-    input = new Input(canvas);
+    ui = new Ui(root, style, () => { void load(pkg, true); });
+    input = new Input(canvas, () => ui?.tryReplay() ?? false);
     beginStep();
     const Play = evaluateClass(stage.code, stage.className, 'Stage', { ...sandboxGlobals(), Stage }) as typeof Stage;
     game = new Play({ style, art, input, ui, tone });
@@ -107,7 +106,21 @@ async function load(pkg: RunPackage, play: boolean) {
     if (play) void audio?.resume().catch(() => {});
     game.start();
     game.render(ctx, 1);
-    if (play) frame = requestAnimationFrame(draw);
+    // A hidden iframe may receive no animation frames. Run the real fixed-step
+    // simulation before reporting readiness, including inputs and rendered frames.
+    if (play && trialSeconds > 0) {
+      const keys = ['enter', 'space', 'right', 'd', 'left', 'up', 'down', 'w'];
+      const ticks = Math.ceil(Math.min(trialSeconds, 4) / DT);
+      for (let i = 0; i < ticks && !game.ended; i++) {
+        const name = keys[Math.floor(i / 40) % keys.length];
+        if (i % 40 === 0) input.keyDown(name);
+        if (i % 40 === 26) input.keyUp(name);
+        beginStep();
+        game.tick();
+        if (i % 4 === 3 || game.ended) game.render(ctx, 1);
+      }
+      input.releaseAll();
+    } else if (play) frame = requestAnimationFrame(draw);
     post({ type: 'status', state: play ? 'running' : 'idle' });
   } catch (error) {
     if (id !== pending) return;
@@ -118,9 +131,6 @@ async function load(pkg: RunPackage, play: boolean) {
 }
 
 window.addEventListener('resize', resize);
-window.addEventListener('keydown', e => {
-  if (!e.repeat && e.key === 'Enter' && game?.ended) key('down', 'enter');
-});
 document.addEventListener('visibilitychange', () => { last = 0; input?.releaseAll(); });
 for (const event of ['keydown', 'pointerdown']) window.addEventListener(event, () => {
   if (running && audio?.state === 'suspended') void audio.resume().catch(() => {});
@@ -131,7 +141,7 @@ else {
   forwardConsole();
   onEditorMessage(msg => {
     switch (msg.type) {
-      case 'load': void load(msg.pkg, msg.start); break;
+      case 'load': void load(msg.pkg, msg.start, msg.trialSeconds); break;
       case 'greenFlag': if (current) void load(current, true); break;
       case 'stop': stop(); break;
       case 'sound': sound(msg.on); break;

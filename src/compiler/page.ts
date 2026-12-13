@@ -11,11 +11,14 @@
  * and its script names the function that builds each character (window.ambleModels), so the map can
  * show the game's own 3D models once the page runs (the frame draws them: src/player/pageFrame.ts).
  *
- * A change to the game is a few find-and-replace edits to the page (the manifest and icons with it).
+ * Large pages use numbered patches. Short pages use exact find-and-replace edits.
  * The page runs in the player's sandboxed frame (src/player/pageFrame.ts adds Three.js and the
  * controls Amble needs: start, stop, a picture, errors).
  */
 import { parse as parseJs } from 'acorn';
+import { escapedBinding } from './pageScope';
+import { resetWarning } from './resetCheck';
+import { PAGE_UI } from './gameUI';
 import { FOR_CHILDREN } from './kids';
 import { sanitizeSvg } from '../project/images';
 import type { MapNote } from '../project/types';
@@ -57,7 +60,11 @@ const START = `# What the page starts with (Amble reads these as you write them,
    Every kind of thing that acts in the game is a character: the player first, at most 8. Scenery is not. Each meeting is told once, by the one that does it.
 3. The editor renders the characters directly from the game. Skip separate SVG portraits. In the game's script, each character is built by a function of its own. It takes nothing, returns a new THREE.Group with the whole character in it (standing on y = 0, its face and front toward +Z, at the size it has in the game) and touches nothing else: no scene.add, no game state. It is built as a skeleton: every part that moves hangs from a joint, an empty THREE.Group placed where the part is attached (the shoulder, the hip, the neck, the base of the tail, a wheel's hub), with the part's meshes as its children reaching away from it, and joints hang from joints. group.userData.rig = { type: 'biped' | 'quadruped' | 'vehicle' | 'flyer' | 'other', joints: { name: thatGroup } } (hips, chest, head, jaw, shoulderL, elbowL, handL, hipL, kneeL, tail1, wingL, wheelFL, propeller... and R for each L), and group.userData.animate = (t, speed) => { ... } turns joints only: an idle that is alive, blending as speed goes from 0 to 1 into its way of going (a stride, a spin, a flap, a lean). The game makes its characters by calling these same functions, calls animate on each every frame, and plays its own moves (a strike, a hit, a jump) by turning the same joints. Start the module with imports, shared model helpers and window.ambleModels = {}. Write each model before game setup, at module scope, with all its dependencies already defined. Immediately after EACH factory, on a separate line, register it as window.ambleModels["Character Name"] = makeCharacter; using the exact manifest name. The module must work up to each registration so Amble can show it while you write the next model. Amble calls each one and draws what it returns on the map, so the map shows the game's real models.`;
 
-export const PAGE_SYSTEM = `You make complete, polished, original 3D browser games for Amble, a game maker for kids. A child gave you their idea; you write the game they pictured as ONE self-contained HTML page with Three.js. It should look and feel like a real game someone would want to keep playing, not a tech demo.
+const BASIC_UI = `- A HUD designed for this game (HTML over the canvas): small, legible, in the game's own style. A title card that starts the game on a key or a click: the game's name, and how to play, with each key drawn as a key cap and the one word it does beside it, and the goal in a few words, big enough that a seven-year-old takes it in without reading a sentence. The same keys stay small in a corner of the HUD until the player has used them. A clear way to win and to lose, and to play again.
+- Few words on screen. A card says one thing: a heading of two or three words ("Flight ended") and the one line that is needed (how to play, or how to play again). No subtitles, taglines, small labels above a heading, tips, flavour text or explanations: never a line the game works without, or one that says again what another says. A HUD item is a number with an icon or one word.`;
+
+function firstPage(advanced: boolean) {
+  return `You make complete, polished, original 3D browser games for Amble, a game maker for kids. A child gave you their idea; you write the game they pictured as ONE self-contained HTML page with Three.js. It should look and feel like a real game someone would want to keep playing, not a tech demo.
 
 # The page
 ${RULES}
@@ -70,26 +77,29 @@ ${START}
 - Each character has 3 or 4 colours and one accent, each with a darker value for undersides and insets (metal: metalness 0.45, roughness 0.35, light in value so it never goes black), emissive where something is lit, smooth shading, shared materials; 20 to 32 meshes and under 4,000 triangles (spheres 12 x 8 segments, cylinders and lathes 10 around, tubes 6, bevels 1), every mesh casting a shadow.
 - A world, not a void: terrain or a track with its own shape, scenery in depth (instanced), things that move in the distance, a horizon. Real lighting: a sun with soft shadows, a sky light, fog that matches the sky.
 - Derive particles, trails and impacts from the object that emits them. Match its palette, shape language, edge hardness and lighting. Reserve additive glow for luminous materials. Pool or instance effects, emit by elapsed time and fade or recycle them promptly. Keep the action readable.
-- Animate from a single seconds clock. Clamp long deltas, use time-based easing, and blend poses from fixed rest transforms. Keep scale, pivots and planted feet stable between frames. Bind controls once, clear held input on blur, and draw key hints from those bindings in the HUD style.
+${advanced ? `- Divide the game into named systems with concise, separate setup, step, draw and reset functions. Use short lines and a single source of truth for tuning values. Later changes should only need to touch the relevant systems.\n` : ''}- Animate from a single seconds clock. Clamp long deltas, use time-based easing, and blend poses from fixed rest transforms. Keep scale, pivots and planted feet stable between frames. Bind controls once, clear held input on blur, and draw key hints from those bindings in the HUD style.
 - Give important contacts one readable cue, proportionate to their force, timed to contact and its sound. Avoid stacking bursts or shaking the camera for routine actions.
 - Keep camera follow and motion smooth across different refresh rates.
-- A HUD designed for this game (HTML over the canvas): small, legible, in the game's own style. A title card that starts the game on a key or a click: the game's name, and how to play, with each key drawn as a key cap and the one word it does beside it, and the goal in a few words, big enough that a seven-year-old takes it in without reading a sentence. The same keys stay small in a corner of the HUD until the player has used them. A clear way to win and to lose, and to play again.
-- Few words on screen. A card says one thing: a heading of two or three words ("Flight ended") and the one line that is needed (how to play, or how to play again). No subtitles, taglines, small labels above a heading, tips, flavour text or explanations: never a line the game works without, or one that says again what another says. A HUD item is a number with an icon or one word.
+${advanced ? PAGE_UI : BASIC_UI}
 
 # The play
-- Keyboard: arrows or WASD, space, at most one more key. No on-screen buttons unless the device has no keyboard (pointer: coarse).
+${advanced ? `- Keyboard: arrows or WASD, space, at most one more key. Show touch movement pads only on coarse pointers. Menu and replay buttons work on every device.` : `- Keyboard: arrows or WASD, space, at most one more key. No on-screen buttons unless the device has no keyboard (pointer: coarse).`}
 - What they asked for happens for real. Something that flies, flies (it banks, climbs and dives under the player's hands); something that shoots, shoots. Shots fly: whatever fires (a jet, a turret, a hero, a boss) sends out projectiles you see travel (tracers, bolts, missiles with smoke trails), with a flash and a sound where they leave and an explosion where they land; they can miss, and what they hit takes damage, breaks apart and blows up. Never swap an action for a gentler stand-in (a light show, a tag, bubbles).
-- It is fun in the first ten seconds, fair, and gets harder. Different every play (procedural layout, random seeds).
+${advanced ? `- At the start of play, make the goal clear. Use large, readable keycaps for prompts. Let a beginner try the controls safely. Give the first success immediate, joyful feedback in the game's own style. Make retry instant.\n` : ''}- It is fun in the first ten seconds, fair, and gets harder. Different every play (procedural layout, random seeds).
 - A first play can be won. The players are children, some of them seven and playing a game like this for the first time: start well on the easy side (plenty of health, slow first enemies, wide gaps, a big target), and get harder only as the player does well. A rival the computer plays (the other team, a racer, an opponent) starts slower, less accurate and less sure than the player and makes mistakes the player can use, so the player scores first more often than not; it sharpens as the player pulls ahead, and eases off when they fall behind. A game they win and then ask to be made harder beats one they can't win.
 - Everything the child asked for is in it, plainly, in their words: their names, their rules, their twists. What they named stays what it is, and keeps its own tone: a cave is a cave, a farm is a farm, a hen is a hen, and a fighter jet is a fighter jet with guns and missiles in a fast, loud action game. Never re-theme an idea into something cuter, gentler or more whimsical than it was asked for. Where they said nothing, you decide, boldly, in the spirit of what they did say. ${FOR_CHILDREN}
-- 60 frames a second on a school laptop: instancing, at most a few hundred draw calls, one shadow light.
+${advanced ? `- For a game with skill chains, puzzles or conditional rewards, include a tiny deterministic check of the actual rules. Set window.ambleCheck = () => { ... } at module scope. It runs synchronously only in the hidden trial on load. Exercise both a success and a near miss with the real functions and isolated state. No timers, extra UI, drawing or audio. Restore state in finally. Return true on success, otherwise a short string describing what the player earned and what failed.\n` : ''}- 60 frames a second on a school laptop: instancing, at most a few hundred draw calls, one shadow light.
 - No errors in the console. Run it in your head: nothing undefined, nothing that only works once.
 
 Reply with the HTML document only, starting with <!doctype html>.`;
+}
 
-export const EDIT_SYSTEM = `You change a 3D game made in Amble, a game maker for kids: one self-contained HTML page with Three.js. Its author asks for a change in their own words. Make that change, and make it well: it should look and feel as finished as the rest of the game. Everything else stays as it is, and keeps working.
+export const PAGE_SYSTEM = firstPage(false);
+export const ADVANCED_PAGE_SYSTEM = firstPage(true);
 
-# How to reply
+const EDIT_INTRO = `You change a 3D game made in Amble, a game maker for kids: one self-contained HTML page with Three.js. Its author asks for a change in their own words. Make that change, and make it well: it should look and feel as finished as the rest of the game. Everything else stays as it is, and keeps working.`;
+
+const FIND_RULES = `# How to reply
 Edits to the page, and nothing else. Each one:
 <<<<<<< FIND
 lines copied exactly from the page (enough of them to be found only once)
@@ -98,16 +108,21 @@ what they become
 >>>>>>> END
 - As many edits as the change needs, each as small as it can be while still found only once. Some lines of the page are very long: FIND may be a part of a line, as long as that part is in the page only once.
 - What is under ======= takes the place of exactly the text under FIND, and nothing else: anything of it that should stay, write again. To add code, FIND the text it goes next to, and write that text again with the new code beside it. To remove something, leave the part under ======= empty.
-- Never the whole page again, unless the change truly rewrites most of it: then reply with the whole HTML document, starting with <!doctype html>.
+- Never the whole page again, unless the change truly rewrites most of it: then reply with the whole HTML document, starting with <!doctype html>.`;
 
-# Keep the page true
-- Keep the "amble-game" JSON (how to play, the world, each character with what it does and who it meets) in step with the game. Match each character name exactly in window.ambleModels.
+const PRESERVE = `# Keep the page true
+- Keep the "amble-game" JSON (how to play, the world, each character with what it does and who it meets) in step with the game. Update the literal JSON directly, never mutate it from JavaScript. Match each character name exactly in window.ambleModels.
 - Preserve the game’s palette, materials, animation timing, input bindings and HUD typography across edits. Keep key hints in sync. Fix warning causes without suppressing diagnostics.
 - window.ambleModels names the function that builds each character (it takes nothing, returns a new THREE.Group with the character facing +Z, and touches nothing else): Amble draws those on the map. A character is a skeleton of joints (empty groups where its parts are attached, in userData.rig.joints) with userData.animate(t, speed); one you add or reshape is built the same way, sculpted from extruded outlines, lathes and tubes, not stacked balls. Keep it in step too: a new character gets a function and an entry, one that is removed loses its entry. A page without window.ambleModels gets one with your edits when its characters are already built by functions like that; otherwise leave it out.
 ${RULES}
-- What you add is held to the game's own standard. Few words on screen: a card is a heading and the one line that is needed, with no subtitles, taglines, tips or labels above headings. Effects are layered and impressive (a core, embers, smoke, debris, a flare of light, a sound), never a few plain dots. Every new meeting between two things gets an effect of its own, however small, and a sound.
+${PAGE_UI}
+- Respect existing window.ambleCheck tests. Preserve learned input windows and earned rewards unless explicitly changed. Test the harder move and its near miss. When introducing a complex reward, use a short deterministic window.ambleCheck function at module scope if practical. It runs synchronously in the hidden trial on load. Exercise the real rules, restore state in finally and return true or a short failure description.
+- Preserve earlier interactions, routes, win conditions, models, sound and reset hooks unless the new request changes them. Integrate each change into existing systems. Test the order of operations: compute earned rewards before clearing counters. Verify feedback stays in the moving camera’s view through its payoff. Keep it in the game's style.
 - ${FOR_CHILDREN}
 - No errors in the console. Run the changed game in your head: nothing undefined, nothing left half-wired.`;
+
+export const editSystem = (format: string) => [EDIT_INTRO, format, PRESERVE].join('\n\n');
+export const EDIT_SYSTEM = editSystem(FIND_RULES);
 
 /** The message for a new game: the idea, what else the author asked for, and their answers. */
 export function pageUser(o: { idea: string; rules: string[]; told: string }): string {
@@ -283,16 +298,26 @@ export function watchPage(on: { models?(page: string): void; title?(title: strin
 const SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
 
 /** What is plainly wrong with a page before it runs: nothing to run, or code that doesn't parse. */
-export function checkPage(page: string): string[] {
+export function checkPage(page: string, warnings?: Set<string>): string[] {
   const problems: string[] = [];
   if (!/<canvas|WebGLRenderer|getContext\(/i.test(page)) problems.push('The page draws nothing: it has no canvas and no renderer.');
   let scripts = 0;
-  for (const s of page.matchAll(SCRIPT)) {
+  const sources = [...page.matchAll(SCRIPT)].filter(s => !/application\/json|importmap/i.test(s[1]));
+  for (const s of sources) {
     const type = attr(s[1], 'type').toLowerCase();
     if (type === 'application/json' || type === 'importmap' || /\bsrc=/i.test(s[1]) || !s[2].trim()) continue;
     scripts++;
     try {
-      parseJs(s[2], { ecmaVersion: 'latest', sourceType: type === 'module' ? 'module' : 'script' });
+      const script = parseJs(s[2], { ecmaVersion: 'latest', sourceType: type === 'module' ? 'module' : 'script' });
+      if (warnings) {
+        const offset = page.slice(0, s.index! + s[1].length + 8).split('\n').length - 1;
+        if (sources.length === 1 && type === 'module') {
+          const escaped = escapedBinding(script, s[2], offset);
+          if (escaped) problems.push(escaped);
+        }
+        const warning = resetWarning(script, s[2], offset);
+        if (warning) warnings.add(warning);
+      }
     } catch (err) {
       const e = err as Error & { loc?: { line: number } };
       const line = e.loc ? s[2].split('\n')[e.loc.line - 1]?.trim().slice(0, 120) : '';

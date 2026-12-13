@@ -1,9 +1,9 @@
-import { isRecording, session, setRecording } from '../telemetry';
+import { isRecording, session, setRecording, subscribeRecording } from '../telemetry';
 import { confirmUser } from '../prompt';
 import { Visibility, useVisibility } from './Visibility';
 import { AccountButton } from './Account';
 import { hasBuild } from '../project/world';
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useSyncExternalStore, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useStore } from '../store';
 import { downloadProject } from '../project/persistence';
 import { exportGameHtml } from '../project/exportHtml';
@@ -36,12 +36,7 @@ export function TopBar() {
   const server = useServerConfig();
   // Settings (keys, models) is for someone running their own copy: never on the hosted site.
   const showSettings = DEV_TOOLS || (server !== null && !server.serverKey && !server.hosted);
-  const [recording, showRecording] = useState(isRecording);
-  useEffect(() => {
-    const sync = () => showRecording(isRecording());
-    window.addEventListener('amble-recording', sync);
-    return () => window.removeEventListener('amble-recording', sync);
-  }, []);
+  const recording = useSyncExternalStore(subscribeRecording, isRecording);
   const [open, setOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
@@ -164,7 +159,7 @@ export function TopBar() {
                 if (isRecording()) return setRecording(false);
                 if (await confirmUser({
                   title: 'Record this tab for debugging?',
-                  message: 'Amble will send future game prompts, generated replies, version code and errors to the site team’s Vercel logs, including private games. Avoid personal information. Recording ends when you stop it or reload. Session ' + session,
+                  message: 'Amble will send future game prompts, generated replies, version code and errors to the site team’s Vercel logs, including private games. Avoid personal information. Recording ends after 15 minutes or when you stop, reload, switch projects or change accounts. Session ' + session,
                   confirmLabel: 'Start recording',
                 })) setRecording(true);
               })}>

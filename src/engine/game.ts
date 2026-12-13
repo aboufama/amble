@@ -101,12 +101,12 @@ export class Game {
     readonly scene: Phaser.Scene,
   ) {
     this.prefix = `${scene.sys.settings.key}:`;
-    this.input = new Input(host.canvas);
+    this.input = new Input(host.canvas, () => this.ui.tryReplay());
     this._physics = new PhysicsWorld<Sprite>(scene, (host.Phaser.Physics.Matter as unknown as { Matter: Matter }).Matter);
     this.camera = new CameraRig(scene.cameras.main);
     scene.cameras.main.setBackgroundColor(0xffffff);
     const style = pkg.artStyle ?? 'cartoon';
-    this.ui = new Ui(host.uiParent, style);
+    this.ui = new Ui(host.uiParent, style, () => host.requestRestart());
     this.effects = new Effects(scene, style, (x, y) => {
       let nearest = 64;
       let color: number | undefined;

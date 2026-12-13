@@ -15,8 +15,13 @@
 | Creation, cancellation and persistence | `src/actions.ts`, `src/games.ts`, `src/store.ts`, `src/project/` |
 | Model choice, costs and transport | `src/compiler/models.ts`, `spend.ts`, `openai.ts`, `api/amble.ts` |
 | Build pipeline | `src/compiler/plan.ts`, `compile.ts`, `phaserPrompt.ts` (2D), `page.ts` and `pageBuild.ts` (3D) |
+| In-game menus and HUD | `src/compiler/gameUI.ts` for UI copy, `menuTrial.ts` for title and in-play checks, `src/engine/ui.ts` for built-in results and replay. Test both engine and Canvas with `e2e/canvas.spec.ts`. |
+| Generated character dialogue | `src/compiler/dialogue.ts` for request-specific guidance in the writers. Keep literal clues and creator text intact. |
 | Phaser animation, controls, bursts and shared art styles | `src/engine/sprite.ts`, `ui.ts`, `effects.ts`, `particleArt.ts`, `src/project/styles.ts` |
 | Opt-in 2D Canvas player | `/?engine=canvas#home` for new 2D ideas, `src/compiler/canvasBuild.ts`, `src/canvas/`, `e2e/canvas.spec.ts`. Existing projects follow `compiled.runtime`. |
+| Optional 3D runtime modules | `src/runtime/v1/`, `src/runtime/modules.ts`, `server/runtime.ts`, `src/runtime/README.md` |
+| Repeated edits and earned outcomes | `src/compiler/quality.ts`, `pageContext.ts`, `pageSystems.ts`, `pageRanges.ts`, `gameCheck.ts` and `tests/pageGrowth.test.ts` |
+| Optional 3D stage and menu suggestions | `src/compiler/expansion.ts`, `src/project/expansions.ts`, `src/actions.ts`, `WishBox` in `StagePanel.tsx`. Test both decisions in `e2e/page.spec.ts`. |
 | World mode, sandbox and trials | `src/project/world.ts`, `src/player/package.ts`, `host.ts`, `pageFrame.ts`, `src/compiler/trial.ts` |
 | Login and private backups | `src/components/Account.tsx`, `api/account.ts`, `e2e/account.spec.ts` |
 | Session diagnostics and version history | `src/telemetry.ts`, `api/events.ts`, `src/project/traces.ts`, `src/project/versions.ts` |

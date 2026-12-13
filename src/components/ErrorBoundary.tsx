@@ -4,7 +4,7 @@ interface State {
   error: Error | null;
 }
 
-/** Keeps a crash in one panel from blanking the whole editor. The project is autosaved, so reloading is safe. */
+/** Keeps a crash in one panel from blanking the whole editor. A pending edit may still be unsaved. */
 export class ErrorBoundary extends Component<{ children: ReactNode; label: string }, State> {
   state: State = { error: null };
 
@@ -27,7 +27,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode; label: strin
             Try again
           </button>
           <button className="btn" onClick={() => window.location.reload()}>
-            Reload (your project is saved)
+            Reload page
           </button>
         </div>
       </div>

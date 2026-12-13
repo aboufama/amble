@@ -1,3 +1,5 @@
+import { asksForUI, UI_WRITING } from './gameUI';
+import { dialogueGuide } from './dialogue';
 import { sanitizeSvg, svgDataUrl } from '../project/images';
 import { artBrief, styleDirection, styleWords } from '../project/styles';
 import { uid } from '../project/ids';
@@ -81,8 +83,12 @@ export async function buildCanvas(project: Project, plans: ReturnType<typeof pla
   const settings = effectiveSettings(opts.settings, transport);
   const words = styleWords(styleOf(plans));
   const size = DIAL_STOPS[projectDial(project)];
-  const brief = [project.title, briefOf(plans), project.notes, size.hint, opts.answers ?? await opts.picks, opts.aim, artBrief(words).svg, styleDirection(words),
-    ...piecesInUse(plans).map(r => r.words), ...(opts.fixProblems ?? [])].filter(Boolean).join('\n');
+  const answers = opts.answers ?? await opts.picks;
+  const requests = piecesInUse(plans).map(r => r.words);
+  const cues = [...requests, project.notes, answers];
+  const system = CANVAS_SYSTEM + (asksForUI(cues) ? '\n' + UI_WRITING : '') + dialogueGuide(cues);
+  const brief = [project.title, briefOf(plans), project.notes, size.hint, answers, opts.aim, artBrief(words).svg, styleDirection(words),
+    ...requests, ...(opts.fixProblems ?? [])].filter(Boolean).join('\n');
   let previous = old ? JSON.stringify({ howToPlay: old.howToPlay, code: old.code[0].source, cast: old.assets.map(a => ({ name: a.targetName, role: a.description, ...(a.kind === 'image' ? {width:a.width,height:a.height} : {}) })) }) : '';
   let problems: string[] = [];
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -99,7 +105,7 @@ export async function buildCanvas(project: Project, plans: ReturnType<typeof pla
       },
     });
     const reply = await chatJson<CanvasReply>(transport, {
-      model: settings.model, system: CANVAS_SYSTEM, user: [brief, previous && 'Previous game: ' + previous, ...problems].join('\n'),
+      model: settings.model, system, user: [brief, previous && 'Previous game: ' + previous, ...problems].join('\n'),
       schemaName: 'amble_canvas', schema, signal: opts.signal, reasoningEffort: settings.reasoningEffort, kind: 'code', onText,
       onProgress: p => opts.onProgress?.({ stage: attempt ? 'repairing' : 'writing', message: attempt ? 'Fixing the game' : 'Making the game', chars: p.chars }),
     });

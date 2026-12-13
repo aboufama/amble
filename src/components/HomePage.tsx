@@ -1,7 +1,7 @@
-import { isRecording, setRecording } from '../telemetry';
+import { isRecording, setRecording, subscribeRecording } from '../telemetry';
 import { Visibility } from './Visibility';
 import { AccountButton } from './Account';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useSyncExternalStore, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { getPlayer } from '../actions';
 import { EXAMPLES, blankProject, loadExample, type Example } from '../project/examples';
@@ -133,6 +133,7 @@ function Credit({ author }: { author?: string }) {
  * itself when a visit starts, and from the back key in the editor's top bar.
  */
 export function HomePage() {
+  const recording = useSyncExternalStore(subscribeRecording, isRecording);
   const closeHome = useStore((s) => s.closeHome);
   const notify = useStore((s) => s.notify);
   const openId = useStore((s) => s.project.id);
@@ -154,8 +155,11 @@ export function HomePage() {
   // Everyone's games: what is typed in its search.
   const [search, setSearch] = useState('');
 
+  const [libraryError, setLibraryError] = useState(false);
   const refreshGames = async () => {
-    const list = await listGames();
+    const list = await listGames().catch(() => null);
+    setLibraryError(!list);
+    if (!list) return;
     setGames(list);
     setThumbs(await thumbsOf(list.map((g) => g.id)));
   };
@@ -301,7 +305,7 @@ export function HomePage() {
   const deleteMine = async (game: GameInfo) => {
     if (!(await confirmUser({ title: 'Delete a game', message: `Delete “${game.title}”? It's gone for good. (If you shared it, Everyone's games keeps its copy.)`, confirmLabel: 'Delete', danger: true }))) return;
     try {
-      await removeGame(game.id);
+      await removeGame(game.id, game);
       await refreshGames();
     } catch (err) {
       notify((err as Error).message, 'error');
@@ -377,7 +381,7 @@ export function HomePage() {
           <AmbleMark size={28} inked />
           amble
         </h1>
-        {isRecording() && <Key small onClick={() => { setRecording(false); setMine(myShares()); }}>Stop recording</Key>}
+        {recording && <Key small onClick={() => setRecording(false)}>Stop recording</Key>}
         <AccountButton home />
         {location.hostname === 'aboufama.github.io' && (
           <a className="home-live" href="https://amble-virid.vercel.app/">Open live Amble to make and share games ↗</a>
@@ -397,6 +401,7 @@ export function HomePage() {
             Your projects
           </h2>
         </div>
+        {libraryError && <p role="alert">Your saved projects could not be read. <Key small onClick={() => void refreshGames()}>Retry library</Key></p>}
         <div className="home-demos">
           <button type="button" className="home-demo home-new" onClick={() => void open(() => blankProject(), {})} disabled={busy}>
             <LineIcon name="plus" />

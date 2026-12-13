@@ -46,3 +46,35 @@ test('a Canvas game repairs a runtime warning, replays, then accepts a change wi
   expect(prompts).toHaveLength(3);
   expect(prompts[2]).toContain('Make it glow');
 });
+
+for (const runtime of ['engine', 'canvas']) {
+  test(`${runtime} finishes clear of the scene and can replay by click and Enter after the loop stops`, async ({ page }) => {
+    const code = runtime === 'canvas'
+      ? "class Round extends Stage { start(){this.hint('Space to dock')} update(){if(this.pressed('space')) this.end('Ship docked')} }"
+      : "class Round extends Stage { start(){this.game.ui.showHint('Space to dock')} onKeyDown(key){if(key==='space') this.game.win('Ship docked')} }";
+    const pkg = { title: 'Dock', artStyle: 'pixel', mode: '2d', targets: [{ kind: 'stage', className: 'Round',
+      name: 'Stage', costumes: [], sounds: [], costumeNumber: 1, code, x: 0, y: 0, z: 0, size: 100, direction: 90, visible: true, layerOrder: 0 }] };
+    await page.setViewportSize({ width: 480, height: 360 });
+    await page.route('**/dock.html', route => route.fulfill({ contentType: 'text/html',
+      body: `<!doctype html><body><script type="application/json" id="amble-package">${JSON.stringify(pkg)}</script><script type="module" src="/src/${runtime}/index.ts"></script>` }));
+    await page.goto('/dock.html');
+    if (runtime === 'engine') await page.locator('.amble-start button').click();
+    const hint = page.getByText('Space to dock', { exact: true });
+    const replay = page.getByRole('button', { name: 'Play again', exact: true });
+    for (const method of ['click', 'enter']) {
+      await expect(hint).toBeVisible();
+      await page.keyboard.press('Space');
+      await expect(page.getByRole('status')).toContainText('Ship docked');
+      await expect(hint).toHaveCount(0);
+      await expect(replay).toBeVisible();
+      const bounds = await page.locator('.amble-ui__banner').boundingBox();
+      expect(bounds!.y).toBeGreaterThan(235);
+      expect(bounds!.x).toBeGreaterThan(0);
+      expect(bounds!.x + bounds!.width).toBeLessThan(480);
+      if (method === 'click') await replay.click();
+      else await page.keyboard.press('Enter');
+      await expect(replay).toHaveCount(0);
+      await expect(hint).toBeVisible();
+    }
+  });
+}

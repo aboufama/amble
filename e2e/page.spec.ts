@@ -580,3 +580,135 @@ test('a real 3D model reaches the map before the rest of the page arrives', asyn
   await expect(mat.locator('.map-node').filter({ hasText: 'Star' }).locator('img')).toBeVisible();
   expect(await page.evaluate(() => document.body.dataset.flatPortrait)).toBeUndefined();
 });
+
+test('the menu trial catches clutter, keyboard dead ends and overflow while preserving requested options', async ({ page }) => {
+  await page.goto('/#home');
+  await expect(page.getByRole('region', { name: 'Home' })).toBeVisible();
+  const checks = await page.evaluate(async () => {
+    const { pageTrial } = await import('/src/compiler/trial.ts' as string);
+    const trial = (extra = '', mode = '', start = true, play = '') => pageTrial(`<html><title>River</title><style>canvas{position:absolute;z-index:-1}</style>
+      <body><canvas></canvas><div data-amble-menu="${mode}"><h1>River</h1><button data-amble-start>Ride</button>${extra}</div>${play}
+      <script>document.querySelector('canvas').getContext('2d').fillRect(0,0,50,50);
+      if(${start}) addEventListener('keydown',e=>{if(e.code==='Enter')document.querySelector('div').hidden=true})</script></body></html>`, undefined, 1050);
+    return {
+      reward: await pageTrial('<canvas></canvas><script type="module">window.ambleCheck=()=>"A clean landing did not award a heart"</script>', undefined, 800),
+      unmarked: await pageTrial('<html><body><h1>River</h1><button>Play</button></body></html>', undefined, 950, undefined, true),
+      simple: await trial(), custom: await trial('<button>Practice</button>', 'custom'),
+      clutter: await trial('<p>A magical adventure awaits</p><button>Shop</button>'),
+      overflow: await trial('<style>h1 {position:absolute;left:500px}</style>'),
+      stuck: await trial('', '', false),
+      cropped: await trial('', '', true, '<aside hidden><kbd style="position:absolute;left:465px">Space</kbd></aside><script>addEventListener("keydown",()=>document.querySelector("aside").hidden=false)</script>'),
+      hidden: await trial('<kbd hidden>Space</kbd><span role="status" class="reader" style="position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden">Controls available</span>'),
+    };
+  });
+  expect(checks.reward.join()).toContain('A clean landing did not award a heart');
+  expect(checks.unmarked.join()).toContain('Mark the title');
+  expect(checks.simple).toEqual([]);
+  expect(checks.custom).toEqual([]);
+  expect(checks.clutter.join()).toContain('one action');
+  expect(checks.clutter.join()).toContain('subtitles');
+  expect(checks.overflow.join()).toContain('inside');
+  expect(checks.stuck.join()).toContain('Enter');
+  expect(checks.cropped.join()).toContain('entire kbd');
+  expect(checks.hidden).toEqual([]);
+});
+
+test('a sandbox loads only the requested engine capabilities and exports those independently', async ({ page }) => {
+  const requests: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith('/lib/amble/')) requests.push(url.pathname.split('/').at(-1)!);
+  });
+  await page.goto('/#home');
+  await expect(page.getByRole('region', { name: 'Home' })).toBeVisible();
+  const source = await page.evaluate(async () => {
+    const { pageDocument } = await import('/src/player/pageFrame.ts' as string);
+    const code = '<script type="module">import {fixed} from "amble/1/core";' +
+      'const clock=fixed(()=>{},()=>{});clock.frame(0);clock.frame(1000/30);' +
+      'document.body.textContent="ticks "+clock.ticks;</script>';
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('sandbox','allow-scripts');
+    iframe.id = 'runtime';
+    iframe.srcdoc = pageDocument('<body>' + code, { origin:location.origin, base:location.origin+'/', run:true });
+    document.body.append(iframe);
+    return '<body>' + code;
+  });
+  const frame = page.frameLocator('#runtime');
+  await expect(frame.locator('body')).toHaveText('ticks 2');
+  expect(requests).toEqual(['core.js']);
+  await page.evaluate(async source => {
+    const { exportRuntime } = await import('/src/runtime/modules.ts' as string);
+    const { standalonePage } = await import('/src/player/pageFrame.ts' as string);
+    const html = standalonePage(source.replace('ticks ', 'file '), await exportRuntime(source,'/'));
+    (document.getElementById('runtime') as HTMLIFrameElement).srcdoc = html;
+  }, source);
+  await expect(frame.locator('body')).toHaveText('file 2');
+  expect(requests).not.toContain('rigid.js');
+  await page.evaluate(async () => {
+    const { pageDocument } = await import('/src/player/pageFrame.ts' as string);
+    const code = '<body><script type="module">import {physics} from "amble/1/rigid";' +
+      'const {world,R,step,dispose}=await physics();const body=world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(0,4,0));' +
+      'world.createCollider(R.ColliderDesc.ball(.25),body);for(let i=0;i<15;i++)step(1/60);document.body.textContent=body.translation().y<4?"falling":"stuck";dispose();</script>';
+    (document.getElementById('runtime') as HTMLIFrameElement).srcdoc = pageDocument(code, {origin:location.origin,base:location.origin+'/',run:true});
+  });
+  await expect(frame.locator('body')).toHaveText('falling', { timeout: 15000 });
+  expect(requests.filter(r => r === 'rigid.js')).toHaveLength(1);
+  expect(requests).not.toContain('rig.js');
+  const exported = await page.evaluate(async () => {
+    const { exportRuntime } = await import('/src/runtime/modules.ts' as string);
+    return Object.keys(await exportRuntime('import {physics} from "amble/1/rigid"', '/'));
+  });
+  expect(exported).toEqual(['amble/1/rigid']);
+  expect(requests).not.toContain('rig.js');
+  await page.evaluate(async () => {
+    const { pageDocument } = await import('/src/player/pageFrame.ts' as string);
+    const code = '<body><script type="module">import {footPlant} from "amble/1/rig";' +
+      'document.body.textContent=footPlant().planted?"pinned":"free";</script>';
+    (document.getElementById('runtime') as HTMLIFrameElement).srcdoc = pageDocument(code, {origin:location.origin,base:location.origin+'/',run:true});
+  });
+  await expect(frame.locator('body')).toHaveText('free');
+  expect(requests.filter(r => r === 'rig.js')).toHaveLength(1);
+  expect(requests).not.toContain('particles.js');
+});
+
+test('a stage expansion takes a separate opt-in, and dismissing a later offer costs no build', async ({ page }) => {
+  const calls: Call[] = [];
+  let speed = 1;
+  await mockModel(page, calls, ({ system }) => {
+    const offer = system.includes('@@ OFFER') ? '\n@@ OFFER ' + (speed === 2 ? 'JOURNEY' : 'SELECT') : '';
+    const from = speed++;
+    return EDIT.replace('speed = 5', 'speed = ' + speed).replace('speed = 1', 'speed = ' + from) + offer;
+  });
+  await page.goto('/#home');
+  const home = page.getByRole('region', { name: 'Home' });
+  await home.getByLabel('What do you want to make?').fill('a spinning box puzzle');
+  await home.getByRole('button', { name: 'Make my game' }).click();
+  await chooseLook(page, '3D', 'copper');
+  const change = page.getByPlaceholder(/Change something/);
+  const suggest = page.getByRole('group', { name: 'Suggested change' });
+  const revise = async (words: string, n: number) => {
+    await change.fill(words);
+    await change.press('Enter');
+    await expect.poll(async () => (await editor(page)).page, { timeout: 45_000 }).toContain('const speed = ' + n);
+  };
+  await expect.poll(async () => (await editor(page)).build, { timeout: 45_000 }).toBe('done');
+  await revise('Smoother motion', 2);
+  await expect(suggest).toHaveCount(0);
+  await revise('A little faster, it feels like a journey beyond here', 3);
+  await expect(suggest).toBeVisible();
+  expect(speed).toBe(3);
+  await suggest.getByRole('button', { name: 'Build stages' }).click();
+  await expect.poll(async () => (await editor(page)).page, { timeout: 45_000 }).toContain('const speed = 4');
+  expect(calls.at(-1)?.user).toContain('Build a three-stage journey');
+  await expect(suggest).toHaveCount(0);
+  await revise('Give the box more weight', 5);
+  await expect(suggest).toContainText('revisit unlocked stages');
+  const before = (await editor(page)).page;
+  await suggest.getByRole('button', { name: 'No thanks' }).click();
+  await expect(suggest).toHaveCount(0);
+  await expect(change).toBeFocused();
+  expect((await editor(page)).page).toBe(before);
+  expect(speed).toBe(5);
+  await revise('Warm up the lights', 6);
+  await expect(suggest).toHaveCount(0);
+});

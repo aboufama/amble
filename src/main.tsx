@@ -1,4 +1,4 @@
-import { fault, startEvents, traceBuild, track } from './telemetry';
+import { fault, startEvents, stopRecording, traceBuild, track } from './telemetry';
 import { eventCode } from './diagnostics';
 import { useStore } from './store';
 import { StrictMode } from 'react';
@@ -17,6 +17,7 @@ import './round.css';
 startEvents();
 useStore.subscribe((s, prev) => {
   if (s.projectLoads !== prev.projectLoads) {
+    if (s.project.id !== prev.project.id) stopRecording();
     traceBuild();
     track('project', s.projectLoads);
     track(s.project.mode);

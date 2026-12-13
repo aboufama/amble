@@ -1,3 +1,4 @@
+import { UI_LAYOUT, UI_WRITING } from './gameUI';
 import { styleDirection } from '../project/styles';
 import { projectStyle } from '../project/controls';
 import { serializeBlocks } from './serialize';
@@ -56,7 +57,7 @@ const OUTPUT_RULES = `# Characters, art and sound
  * rules) and the compiler makes the whole game. The structure they gave is kept; what it leaves
  * open is the compiler's to invent, as far as the dial says (see FREEDOM below).
  */
-const DIRECTOR = `# Directing a game (the "game" piece)
+const director = (ui: boolean) => `# Directing a game (the "game" piece)
 The author gave you the idea and trusts you to make the game. Their game: line, the rest of the brief (art style, made for, rules, you win when...) and their sprites are the script you were handed; everything they left open is yours to decide. Make a complete, polished game that someone plays for a few minutes and then shows a friend.
 
 ## What you write
@@ -69,7 +70,7 @@ The author gave you the idea and trusts you to make the game. Their game: line, 
 - Rules the author wrote as separate rule: or always: blocks are other pieces (yours to write too, or already written): the game piece provides what they don't. Don't ask questions about the game piece: decide, and make it good.
 
 ## What makes it a real game (all of these)
-- It plays well in the first second: snappy controls, and how to play shown on screen from the start until the player has used the controls (and five seconds at least): each key drawn as a key cap with the one word it does beside it ("← → move   space jump"), big enough that a seven-year-old takes it in without reading a sentence, and the goal in a few words under it ("Score 3 goals"). Keyboard and mouse both where it makes sense; a click or tap should always do something.
+${ui ? `- It plays well in the first second: snappy controls, clear goal and large key caps a seven-year-old can read at a glance. Keyboard and mouse both where it makes sense; a click or tap should always do something.` : `- It plays well in the first second: snappy controls, and how to play shown on screen from the start until the player has used the controls (and five seconds at least): each key drawn as a key cap with the one word it does beside it ("← → move   space jump"), big enough that a seven-year-old takes it in without reading a sentence, and the goal in a few words under it ("Score 3 goals"). Keyboard and mouse both where it makes sense; a click or tap should always do something.`}
 - A goal you understand at a glance, progress you can see (score, a bar, a counter), and stakes (lives, a timer, something coming for you).
 - An arc. Gentle for the first 10 seconds, then something new every 15 to 20 seconds: a new enemy, a faster wave, a change of rules, a change of scene. It builds to a finale: a boss, a last rush, a big finish. A full play lasts two to three minutes, and losing early is easy to retry.
 - Procedural, and different every play: build levels, platforms, terrain, mazes, waves, spawn spots, patterns and decorations at play time from game.random / pick / chance / shuffle / noise, never from fixed lists of positions, so no two plays are the same (keep it fair: the first seconds are gentle and the goal is always reachable). Vary what appears too: enemies with a few behaviors picked at random, pickups that differ, small surprises that are never twice the same.
@@ -80,7 +81,7 @@ The author gave you the idea and trusts you to make the game. Their game: line, 
 - The big effects are a showpiece, as immersive and impressive as you can make them: fire, smoke and explosions in layers (a bright core, embers, rolling smoke, debris that falls, a ring that spreads, a flash of light), with "ADD" blending and a shake that fits. Never a few plain dots.
 - Big and bold: the stage is only 480 x 360, so nothing is tiny. The player is 50 to 90 pixels tall, enemies and pickups 30 to 80, and the scenery reaches every corner of the screen.
 - A living world in the art style: layers that move at different speeds, drifting particles (dust, stars, snow, leaves), and a slow change as the game goes on (dusk falls, a storm rolls in, the music picks up).
-- Few words on screen. A card or banner says one thing: a heading of two or three words and, only where it is needed, one line (how to play, how to play again). No subtitles, taglines, tips, flavour text or explanations: never a line the game works without. Call-outs are part of the fun (a wave's name, a combo, the boss's title) and are a word or two, gone in a second. The HUD lives along the top and bottom edges, on a dark band so it reads on any backdrop, never over the middle where the play is; keep every HUD element inside x -225..225 and y -165..165 so nothing is cut off.
+${ui ? UI_LAYOUT : `- Few words on screen. A card or banner says one thing: a heading of two or three words and, only where it is needed, one line (how to play, how to play again). No subtitles, taglines, tips, flavour text or explanations: never a line the game works without. Call-outs are part of the fun (a wave's name, a combo, the boss's title) and are a word or two, gone in a second. The HUD lives along the top and bottom edges, on a dark band so it reads on any backdrop, never over the middle where the play is; keep every HUD element inside x -225..225 and y -165..165 so nothing is cut off.`}
 - Choices are buttons on the screen. A start or retry, a shop, a build bar, upgrades, picking a level or a power: each choice is a \`ui.button\` (or a sprite with onClick) the player clicks or taps, big enough for a finger, showing what it does and what it costs, greyed out (enabled: false) while it can't be picked and ringed (selected: true) when it's the one picked. A key can be a shortcut shown on the button, never the only way: a menu that needs a hotkey nobody told you is a menu nobody finds. Keys and the mouse still steer and act in the play itself.
 - Shots fly. Whatever shoots (a tower, a turret, a ship, a hero, a boss) fires a projectile you see travel, with \`this.shoot\`: its own small costume, a flash and a sound where it leaves, a burst where it lands, and it can miss. No instant hits and no line drawn straight to the target, even for a laser or a zap: that is a fast glowing bolt. A beam that has to be a beam grows out from its source over a few frames and does its damage as it touches.
 - A boss plays differently, not just tougher: its own move or pattern to learn, a tell before it strikes, and a weakness the player can use.
@@ -126,9 +127,10 @@ export function freedomSize(freedom: Freedom): string {
 }
 
 /** The compile request's system prompt. Every game is 2D now; `mode` is left over from 3D projects. */
-export function piecesSystemPrompt(mode?: WorldMode, opts: { freedom?: Freedom } = {}): string {
+export function piecesSystemPrompt(mode?: WorldMode, opts: { freedom?: Freedom; ui?: boolean } = {}): string {
   const parts = mode === '3d' ? [INTRO, API_3D, OUTPUT_RULES_3D] : [INTRO, COMMON_API, OUTPUT_RULES];
-  if (opts.freedom && opts.freedom !== 'just what I say') parts.push(DIRECTOR, ...(mode === '3d' ? [DIRECTOR_3D] : []), FREEDOM[opts.freedom]);
+  if (opts.ui) parts.push(UI_WRITING);
+  if (opts.freedom && opts.freedom !== 'just what I say') parts.push(director(!!opts.ui), ...(mode === '3d' ? [DIRECTOR_3D] : []), FREEDOM[opts.freedom]);
   return parts.join('\n\n');
 }
 

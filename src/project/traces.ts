@@ -235,10 +235,13 @@ async function newestOf(gameId: string): Promise<BuildTrace | null> {
   return saved ?? null;
 }
 
-/** Something happened in play (an error, a start or stop): it goes with the game's newest build. */
-export async function tracePlay(gameId: string, what: string, detail?: unknown): Promise<void> {
-  const trace = await newestOf(gameId);
-  if (!trace || trace.play.length >= MAX_PLAY) return;
+/** Something happened in play (an error, a start or stop): it goes with the build being played. null denotes a historical version with no trace. */
+export async function tracePlay(gameId: string, what: string, detail?: unknown, traceId?: string | null): Promise<void> {
+  if (traceId === null) return;
+  const trace = traceId === undefined ? await newestOf(gameId)
+    : recent.get(traceId) ?? (canStore() ? await get<BuildTrace>(traceKey(traceId), gameStore()).catch(() => undefined) : undefined);
+  if (!trace || trace.gameId !== gameId || trace.play.length >= MAX_PLAY) return;
+  keep(trace);
   trace.play.push({ t: since(trace), what, ...(detail === undefined ? {} : { detail }) });
   void persist(trace);
 }

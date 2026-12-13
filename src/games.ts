@@ -4,6 +4,8 @@
  * in My games). A game joins My games when it is made (an idea, a file) or first changed: a demo
  * or a shared game opened only to play doesn't.
  */
+import { create } from 'zustand';
+import { type GameInfo } from './project/myGames';
 import { setFirstPublication } from './hub/visibility';
 import { useStore } from './store';
 import { fade } from './fade';
@@ -22,9 +24,11 @@ import type { Project } from './project/types';
 import { track } from './telemetry';
 import { Autosave } from './project/autosave';
 
+export const useSaveFailure = create<{ kind: 'conflict' | 'storage' | null }>(() => ({kind: null}));
 const saves = new Autosave(
   () => useStore.getState().project,
-  () => useStore.getState().notify("Couldn't save this game. Save it as a file from More before switching.", 'error'),
+  kind => useSaveFailure.setState({ kind }),
+  () => useSaveFailure.setState({ kind: null }),
 );
 
 export function saveNow(): Promise<boolean> {
@@ -179,11 +183,13 @@ export function startAutosave(): () => void {
   pictureGame(useStore.getState().project.id);
   const stopVersions = onBuilt((b) => void keepVersion(b).catch((err) => { track('version-failed'); console.warn('Keeping the version failed', err); }));
   const unsubscribe = useStore.subscribe((state, prev) => {
-    // What happens in play goes in the trace of the game's newest build: its errors, its starts and stops.
+    // Never attribute an older version's play errors to a subsequent build.
+    const historical = state.versionAt && state.versionAt !== state.versions[0]?.id;
+    const traceId = historical ? (state.versions.find(v => v.id === state.versionAt)?.trace ?? null) : undefined;
     if (state.run.errors !== prev.run.errors && state.run.errors.length > prev.run.errors.length) {
-      for (const e of state.run.errors.slice(prev.run.errors.length)) void tracePlay(state.project.id, 'error', e);
+      for (const e of state.run.errors.slice(prev.run.errors.length)) void tracePlay(state.project.id, 'error', e, traceId);
     }
-    if (state.run.state !== prev.run.state && state.projectLoads === prev.projectLoads) void tracePlay(state.project.id, state.run.state);
+    if (state.run.state !== prev.run.state && state.projectLoads === prev.projectLoads) void tracePlay(state.project.id, state.run.state, undefined, traceId);
     // The game started: it is pictured a few times as it plays (not again on coming back from a pause).
     if (state.run.state !== prev.run.state) {
       if (state.run.state === 'running' && prev.run.state !== 'paused') {
@@ -203,7 +209,13 @@ export function startAutosave(): () => void {
     if (state.project === prev.project) return;
     saves.changed();
   });
-  const away = () => void saveNow();
+  const away = (event?: BeforeUnloadEvent) => {
+    void saveNow();
+    if (event && saves.unsaved()) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+  };
   const hidden = () => document.visibilityState === 'hidden' && away();
   window.addEventListener('beforeunload', away);
   document.addEventListener('visibilitychange', hidden);
@@ -365,7 +377,7 @@ export async function copyGame(id: string, open = false): Promise<Project> {
   const s = useStore.getState();
   let game: Project | null;
   if (s.project.id === id) {
-    await saveNow();
+    if (!(await saveNow())) throw new Error('Cannot copy until the current project is saved. Download your changes first.');
     game = useStore.getState().project;
   } else game = await loadGame(id);
   if (!game) throw new Error("That game couldn't be copied.");
@@ -374,7 +386,8 @@ export async function copyGame(id: string, open = false): Promise<Project> {
   const picture = (await thumbsOf([id]).catch(() => ({}) as Record<string, string | null>))[id];
   if (open) {
     const made = await openGame(copy, { keep: true, fresh: false });
-    if (made.id === copy.id && picture) await saveThumb(copy.id, picture).catch(() => undefined);
+    if (made.id !== copy.id) throw new Error('Copy cancelled. Your original is still open.');
+    if (picture) await saveThumb(copy.id, picture).catch(() => undefined);
     return made;
   }
   await saveGame(copy);
@@ -383,19 +396,37 @@ export async function copyGame(id: string, open = false): Promise<Project> {
 }
 
 /** Deletes one of My games. If it is the one in the editor, the newest other game opens there (or an empty one). */
-export async function removeGame(id: string): Promise<void> {
-  const open = useStore.getState().project.id === id;
-  if (open) {
-    // Nothing of it is saved again on the way out.
-    saves.discard();
-  }
+export async function keepConflictCopy() {
+  if (useSaveFailure.getState().kind !== 'conflict') return;
+  flushBlocks();
   await saves.pending();
+  const current = useStore.getState().project;
+  const copy = { ...current, id: uid('p'), title: (current.title || 'Untitled game').slice(0, 48) + ' (recovered)' };
+  if (copy.compiled && copy.compiled.inputHash === inputHash(current)) copy.compiled = { ...copy.compiled, inputHash: inputHash(copy) };
+  await saveGame(copy);
+  if (current !== useStore.getState().project) throw new Error('The copy was saved. Your open project has newer edits.');
+  useStore.getState().setProject(copy);
+  setOpenGameId(copy.id);
+  useStore.getState().closeHome();
+  useStore.getState().notify('Your edits are in a new private copy.', 'info');
+}
+
+export async function removeGame(id: string, card?: GameInfo): Promise<void> {
+  const open = useStore.getState().project.id === id;
+  const wasDirty = open && saves.unsaved();
+  if (open) saves.discard();
+  await saves.pending();
+  try {
+    await deleteGame(id, card);
+  } catch (error) {
+    if (wasDirty && useStore.getState().project.id === id) saves.changed();
+    throw error;
+  }
   setFirstPublication(id, false);
-  await deleteGame(id);
   void deleteVersions(id).catch(() => undefined);
   void deleteTraces(id).catch(() => undefined);
   if (!open) return;
-  const next = (await listGames())[0];
+  const next = (await listGames().catch(() => []))[0];
   const game = next ? await loadGame(next.id) : null;
   useStore.getState().setProject(game ?? blankProject());
   setOpenGameId(useStore.getState().project.id);

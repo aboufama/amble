@@ -1,15 +1,17 @@
+import type { Expansion } from './compiler/expansion';
+import { declinedExpansion } from './project/expansions';
 import { activeWarnings } from './project/problems';
 import { track } from './telemetry';
 import { hasBuild } from './project/world';
 import { publishFirst } from './hub/visibility';
 import { compileNeedsRequest, compileProject, inputHash, NO_ACCOUNT, piecesToWrite, WORLD_AIM, type BuildPreview, type CompileOptions } from './compiler/compile';
 import { startersGuide } from './compiler/starters';
-import { pageRules, writeAhead } from './compiler/pageBuild';
+import { pageBrief, writeAhead } from './compiler/pageBuild';
 import { pageNotes, type Ahead } from './compiler/page';
 import { drawModels } from './player/modelFrame';
 import { modelKey } from './player/pageFrame';
 import { projectFreedom } from './compiler/codegen';
-import { isDisabled, oneLine, topBlocks } from './compiler/serialize';
+import { changeLine, isDisabled, oneLine, topBlocks } from './compiler/serialize';
 import { AiError, effectiveSettings, resolveTransport } from './compiler/openai';
 import { harness } from './compiler/harness';
 import { askFirst, askPlayer } from './asking';
@@ -343,7 +345,7 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
               traceEvent('writing ahead', questions.map((q) => q.ask));
               const writing = writeAhead({
                 idea: idea!,
-                rules: pageRules(project),
+                ...pageBrief(project),
                 questions: questions.map((q) => q.ask),
                 transport: t,
                 settings: effectiveSettings(store.settings, t),
@@ -418,6 +420,7 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
   const made = instant ? null : buildWords(building, idea);
   const wish = lastWish && made?.before === lastWish.before ? lastWish : null;
   if (wish) lastWish = null;
+  let proposed: Expansion | undefined;
   const done = (compiled: CompiledGame, wrote = true) => {
     if (wrote && controller?.signal.aborted) throw new DOMException('Stopped', 'AbortError');
     // Another project was opened meanwhile: this build was for the one before.
@@ -440,6 +443,9 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
     else if (useStore.getState().run.state !== 'running') previewProject(useStore.getState().project, true);
     if (!editedDuringBuild) {
       const built = useStore.getState().project;
+      if (wrote && proposed && useStore.getState().projectLoads === loads && !declinedExpansion(built.id, proposed)) {
+        useStore.getState().setExpansion(proposed);
+      }
       void publishFirst(built, async () => {
         const picture = await player?.cover();
         return useStore.getState().project.id === built.id ? picture ?? null : null;
@@ -459,6 +465,7 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
         answers,
         starters,
         ahead,
+        onExpansion: wish && !wish.aim ? kind => { proposed = kind; } : undefined,
         onModels: is3d(project) ? streamModels : undefined,
         aim: made?.aimAt,
         onProgress: instant
@@ -810,7 +817,7 @@ export function hasGameLine(project: Project): boolean {
  * it: the compiler sees the whole game it wrote and changes what the wish needs.
  */
 export function addWish(words: string, aim: string | null = useStore.getState().aim): void {
-  const said = words.trim().replace(/\s+/g, ' ');
+  const said = is3d(useStore.getState().project) ? changeLine(words) : words.trim().replace(/\s+/g, ' ');
   if (!said) return;
   flushBlocks();
   const store = useStore.getState();

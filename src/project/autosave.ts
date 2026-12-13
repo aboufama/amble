@@ -1,5 +1,5 @@
 import { track } from '../telemetry';
-import { gameLike, hasGame, saveGame } from './myGames';
+import { GameConflict, gameLike, hasGame, saveGame } from './myGames';
 import { dropAllTraces } from './traces';
 import type { Project } from './types';
 
@@ -11,7 +11,17 @@ export class Autosave {
   private timer?: number;
   private writing = Promise.resolve(true);
 
-  constructor(private current: () => Project, private onFailure: () => void) {}
+  private pendingWrites = 0;
+  private problem: 'conflict' | 'storage' | null = null;
+  constructor(private current: () => Project, private onFailure: (kind: 'storage' | 'conflict') => void,
+    private onRecovered: () => void = () => {}) {}
+
+  unsaved() { return this.dirty || this.pendingWrites > 0 || !!this.problem; }
+
+  private clearFailure() {
+    if (this.problem) this.onRecovered();
+    this.problem = null;
+  }
 
   private remember(project: Project) {
     this.saved = JSON.stringify(project);
@@ -21,6 +31,7 @@ export class Autosave {
   opened(project: Project) {
     this.discard();
     this.remember(project);
+    this.clearFailure();
     this.writing = Promise.resolve(true);
   }
 
@@ -45,6 +56,7 @@ export class Autosave {
     this.discard();
     const project = this.current();
     const started = performance.now();
+    this.pendingWrites++;
     this.writing = this.writing.then(async () => {
       try {
         if (JSON.stringify(project) === this.saved) return true;
@@ -52,7 +64,8 @@ export class Autosave {
         if (gameLike(project) === this.like && !(await hasGame(project.id))) return true;
         try {
           await saveGame(project);
-        } catch {
+        } catch (e) {
+          if (e instanceof GameConflict) throw e;
           track('save-retry');
           await dropAllTraces().catch(() => undefined);
           await saveGame(project);
@@ -64,9 +77,14 @@ export class Autosave {
         console.warn('Saving the game failed', error);
         this.dirty = true;
         track('save-failed', Math.round(performance.now() - started), true);
-        this.onFailure();
+        this.problem = error instanceof GameConflict ? 'conflict' : 'storage';
+        this.onFailure(this.problem);
         return false;
       }
+    }).then(ok => {
+      this.pendingWrites--;
+      if (ok && !this.dirty && !this.pendingWrites) this.clearFailure();
+      return ok;
     });
     return this.writing;
   }

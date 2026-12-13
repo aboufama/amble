@@ -3,6 +3,8 @@
  * hidden player, with a few keys pressed the way a player would, and every error or warning it
  * reports is returned, so the code can be fixed before anyone presses the green flag.
  */
+import { gameCheck, runGameCheck } from './gameCheck';
+import { checkTitleMenu } from './menuTrial';
 import { track } from '../telemetry';
 import { PlayerHost } from '../player/host';
 import { buildRunPackage } from '../player/package';
@@ -48,7 +50,9 @@ export async function trialRun(project: Project, seconds: number, signal?: Abort
   });
   try {
     host.silent = true;
-    host.load(buildRunPackage(project), true);
+    const pkg = buildRunPackage(project);
+    const simulated = pkg.runtime === 'canvas';
+    host.load(pkg, true, simulated ? seconds : undefined);
     // Wait for the engine to load the game (at most a few seconds), then play.
     const deadline = performance.now() + 8000;
     while (!loaded && !problems.size && performance.now() < deadline && !signal?.aborted) await pause(100);
@@ -57,7 +61,7 @@ export async function trialRun(project: Project, seconds: number, signal?: Abort
       problems.add(TRIAL_TIMEOUT);
     }
     const end = performance.now() + seconds * 1000;
-    for (let i = 0; loaded && performance.now() < end && !signal?.aborted; i++) {
+    for (let i = 0; !simulated && loaded && performance.now() < end && !signal?.aborted; i++) {
       const [key, code] = KEYS[i % KEYS.length];
       host.key('down', key, code);
       await pause(220);
@@ -79,7 +83,7 @@ export async function trialRun(project: Project, seconds: number, signal?: Abort
  * fire held, and what it reports as wrong is returned, each with its line ("[line 12]") when it has
  * one. Errors only: a warning is not a reason to hold a game back.
  */
-export async function pageTrial(page: string, signal?: AbortSignal, ms = 2600, warnings?: Set<string>): Promise<string[]> {
+export async function pageTrial(page: string, signal?: AbortSignal, ms = 2600, warnings?: Set<string>, newMenu = false): Promise<string[]> {
   if (typeof document === 'undefined' || /jsdom/i.test(navigator.userAgent)) return [];
   const started = performance.now();
   const box = document.createElement('div');
@@ -101,6 +105,12 @@ export async function pageTrial(page: string, signal?: AbortSignal, ms = 2600, w
   });
   host.fast = TRIAL_SPEED;
   try {
+    if (newMenu || /<[a-z][^>]*\sdata-amble-menu(?=[\s=>])/i.test(page)) {
+      page += `<script>window.addEventListener("load", (${checkTitleMenu.toString()}));</script>`;
+    }
+    if (gameCheck(page)) {
+      page += `<script>window.addEventListener("load", (${runGameCheck.toString()}), {once:true});</script>`;
+    }
     host.load({ mode: '3d', title: '', targets: [], page }, true);
     for (let waited = 0; !loaded && !problems.length && waited < 8000 && !signal?.aborted; waited += 100) await pause(100);
     if (!loaded && !problems.length && !signal?.aborted) problems.push('The page never finished loading.');

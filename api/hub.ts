@@ -281,14 +281,19 @@ async function latestIndex(store: HubStore, now = Date.now()): Promise<{ index: 
 }
 
 /** Reads the index, changes it and writes it, again on a fresh copy if another server changed it meanwhile. */
-async function writeIndex<T>(store: HubStore, change: (index: HubIndex) => T): Promise<T> {
+async function writeIndex<T>(store: HubStore, change: (index: HubIndex) => T, signal: AbortSignal): Promise<T> {
   for (let attempt = 0; ; attempt++) {
+    signal.throwIfAborted();
     const { index, etag } = await latestIndex(store);
+    // A batch may have timed out during the read or a contention backoff.
+    // Don't start another write after the caller has removed an unlisted project's files.
+    signal.throwIfAborted();
     const out = change(index);
     const json = JSON.stringify(index);
     try {
       // (No list yet: it is made only if there is still none. A list that merely couldn't be found must never be replaced by a new, empty one.)
       const made = await store.write(INDEX, new TextEncoder().encode(json), 'application/json', etag ?? NEW);
+      signal.throwIfAborted();
       pending.delete(store);
       if (typeof made === 'string') lastWritten.set(store, { json, etag: made, at: Date.now() });
       else lastWritten.delete(store);
@@ -334,6 +339,7 @@ function updateIndex<T>(store: HubStore, change: (index: HubIndex) => T): Promis
         try {
           // (On a fresh copy every change is made again: the results of the last try are the ones that count.)
           let late: ReturnType<typeof setTimeout> | undefined;
+          const timeout = new AbortController();
           const outs = await Promise.race([
             writeIndex(store, (index) =>
               jobs.map((job) => {
@@ -343,8 +349,14 @@ function updateIndex<T>(store: HubStore, change: (index: HubIndex) => T): Promis
                   return { err };
                 }
               }),
+              timeout.signal,
             ),
-            new Promise<never>((_resolve, reject) => (late = setTimeout(() => reject(new Error('it took too long')), BATCH_MS))),
+            new Promise<never>((_resolve, reject) => {
+              late = setTimeout(() => {
+                timeout.abort();
+                reject(new Error('it took too long'));
+              }, BATCH_MS);
+            }),
           ]).finally(() => clearTimeout(late));
           jobs.forEach((job, i) => ('err' in outs[i] ? job.reject(outs[i].err) : job.resolve(outs[i].out)));
         } catch (err) {
@@ -544,7 +556,7 @@ export async function handleHubApi(request: Request, opts: HubOptions): Promise<
   const route = hubPath(request);
   if (route === null) return fail(404, 'Not found.');
   const store = opts.store;
-  if (!store) return fail(503, "This site doesn't have a hub yet.");
+  if (!store) return json(503, { error: { message: "This site doesn't have a hub yet." } }, { 'x-amble-gallery': 'disabled' });
   const [id, part, ...rest] = route ? route.split('/') : [];
   // "like/<game>": a like (POST) or taking it back (DELETE).
   const liking = id === 'like' && part !== undefined && !rest.length && LIKEABLE.test(part);

@@ -6,6 +6,17 @@ let seq = 0;
 let item = 0;
 let build: string | undefined;
 let recording = false;
+let recordingDeadline = 0;
+let stopTimer: number | undefined;
+let authDeadline = Infinity;
+let upload: AbortController | undefined;
+export function accountExpiry(expires?: number) {
+  authDeadline = expires ?? Infinity;
+  if (recording && recordingDeadline > authDeadline) setRecording(false);
+}
+export function stopRecording() {
+  if (recording) setRecording(false);
+}
 let timer: number | undefined;
 const queue: object[] = [];
 let lost = 0;
@@ -14,18 +25,26 @@ let blockedUntil = 0;
 let epoch = 0;
 let queuedChars = 0;
 type Metrics = Partial<Record<'call'|'status'|'duration'|'first'|'chars'|'input'|'output'|'reasoning'|'micros'|'failed', number>>;
-export const isRecording = () => recording;
+export const isRecording = () => recording && Date.now() < recordingDeadline;
+export function subscribeRecording(sync: () => void) {
+  window.addEventListener('amble-recording', sync);
+  return () => window.removeEventListener('amble-recording', sync);
+}
 export function setRecording(on: boolean) {
   epoch++;
-  recording = on;
-  track(on ? 'record' : 'end-recording', undefined, true);
+  clearTimeout(stopTimer);
+  upload?.abort();
+  recordingDeadline = on ? Math.min(Date.now() + 15 * 60_000, authDeadline) : 0;
+  recording = on && recordingDeadline > Date.now();
+  if (recording) stopTimer = window.setTimeout(stopRecording, recordingDeadline - Date.now());
+  track(recording ? 'record' : 'end-recording', undefined, true);
   window.dispatchEvent(new Event('amble-recording'));
 }
 export const traceHeaders = (call?: number): Record<string, string> => enabled ? { 'x-amble-session': session, 'x-amble-build': build ?? '', ...(call ? { 'x-amble-call': String(call) } : {}) } : {};
-const send = async (data: object) => {
+const send = async (data: object, cancel?: AbortSignal) => {
   try {
     const res = await fetch('/api/events', { method: 'POST', headers: { 'content-type': 'application/json', 'x-amble-events': '1' },
-      credentials: 'omit', signal: AbortSignal.timeout(10_000), keepalive: true, referrerPolicy: 'no-referrer', body: JSON.stringify({ session, ...data }) });
+      credentials: 'omit', signal: cancel ? AbortSignal.any([cancel, AbortSignal.timeout(10_000)]) : AbortSignal.timeout(10_000), keepalive: !cancel, referrerPolicy: 'no-referrer', body: JSON.stringify({ session, ...data }) });
     if (res.status === 429) blockedUntil = Date.now() + 60_000;
     return res.ok;
   } catch { return false; }
@@ -91,7 +110,7 @@ export function traceBuild(id?: string) { build = id; }
 // transport so large generated pages don't truncate a single log line.
 let sending = Promise.resolve();
 export function record(kind: typeof details[number], data: unknown, trace = build, version?: string) {
-  if (!enabled || !recording) return;
+  if (!enabled || !isRecording()) return;
   let text: string;
   try {
     text = JSON.stringify(data, (key, value) => /^(apiKey|authorization|cookie|token|password|secret)$/i.test(key) ? undefined : value)
@@ -107,9 +126,11 @@ export function record(kind: typeof details[number], data: unknown, trace = buil
   const id = ++item;
   const total = Math.ceil(text.length / 7000);
   sending = sending.then(async () => {
-    for (let part = 0; part < total && recording && generation === epoch; part++) {
-      const success = await send({ record: true, kind, build: trace, version, item: id, part, total, text: text.slice(part * 7000, (part + 1) * 7000) });
-      if (!success) {
+    for (let part = 0; part < total && isRecording() && generation === epoch; part++) {
+      upload = new AbortController();
+      const success = await send({ record: true, kind, build: trace, version, item: id, part, total, text: text.slice(part * 7000, (part + 1) * 7000) }, upload.signal);
+      upload = undefined;
+      if (!success && generation === epoch) {
         window.dispatchEvent(new Event('amble-recording-error'));
         break;
       }
@@ -156,7 +177,7 @@ export function startEvents() {
   window.addEventListener('error', e => fault(e.message, e.lineno));
   window.addEventListener('unhandledrejection', e => { track('unhandled'); fault(String(e.reason)); });
   document.addEventListener('visibilitychange', () => track(document.hidden ? 'hidden' : 'visible', undefined, document.hidden));
-  window.addEventListener('pagehide', () => track('page-hide', undefined, true));
+  window.addEventListener('pagehide', () => { stopRecording(); track('page-hide', undefined, true); });
   window.addEventListener('pageshow', () => track('page-show'));
   window.addEventListener('online', () => track('online'));
   window.addEventListener('offline', () => track('offline'));

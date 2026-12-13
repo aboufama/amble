@@ -85,7 +85,7 @@ export const STAGE_HEIGHT = 360;
 
 /** Messages the editor sends to the player. */
 export type ToPlayer =
-  | { type: 'load'; pkg: RunPackage; start: boolean }
+  | { type: 'load'; pkg: RunPackage; start: boolean; trialSeconds?: number }
   | { type: 'greenFlag' }
   | { type: 'stop' }
   | { type: 'key'; phase: 'down' | 'up'; key: string; code: string }

@@ -114,8 +114,7 @@ export class Stage {
   hint(text: string) { this.resources.ui.showHint(text); }
   end(text: string) {
     this.ended = true;
-    this.resources.ui.showHint(null);
-    this.resources.ui.showBanner(text, 'Enter to play again');
+    this.resources.ui.showBanner(text);
   }
   tone(hz: number, seconds?: number) { this.resources.tone(hz, seconds); }
   burst(body: Body) {

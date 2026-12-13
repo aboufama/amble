@@ -58,7 +58,7 @@ const SPRITE_ONLY = new Set(['addPhysics', 'animate', 'applyForce', 'applyImpuls
 const SOUND_CALLS = new Set(['playSound', 'playSoundUntilDone', 'music']);
 const SPRITE_CALLS = new Set(['find', 'findAll', 'spawn', 'count']);
 
-function patternNames(p: AnyNode | null | undefined, out: Set<string>): void {
+export function patternNames(p: AnyNode | null | undefined, out: Set<string>): void {
   if (!p) return;
   switch (p.type) {
     case 'Identifier':
@@ -80,7 +80,7 @@ function patternNames(p: AnyNode | null | undefined, out: Set<string>): void {
 }
 
 /** Is this Identifier a reference to a variable (not a property name, label or key)? */
-function isReference(id: AnyNode, parent: AnyNode | undefined): boolean {
+export function isReference(id: AnyNode, parent: AnyNode | undefined): boolean {
   if (!parent) return true;
   switch (parent.type) {
     case 'MemberExpression':

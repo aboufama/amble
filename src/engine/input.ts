@@ -79,7 +79,7 @@ export class Input {
   private wantPointerLock = false;
   private cleanup: Array<() => void> = [];
 
-  constructor(private readonly canvas: HTMLCanvasElement) {
+  constructor(private readonly canvas: HTMLCanvasElement, private readonly onEnter?: () => boolean) {
     const on = <K extends keyof WindowEventMap>(target: Window | HTMLElement | Document, type: K, fn: (e: WindowEventMap[K]) => void, opts?: AddEventListenerOptions) => {
       target.addEventListener(type, fn as EventListener, opts);
       this.cleanup.push(() => target.removeEventListener(type, fn as EventListener, opts));
@@ -139,6 +139,8 @@ export class Input {
     const key = normalizeKey(name);
     if (this.down.has(key)) return;
     this.down.add(key);
+    // Native and editor-forwarded presses share the same repeat guard.
+    if (key === 'enter' && this.onEnter?.()) return;
     this.pressedQueue.push(key);
   }
 

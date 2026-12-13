@@ -1,4 +1,4 @@
-import { apiFetch } from '../telemetry';
+import { accountExpiry, apiFetch, stopRecording } from '../telemetry';
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
@@ -10,11 +10,19 @@ import { Modal } from './Dialogs';
 import { Key } from './Keys';
 import './account.css';
 
-type Account = { name: string; backups: { id: string; title: string; savedAt: number }[] };
+type Account = { name: string; expires?: number; backups: { id: string; title: string; savedAt: number }[] };
 const useSession = create<{ account: Account | null }>(() => ({ account: null }));
 const staticSite = typeof location !== 'undefined' && location.hostname === 'aboufama.github.io';
 const local = typeof location !== 'undefined' && ['localhost', '127.0.0.1'].includes(location.hostname);
 let revision = 0;
+const sessionChange = 'amble:account-changed';
+useSession.subscribe(({ account }, before) => {
+  if (before.account?.name !== account?.name) stopRecording();
+  accountExpiry(account?.expires);
+});
+function notifyOtherTabs() {
+  try { localStorage.setItem(sessionChange, crypto.randomUUID()); } catch { /* Storage is optional. */ }
+}
 
 async function request(action: string, body?: Blob | string, id?: string) {
   const url = new URL('/api/account', location.origin);
@@ -25,7 +33,7 @@ async function request(action: string, body?: Blob | string, id?: string) {
     headers: { 'x-amble-account': '1', 'x-amble-owner': useSession.getState().account?.name ?? '' }, body,
   });
   if (!res.ok) {
-    if (res.status === 401) useSession.setState({ account: null });
+    if (res.status === 401) { stopRecording(); useSession.setState({ account: null }); }
     const info = await res.json().catch(() => null);
     throw new Error(info?.error || "Couldn't reach your account. Try again.");
   }
@@ -43,10 +51,16 @@ export function AccountButton({ home = false }: { home?: boolean }) {
   const setDialog = useStore(s => s.setDialog);
   useEffect(() => {
     if (home || staticSite) return;
-    const check = () => void refresh().catch(() => undefined);
+    const check = () => void refresh().catch(stopRecording);
+    const changed = (event: StorageEvent) => {
+      if (event.key !== sessionChange) return;
+      stopRecording();
+      check();
+    };
+    window.addEventListener('storage', changed);
     check();
     window.addEventListener('focus', check);
-    return () => window.removeEventListener('focus', check);
+    return () => { window.removeEventListener('focus', check); window.removeEventListener('storage', changed); };
   }, [home]);
   if (staticSite) return null;
   return (
@@ -70,7 +84,7 @@ export function AccountDialog() {
   const [deleting, setDeleting] = useState('');
   const close = () => useStore.getState().setDialog(null);
   useEffect(() => {
-    if (account) void saveNow().then(listGames).then(setGames);
+    if (account) void saveNow().then(listGames).then(setGames).catch(() => setError("Couldn’t read the projects in this browser."));
   }, [account]);
   const run = async (action: () => Promise<void>) => {
     if (busy) return;
@@ -83,7 +97,10 @@ export function AccountDialog() {
     finally { setBusy(false); }
   };
   const update = async (action: string, body?: Blob | string, id?: string) => {
+    const identityChange = action === 'logout' || action === 'verify';
+    if (identityChange) stopRecording();
     const data = await (await request(action, body, id)).json();
+    if (identityChange) notifyOtherTabs();
     revision++;
     useSession.setState({ account: data });
   };

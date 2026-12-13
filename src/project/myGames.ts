@@ -6,7 +6,8 @@
  * In IndexedDB (big data URLs fit there): the list ("amble:games"), each game ("amble:game:<id>"),
  * and each game's picture ("amble:thumb:<id>"). The open game's id is in localStorage.
  */
-import { createStore, del, delMany, get, getMany, set, update, type UseStore } from 'idb-keyval';
+import { createStore, del, get, getMany, set, type UseStore } from 'idb-keyval';
+import { uid } from './ids';
 import { isProject } from './persistence';
 import { migrateProject } from './migrate';
 import { hasBuild } from './world';
@@ -20,6 +21,7 @@ export interface GameInfo {
   updatedAt: number;
   /** Older library entries are checked when the user opens them. */
   playable?: boolean;
+  revision?: string;
 }
 
 const LIST = 'amble:games';
@@ -33,6 +35,7 @@ let store: UseStore | undefined;
 /** Tests use their own store; the page uses idb-keyval's own (where the old save is). */
 export function useGameStore(s: UseStore | undefined): void {
   store = s;
+  revisions.clear();
 }
 /** The store games are kept in (versions.ts keeps each game's versions beside them). */
 export function gameStore(): UseStore | undefined {
@@ -40,13 +43,17 @@ export function gameStore(): UseStore | undefined {
 }
 export { createStore };
 
+// The revision is local storage metadata. Never take it from a file or public game.
+// A list refresh must not advance the revision of an open editor in this tab.
+const revisions = new Map<string, string>();
+const revisionOf = (info?: GameInfo) => info && (info.revision ?? 'legacy-' + info.updatedAt);
+export class GameConflict extends Error {
+  constructor() { super('Another tab changed or deleted this project. Save a separate copy to keep your edits.'); }
+}
+
 export async function listGames(): Promise<GameInfo[]> {
-  try {
-    const all = (await get<GameInfo[]>(LIST, store)) ?? [];
-    return [...all].sort((a, b) => b.updatedAt - a.updatedAt);
-  } catch {
-    return [];
-  }
+  const all = (await get<GameInfo[]>(LIST, store)) ?? [];
+  return [...all].sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 export async function hasGame(id: string): Promise<boolean> {
@@ -55,34 +62,57 @@ export async function hasGame(id: string): Promise<boolean> {
 
 export async function loadGame(id: string): Promise<Project | null> {
   try {
-    const p = await get<Project>(gameKey(id), store);
-    return p && isProject(p) ? migrateProject(p) : null;
+    const [p, all] = await getMany([gameKey(id), LIST], store) as [Project | undefined, GameInfo[] | undefined];
+    if (!p || !isProject(p)) return null;
+    const rev = revisionOf(all?.find(info => info.id === id));
+    if (rev) revisions.set(id, rev);
+    return migrateProject(p);
   } catch {
     return null;
   }
 }
 
-/** Saves the game, and puts it in the list if it isn't there yet. */
-export async function saveGame(project: Project, now = Date.now()): Promise<void> {
-  await set(gameKey(project.id), project, store);
-  await update<GameInfo[]>(
-    LIST,
-    (all = []) => {
-      const title = project.title.trim() || 'Untitled game';
-      const playable = hasBuild(project);
-      const at = all.findIndex((g) => g.id === project.id);
-      if (at < 0) return [...all, { id: project.id, title, playable, createdAt: now, updatedAt: now }];
-      const next = [...all];
-      next[at] = { ...next[at], title, playable, updatedAt: now };
-      return next;
-    },
-    store,
-  );
+// Use the same store as idb-keyval. Check and commit the index and payload together.
+let defaultStore: UseStore | undefined;
+function mutate(id: string, expected: string | undefined, project?: Project, now = Date.now()) {
+  const use = store ?? (defaultStore ??= createStore('keyval-store', 'keyval'));
+  const revision = uid('r');
+  return use('readwrite', db => new Promise<void>((resolve, reject) => {
+    const tx = db.transaction;
+    tx.oncomplete = () => {
+      if (project) revisions.set(id, revision);
+      else revisions.delete(id);
+      resolve();
+    };
+    tx.onabort = () => reject(tx.error ?? new Error('Storage write aborted.'));
+    const getList = db.get(LIST);
+    getList.onsuccess = () => {
+      try {
+        const list: GameInfo[] = getList.result ?? [];
+        const at = list.findIndex(g => g.id === id);
+        if (revisionOf(list[at]) !== expected) throw new GameConflict();
+        if (project) {
+          const info: GameInfo = { id, title: project.title.trim() || 'Untitled game', playable: hasBuild(project),
+            createdAt: list[at]?.createdAt ?? now, updatedAt: now, revision };
+          db.put(project, gameKey(id));
+          list[at < 0 ? list.length : at] = info;
+        } else {
+          if (at >= 0) list.splice(at, 1);
+          db.delete(gameKey(id));
+          db.delete(thumbKey(id));
+        }
+        db.put(list, LIST);
+      } catch (error) { tx.abort(); reject(error); }
+    };
+  }));
 }
 
-export async function deleteGame(id: string): Promise<void> {
-  await update<GameInfo[]>(LIST, (all = []) => all.filter((g) => g.id !== id), store);
-  await delMany([gameKey(id), thumbKey(id)], store);
+export function saveGame(project: Project, now = Date.now()): Promise<void> {
+  return mutate(project.id, revisions.get(project.id), project, now);
+}
+
+export function deleteGame(id: string, card?: GameInfo): Promise<void> {
+  return mutate(id, card ? revisionOf(card) : revisions.get(id));
 }
 
 export async function saveThumb(id: string, dataUrl: string): Promise<void> {
@@ -138,7 +168,7 @@ export async function loadStartingGame(): Promise<Project | null> {
   const open = openGameId();
   const game = open ? await loadGame(open) : null;
   if (game) return game;
-  for (const g of await listGames()) {
+  for (const g of await listGames().catch(() => [])) {
     const newest = await loadGame(g.id);
     if (newest) {
       setOpenGameId(newest.id);

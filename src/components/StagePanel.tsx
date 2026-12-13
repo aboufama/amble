@@ -1,3 +1,5 @@
+import { expansions, type Expansion } from '../compiler/expansion';
+import { declineExpansion } from '../project/expansions';
 import { track, record } from '../telemetry';
 import { hasBuild } from '../project/world';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -175,6 +177,18 @@ export function WishBox({ busy, make = false }: { busy: boolean; make?: boolean 
   const inputRef = useRef<HTMLInputElement>(null);
   const world = useMemo(() => Boolean(aim && map.some((c) => c.world && c.name === aim)), [aim, map]);
   const building = useStore((s) => s.wish);
+  const proposal = useStore((s) => s.expansion);
+  const decide = (kind: Expansion, accept: boolean) => {
+    const state = useStore.getState();
+    if (state.expansion !== kind || state.compile.status === 'running') return;
+    state.setExpansion(null);
+    track(accept ? 'expansion-accepted' : 'expansion-declined');
+    if (accept) addWish(expansions[kind].wish, null);
+    else {
+      declineExpansion(state.project.id, kind);
+      inputRef.current?.focus({ preventScroll: true });
+    }
+  };
   // Questions about a new game are open (what it looks like, then the rest): changes wait for the answers.
   const answering = useStore((s) => Boolean(s.look || (s.ask?.first && !s.ask.done)));
   const [nudge, setNudge] = useState(false);
@@ -218,6 +232,13 @@ export function WishBox({ busy, make = false }: { busy: boolean; make?: boolean 
   }, [aim]);
   return (
     <div className="change-bar">
+      {proposal && !make && !busy && !answering && !aim && !wish && (
+        <div className="change-next expansion" role="group" aria-label="Suggested change">
+          <span aria-live="polite">{expansions[proposal].question}</span>
+          <button type="button" onClick={() => decide(proposal, true)}>{expansions[proposal].action}</button>
+          <button type="button" onClick={() => decide(proposal, false)}>No thanks</button>
+        </div>
+      )}
       <form
         className={`wish-box composer ${aim ? 'aimed' : ''} ${nudge ? 'shake' : ''} ${busy ? 'busy' : ''}`}
         onSubmit={(e) => {
@@ -254,7 +275,7 @@ export function WishBox({ busy, make = false }: { busy: boolean; make?: boolean 
           placeholder={answering ? 'Answer the questions above first' : busy ? (building?.aim ? `Changing ${building.aim}…` : building ? 'Changing your game…' : 'Making your game…') : nudge ? (make ? 'Type your game idea first' : 'Type a change first') : make ? 'What do you want to make?' : aim ? (world ? 'Change the world…' : `Change ${aim}…`) : 'Change something…'}
           aria-label={make ? 'What do you want to make?' : aim ? `Change ${aim}` : 'Change something in the game'}
           className="composer-input"
-          maxLength={300}
+          maxLength={1600}
           disabled={busy || answering}
         />
         <button className="composer-send" type="submit" disabled={busy || answering}>

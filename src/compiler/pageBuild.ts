@@ -14,8 +14,16 @@ import { DIAL_STOPS, projectDial, projectStyle } from '../project/controls';
 import { piecesInUse, planProject, removedPageRules } from './plan';
 import { harness } from './harness';
 import { answersGuide } from './ask';
-import { aheadGuide, answersChange, applyEdits, checkPage, editUser, EDIT_SYSTEM, mendPage, PAGE_SYSTEM, pageNotes, pageOf, pageUser, parseEdits, readPage, watchPage, type Ahead, type PageInfo } from './page';
+import { aheadGuide, answersChange, applyEdits, checkPage, editUser, editSystem, EDIT_SYSTEM, mendPage, PAGE_SYSTEM, ADVANCED_PAGE_SYSTEM, pageNotes, pageOf, pageUser, parseEdits, readPage, watchPage, type Ahead, type PageInfo } from './page';
 import { traceEvent } from '../project/traces';
+import { isPolish, polishFocus, polishRegression, runtimeGuide } from './quality';
+import { gameCheck } from './gameCheck';
+import { expansionChoices, expansionGuide, readExpansion, type Expansion } from './expansion';
+import { asksForUI } from './gameUI';
+import { dialogueGuide } from './dialogue';
+import { designHistory } from './gameUI';
+import { expandSelection, pageContext, type PageContext } from './pageContext';
+import { rangePatch, RANGE_RULES } from './pageRanges';
 import { pageTrial } from './trial';
 import type { PieceRequest } from './codegen';
 import type { CompileOptions } from './compile';
@@ -40,9 +48,18 @@ export interface PageBuild {
 }
 
 // Keep speculative and normal builds on the same brief. The dial also forms part of the game piece key.
-export function pageRules(project: Project, pieces = piecesInUse(planProject(project))): string[] {
+export function pageBrief(project: Project, pieces = piecesInUse(planProject(project))) {
+  const others = pieces.filter(r => r.kind !== 'game');
+  // Style is still passed verbatim to the artist. Its vocabulary should
+  // not trigger a tool reference or a change to the requested game UI.
+  const requests = others.filter(r => !r.block.startsWith('art style:')).map(r => r.words);
   const size = DIAL_STOPS[projectDial(project)];
-  return [`Use the author’s exact title for <title> and in the game: ${JSON.stringify(project.title)}`, `Size: ${size.label}. ${size.hint}`, styleDirection(projectStyle(project)), ...pieces.filter((r) => r.kind !== 'game').map((r) => r.words)];
+  const rules = [`Use the author’s exact title for <title> and in the game: ${JSON.stringify(project.title)}`, `Size: ${size.label}. ${size.hint}`, styleDirection(projectStyle(project)), ...others.map(r => r.words)];
+  return { rules, requests };
+}
+
+export function pageRules(project: Project, pieces = piecesInUse(planProject(project))): string[] {
+  return pageBrief(project, pieces).rules;
 }
 
 /** How many times a page with something wrong is sent back to be put right before it is given up on. */
@@ -53,6 +70,13 @@ const AHEAD_WORTH = 0.25;
 
 /** How long a page usually is, in characters: for the progress bar. */
 const USUAL = 30_000;
+
+export function pageWriter(requests: readonly (string | undefined)[]) {
+  const tools = runtimeGuide(requests.join(' '));
+  // An effect request must not silently change the game's menu or controls.
+  const system = asksForUI(requests) ? ADVANCED_PAGE_SYSTEM : PAGE_SYSTEM;
+  return system + tools + dialogueGuide(requests);
+}
 
 export async function buildPageGame(project: Project, opts: CompileOptions, b: PageBuild): Promise<CompiledGame> {
   const previous = b.fresh ? null : b.previous;
@@ -120,6 +144,18 @@ export async function buildPageGame(project: Project, opts: CompileOptions, b: P
   const model = settings.model;
   const writing = (chars: number) => opts.onProgress?.({ stage: 'writing', message: 'Compiling', chars: Math.round((chars / USUAL) * 14_000) });
 
+  const priorWords = b.inUse.filter(r => known.has(r.key)).map(r => r.words);
+  const polish = !whole && !removed.length && !fixing && added.length && added.every(r => isPolish(r.words))
+    ? polishFocus(priorWords) : null;
+  // Choosing the art direction during creation isn't a previous edit.
+  const authored = b.inUse.filter(r => known.has(r.key) && (r.kind === 'game' || (r.kind === 'rule' && r.block.startsWith('rule:')))).map(r => r.words);
+  let proposal: Expansion | undefined;
+  const contract = (polish || fixing) && gameCheck(had);
+  const guard = (page: string) => {
+    if (contract && gameCheck(page) !== contract) return 'Keep the original window.ambleCheck unchanged. Fix the gameplay instead.';
+    return polish ? polishRegression(had, page) : undefined;
+  };
+
   /** Edits to a page, made (a change, or a fix), and what the editor reads from the page kept whole. */
   const change = async (page: string, ask: { changes: string[]; aim?: string; problems?: string[] }): Promise<string> => {
     const { page: next, mended } = mendPage(page, await edit(page, ask));
@@ -127,7 +163,50 @@ export async function buildPageGame(project: Project, opts: CompileOptions, b: P
     return next;
   };
   const edit = async (page: string, ask: { changes: string[]; aim?: string; problems?: string[] }): Promise<string> => {
-    const send = (user: string) => chatText(t, { model, system: EDIT_SYSTEM, user: styleDirection(projectStyle(project)) + '\n' + user, name: 'amble_page_edit', reasoningEffort: 'low', kind: 'code', signal: opts.signal, onProgress: (p) => writing(USUAL * 0.3 + p.chars * 2) });
+    const requested = [ask.aim, ...ask.changes, ...(ask.problems ?? [])].filter(Boolean).join('\n');
+    const guide = runtimeGuide(requested, page) + (ask.problems ? '' : dialogueGuide(ask.changes));
+    const choices = opts.onExpansion && !whole && !removed.length && !ask.problems && !ask.aim
+      ? expansionChoices(authored, ask.changes) : [];
+    const send = async (user: string, system = EDIT_SYSTEM) => {
+      const raw = await chatText(t, { model, system: system + guide + expansionGuide(choices), user: polish ? user + polish.instruction : styleDirection(projectStyle(project)) + '\n' + user, name: 'amble_page_edit', reasoningEffort: 'low', kind: 'code', signal: opts.signal, onProgress: (p) => writing(USUAL * 0.3 + p.chars * 2) });
+      if (!choices.length) return raw;
+      const result = readExpansion(raw, choices);
+      proposal = result.offer;
+      return result.text;
+    };
+    // Number larger pages where copying long FIND blocks dominates the response.
+    // Keep retrying against the unchanged input. A failed batch is never a starting point.
+    if (page.length >= 20_000 && page.split('\n', 12).length === 12) {
+      const previousRules = designHistory(priorWords.filter(rule => !isPolish(rule)));
+      const reminder = previousRules ? 'Previous requests for context, newest change takes precedence:\n' + previousRules + '\n' : '';
+      const query = requested + ' ' + (polish?.query ?? '');
+      let guidance = '';
+      // One explicit expansion is allowed in addition to two actual patch attempts.
+      let limit = 2;
+      let expanded: PageContext | undefined;
+      for (let attempt = 0; attempt < limit; attempt++) {
+        const context: PageContext = (attempt === 1 ? expanded : undefined) ?? pageContext(page, query, attempt ? (page.length < 400_000 ? Infinity : 110_000) : 32_000);
+        const mode = context.visible ? 'Edit only visible complete lines. Never replace across a gap. ' +
+          (attempt ? 'Work within this view.\n' :
+            'If essential lines are missing, request them once with just @@ MORE 18-35 72-98 using your own ranges (up to six), or @@ MORE for a wider view.\n') : '';
+        const input = reminder + mode + editUser({ ...ask, page: context.text }) + guidance;
+        if (new TextEncoder().encode(JSON.stringify(input)).length >= 560_000) break;
+        traceEvent('edit context', { attempt, total: page.length, sent: context.text.length, focused: !!context.visible });
+        const reply = await send(input, editSystem(RANGE_RULES));
+        if (attempt === 0 && context.visible && /^@@ MORE(?: \d{1,7}-\d{1,7}){0,6}$/.test(reply.trim())) {
+          expanded = expandSelection(page, context, reply.trim());
+          traceEvent('retry', { why: 'page range', attempt, error: 'More source requested', selected: !!expanded });
+          limit++;
+          continue;
+        }
+        const result = rangePatch(page, reply, context.visible);
+        const error = reply.trim() === '@@ MORE' ? 'More source requested' : result.error || guard(result.page) || checkPage(result.page)[0];
+        if (!error) return result.page;
+        traceEvent('retry', { why: 'page range', attempt, error });
+        guidance = '\nThe last patch was rejected. ' + error + '. Combine repeated edits to the same location. End each block with @@ END. Send all required blocks again using the original line numbers.';
+      }
+      throw new AiError('The edit could not be applied safely. Your previous game is intact.');
+    }
     const reply = await send(editUser({ page, ...ask }));
     if (/^\s*(?:```(?:html)?\s*)?<!doctype html/i.test(reply)) return pageOf(reply);
     const first = applyEdits(page, parseEdits(reply));
@@ -141,12 +220,15 @@ export async function buildPageGame(project: Project, opts: CompileOptions, b: P
     return second.page;
   };
 
-  /** What is wrong with a page: code that doesn't parse, or else what it reports when it is played, hidden, for a moment. */
+  const newMenu = (whole && asksForUI([idea?.words, opts.answers])) || /\bdata-amble-menu\b/.test(had) ||
+    added.some(r => /\b(?:main menu|title (?:screen|menu)|start (?:screen|menu))\b/i.test(r.words));
   const wrongWith = async (page: string, warnings: Set<string>): Promise<string[]> => {
-    const plain = checkPage(page);
+    const regression = guard(page);
+    if (regression) return [regression];
+    const plain = checkPage(page, warnings);
     if (plain.length) return plain;
     const lines = page.split('\n');
-    return (await pageTrial(page, opts.signal, 2600, warnings)).map((p) => {
+    return (await pageTrial(page, opts.signal, 2600, warnings, newMenu)).map((p) => {
       const at = /\[line (\d+)\]/.exec(p);
       const line = at ? lines[Number(at[1]) - 1]?.trim().slice(0, 160) : '';
       return line ? `${p} (at: ${line})` : p;
@@ -158,7 +240,9 @@ export async function buildPageGame(project: Project, opts: CompileOptions, b: P
    * given to anyone (`broken` says what the author is told: the game they had stays as it was).
    */
   const sound = async (page: string, broken: string): Promise<string> => {
-    let now = page;
+    // Three removed this shadow mode. Repair the assignment before trial so
+    // a known compatibility warning cannot accumulate across every new version.
+    let now = page.replace(/(\.shadowMap\.type\s*=\s*THREE\.)PCFSoftShadowMap\b/g, '$1PCFShadowMap');
     for (let round = 0; ; round++) {
       const warnings = new Set<string>();
       const problems = await wrongWith(now, warnings);
@@ -206,7 +290,12 @@ export async function buildPageGame(project: Project, opts: CompileOptions, b: P
     ];
     const page = await change(had, { changes, ...(opts.aim ? { aim: opts.aim } : {}), ...(fixing ? { problems: fixing } : {}) });
     opts.onProgress?.({ stage: 'checking', message: 'Checking the code' });
-    return done(await sound(page, fixing ? "That couldn't be fixed this time. Press Fix to try again." : "That change broke the game, so it wasn't kept. Try saying it another way."), b.modelName(t, settings), true);
+    const built = done(await sound(page, fixing ? "That couldn't be fixed this time. Press Fix to try again." : "That change broke the game, so it wasn't kept. Try saying it another way."), b.modelName(t, settings), true);
+    if (proposal && !opts.signal?.aborted) {
+      traceEvent('scope offer', { kind: proposal });
+      opts.onExpansion?.(proposal);
+    }
+    return built;
   }
 
   // A whole new game. What it says of itself reaches the map as it is written: its name and its cast.
@@ -246,6 +335,7 @@ export async function buildPageGame(project: Project, opts: CompileOptions, b: P
     }
   }
   // (No creative seed for a page game: its random material and mood re-themed what was asked for: a fighter jet came out among soap bubbles.)
+  const { requests, rules } = pageBrief(project, b.inUse);
   const told = opts.answers ? `\n\n${answersGuide(opts.answers)}` : '';
   const watch = watchPage({
     models: opts.onModels,
@@ -259,8 +349,8 @@ export async function buildPageGame(project: Project, opts: CompileOptions, b: P
   });
   const reply = await chatText(t, {
     model,
-    system: PAGE_SYSTEM,
-    user: pageUser({ idea: idea?.words ?? project.title, rules: pageRules(project, b.inUse), told }),
+    system: pageWriter([idea?.words, ...requests, opts.answers]),
+    user: pageUser({ idea: idea?.words ?? project.title, rules, told }),
     name: 'amble_page',
     reasoningEffort: harness().gameEffort ?? settings.reasoningEffort,
     kind: 'code',
@@ -279,7 +369,7 @@ export async function buildPageGame(project: Project, opts: CompileOptions, b: P
  * it says of itself reaches `watch` as it is written (its name, its cast, their portraits), as a
  * whole build's does. The answers are added afterwards (buildPageGame, `opts.ahead`).
  */
-export function writeAhead(o: { idea: string; rules: string[]; questions: string[]; transport: Transport; settings: AiSettings; signal?: AbortSignal; watch: Parameters<typeof watchPage>[0] }): Ahead {
+export function writeAhead(o: { idea: string; rules: string[]; requests: string[]; questions: string[]; transport: Transport; settings: AiSettings; signal?: AbortSignal; watch: Parameters<typeof watchPage>[0] }): Ahead {
   const stop = new AbortController();
   if (o.signal?.aborted) stop.abort();
   o.signal?.addEventListener('abort', () => stop.abort());
@@ -289,7 +379,7 @@ export function writeAhead(o: { idea: string; rules: string[]; questions: string
     try {
       const reply = await chatText(o.transport, {
         model: o.settings.model,
-        system: PAGE_SYSTEM,
+        system: pageWriter([o.idea, ...o.requests]),
         user: pageUser({ idea: o.idea, rules: o.rules, told: `\n\n${aheadGuide(o.questions)}` }),
         name: 'amble_page',
         reasoningEffort: harness().gameEffort ?? o.settings.reasoningEffort,

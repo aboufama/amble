@@ -323,7 +323,7 @@ export class PlayerHost {
     this.post(msg);
   }
 
-  load(pkg: RunPackage, start = false): void {
+  load(pkg: RunPackage, start = false, trialSeconds?: number): void {
     this.loaded = false;
     if (pkg.page) {
       this.loadPage(pkg.page, start);
@@ -332,7 +332,7 @@ export class PlayerHost {
     }
     this.switchMode(pkg.mode === '3d' ? '3d' : pkg.runtime === 'canvas' ? 'canvas' : '2d');
     this.handlers.onModels?.({}, null);
-    this.send({ type: 'load', pkg, start });
+    this.send({ type: 'load', pkg, start, ...(trialSeconds ? { trialSeconds } : {}) });
   }
 
   greenFlag(): void {

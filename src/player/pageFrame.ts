@@ -10,7 +10,9 @@
  * The frame's head comes before anything of the page's, so nothing the page says (it may be a
  * stranger's, in a shared project) can move the lock or run ahead of it.
  */
+import { runtimeImports } from '../runtime/modules';
 import { CHANNEL } from './protocol';
+import { renderTitle } from './titleShot';
 import { soundSwitch } from './sound';
 
 const THREE_VERSION = '0.187.0';
@@ -20,8 +22,8 @@ export const THREE_PATH = `lib/three@${THREE_VERSION}/`;
 export const THREE_CDN = `https://cdn.jsdelivr.net/npm/three@${THREE_VERSION}/`;
 
 /** The import map: `three`, and its add-ons. */
-export function importMap(base: string): string {
-  return JSON.stringify({ imports: { three: `${base}build/three.module.js`, 'three/addons/': `${base}examples/jsm/`, 'three/examples/jsm/': `${base}examples/jsm/` } });
+export function importMap(base: string, modules: Record<string, string> = {}): string {
+  return JSON.stringify({ imports: { ...modules, three: `${base}build/three.module.js`, 'three/addons/': `${base}examples/jsm/`, 'three/examples/jsm/': `${base}examples/jsm/` } });
 }
 
 /**
@@ -29,6 +31,7 @@ export function importMap(base: string): string {
  * doesn't, the page draws its first few frames (so the stage shows the game) and then holds still.
  */
 const SHIM = `(() => {
+  window.ambleFrameTitle = (${renderTitle.toString()});
   const CH = ${JSON.stringify(CHANNEL)};
   const post = (m) => { try { parent.postMessage(Object.assign({ channel: CH }, m), '*'); } catch (e) {} };
   // No storage in a sandboxed frame: a stand-in in memory, so a page that reaches for it doesn't stop.
@@ -262,11 +265,12 @@ export function pageDocument(page: string, opts: { origin: string; base: string;
     .replace(')(SOUND_ON);', `)(${opts.sound === false ? 'false' : 'true'});`)
     .replace('const wantModels = MODELS;', `const wantModels = ${opts.models ? 'true' : 'false'};`)
     .replace('const fast = FAST;', `const fast = ${Math.max(1, Math.min(16, Math.round(opts.fast ?? 1)))};`);
-  const head = `<meta http-equiv="Content-Security-Policy" content="${policy(opts.origin)}"><script>${shim}</script><script type="importmap">${importMap(`${opts.base}${THREE_PATH}`)}</script>`;
+  const head = `<meta http-equiv="Content-Security-Policy" content="${policy(opts.origin)}"><script>${shim}</script><script type="importmap">${importMap(`${opts.base}${THREE_PATH}`, page.includes('amble/1/') ? runtimeImports(opts.base) : {})}</script>`;
   return `<!doctype html><html><head>${head}</head>${page}`;
 }
 
-/** A page game as a file of its own (Export): the page with Three.js from a CDN, and nothing of Amble's. */
-export function standalonePage(page: string): string {
-  return withHead(page, `<script type="importmap">${importMap(THREE_CDN)}</script>`);
+/** A page game as a file of its own (Export): the page with Three.js from a CDN, and any requested runtime modules embedded. */
+export function standalonePage(page: string, modules: Record<string, string> = {}): string {
+  const title = page.includes('ambleFrameTitle') ? `<script>window.ambleFrameTitle=(${renderTitle.toString()});</script>` : '';
+  return withHead(page, `<script type="importmap">${importMap(THREE_CDN, modules)}</script>${title}`);
 }

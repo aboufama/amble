@@ -27,7 +27,7 @@ export async function listHub(refresh = false): Promise<HubList> {
   try {
     const fresh = refresh ? `?after=${Date.now()}` : Date.now() - changedAt < 60_000 ? `?after=${changedAt}` : '';
     const res = await apiFetch(`/api/hub${fresh}`, { cache: 'no-store' });
-    if (!res.ok || !(res.headers.get('content-type') ?? '').includes('json')) return { ok: false, reason: res.status === 503 || res.status === 404 ? 'off' : 'offline' };
+    if (!res.ok || !(res.headers.get('content-type') ?? '').includes('json')) return { ok: false, reason: res.status === 404 || res.headers.get('x-amble-gallery') === 'disabled' ? 'off' : 'offline' };
     const body = (await res.json()) as { projects?: HubEntry[]; likes?: Record<string, number> };
     const gone = new Set(reported());
     const projects = (Array.isArray(body.projects) ? body.projects : []).filter((p) => p && typeof p.id === 'string' && !gone.has(p.id));

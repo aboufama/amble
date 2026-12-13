@@ -51,6 +51,13 @@
       ]
     },
     {
+      "source": "/lib/amble/1/(.*)",
+      "headers": [
+        { "key": "Access-Control-Allow-Origin", "value": "*" },
+        { "key": "Cache-Control", "value": "public, max-age=3600, must-revalidate" }
+      ]
+    },
+    {
       "source": "/lib/three@0.187.0/(.*)",
       "headers": [
         {

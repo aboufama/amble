@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactElement } from 'react';
 import { useStore, findTarget, type Tab } from './store';
 import { loadStartingGame, openGameId } from './project/myGames';
 import { hasGameLine } from './actions';
+import { SaveRecovery } from './components/SaveRecovery';
 import { startAutosave } from './games';
 import { MenuBar } from './components/MenuBar';
 import { BlocksEditor } from './components/BlocksEditor';
@@ -161,6 +162,7 @@ export function App() {
       {dialog === 'share' && <ShareDialog />}
       <PromptDialog />
       <Toast />
+      <SaveRecovery />
     </>
   );
 }
