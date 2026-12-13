@@ -11,6 +11,7 @@
  * stranger's, in a shared project) can move the lock or run ahead of it.
  */
 import { runtimeImports } from '../runtime/modules';
+import { installBoxSurfaces } from './boxSurfaces';
 import { CHANNEL } from './protocol';
 import { renderTitle } from './titleShot';
 import { soundSwitch } from './sound';
@@ -101,10 +102,18 @@ const SHIM = `(() => {
     console[level] = (...a) => { real(...a); post({ type: 'log', level, message: a.map((x) => (typeof x === 'string' ? x : (x && x.message) || (() => { try { return JSON.stringify(x); } catch (e) { return String(x); } })())).join(' ').slice(0, 500) }); };
   }
   const picture = (id) => {
-    let best = null;
+    // Pick by area on the stage. Scratch buffers and high-DPI minimaps can
+    // have many more backing pixels than the actual game.
+    let best = null, area = 0;
     for (const c of document.querySelectorAll('canvas')) {
-      if (fast > 1 && (!initialized.has(c) || !c.clientWidth || !c.clientHeight || getComputedStyle(c).visibility === 'hidden')) continue;
-      if (c.width * c.height > 4 && (!best || c.width * c.height > best.width * best.height)) best = c;
+      if ((fast > 1 && !initialized.has(c)) || c.width * c.height <= 4) continue;
+      const style = getComputedStyle(c);
+      if (style.visibility !== 'visible' || style.opacity === '0' ||
+          (c.checkVisibility && !c.checkVisibility({ checkOpacity: true }))) continue;
+      const rect = c.getBoundingClientRect();
+      const w = Math.min(innerWidth, rect.right) - Math.max(0, rect.left);
+      const h = Math.min(innerHeight, rect.bottom) - Math.max(0, rect.top);
+      if (w > 0 && h > 0 && w * h > area) { best = c; area = w * h; }
     }
     let url = null;
     try {
@@ -233,6 +242,13 @@ export function modelPictures(given: unknown): Record<string, string> {
   return pictures;
 }
 
+/** Run before the game's first module, using the same Three instance. Keep the
+ * injected module on one line so errors keep pointing to the author's code. */
+function surfaceModule(page: string) {
+  if (!/(BoxGeometry|PCFSoftShadowMap)/.test(page) || !/['"]three['"]/.test(page)) return '';
+  return `<script type="module">import * as T from 'three';(${installBoxSurfaces.toString().replace(/\r?\n/g, ' ')})(T);</script>`;
+}
+
 /** How many lines the script above puts before the page's own (errors say lines of the page as it was written). */
 export const PAGE_LINE_OFFSET = SHIM.split('\n').length - 1;
 
@@ -265,12 +281,12 @@ export function pageDocument(page: string, opts: { origin: string; base: string;
     .replace(')(SOUND_ON);', `)(${opts.sound === false ? 'false' : 'true'});`)
     .replace('const wantModels = MODELS;', `const wantModels = ${opts.models ? 'true' : 'false'};`)
     .replace('const fast = FAST;', `const fast = ${Math.max(1, Math.min(16, Math.round(opts.fast ?? 1)))};`);
-  const head = `<meta http-equiv="Content-Security-Policy" content="${policy(opts.origin)}"><script>${shim}</script><script type="importmap">${importMap(`${opts.base}${THREE_PATH}`, page.includes('amble/1/') ? runtimeImports(opts.base) : {})}</script>`;
+  const head = `<meta http-equiv="Content-Security-Policy" content="${policy(opts.origin)}"><script>${shim}</script><script type="importmap">${importMap(`${opts.base}${THREE_PATH}`, page.includes('amble/1/') ? runtimeImports(opts.base) : {})}</script>${surfaceModule(page)}`;
   return `<!doctype html><html><head>${head}</head>${page}`;
 }
 
 /** A page game as a file of its own (Export): the page with Three.js from a CDN, and any requested runtime modules embedded. */
 export function standalonePage(page: string, modules: Record<string, string> = {}): string {
   const title = page.includes('ambleFrameTitle') ? `<script>window.ambleFrameTitle=(${renderTitle.toString()});</script>` : '';
-  return withHead(page, `<script type="importmap">${importMap(THREE_CDN, modules)}</script>${title}`);
+  return withHead(page, `<script type="importmap">${importMap(THREE_CDN, modules)}</script>${surfaceModule(page)}${title}`);
 }

@@ -712,3 +712,80 @@ test('a stage expansion takes a separate opt-in, and dismissing a later offer co
   await revise('Warm up the lights', 6);
   await expect(suggest).toHaveCount(0);
 });
+
+test('a moving camera sees the same solid platform lid from the very first draw', async ({ page }) => {
+  await openPlayer(page);
+  const warnings: string[] = [];
+  page.on('console', message => { if (message.text().includes('PCFSoftShadowMap')) warnings.push(message.text()); });
+  await loadPage(page, `<body><script type="module">
+    import * as T from 'three';
+    const scene = new T.Scene(), camera = new T.PerspectiveCamera(48,1,.1,1900);
+    const renderer = new T.WebGLRenderer();
+    renderer.setSize(96,96);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = T.PCFSoftShadowMap;
+    const light = new T.DirectionalLight();
+    light.castShadow = true;
+    scene.add(light);
+    document.body.append(renderer.domElement);
+    const base = new T.MeshBasicMaterial({color:0xff0000});
+    const plate = new T.MeshBasicMaterial({color:0x00ff00});
+    function add(material, w, h, d) {
+      const mesh = new T.Mesh(new T.BoxGeometry(w,h,d),material);
+      mesh.position.y = .58 - h/2;
+      scene.add(mesh);
+      return mesh;
+    }
+    add(base,.7,4,.75);
+    add(base,4,.32,3);
+    const lid = add(plate,4.1,.086,3.1);
+    const gl = renderer.getContext(), pixels = new Uint8Array(16*16*4);
+    let wrong = 0;
+    for (let i=0; i<10; i++) {
+      camera.position.set(1+i*.045,4,2-i*.08);
+      camera.lookAt(0,.58,0);
+      lid.visible = i !== 5;
+      renderer.render(scene,camera);
+      gl.readPixels(40,40,16,16,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+      for(let j=lid.visible?1:0;j<pixels.length;j+=4) if (pixels[j] !== 255) wrong++;
+    }
+    document.body.dataset.wrong = String(wrong);
+    renderer.dispose();
+  </script>`, true);
+  await expect.poll(() => loads(page)).toBe(1);
+  expect((await reported(page)).filter(e => e.error)).toEqual([]);
+  expect(await (await gameFrame(page)).evaluate(() => document.body.dataset.wrong)).toBe('0');
+  expect(warnings).toEqual([]);
+});
+
+test('the cover uses the visible stage even with larger hidden canvases and a high-DPI minimap', async ({ page }) => {
+  await openPlayer(page);
+  await loadPage(page, `<body style="margin:0"><script>
+    function add(size,css,color) {
+      const c=document.createElement('canvas');
+      c.width=c.height=size;
+      c.style.cssText='position:absolute;top:0;left:0;'+css;
+      document.body.append(c);
+      const ctx=c.getContext('2d');
+      ctx.fillStyle=color;
+      ctx.fillRect(0,0,size,size);
+    }
+    add(120,'width:100%;height:100%','lime');
+    add(1024,'display:none','red');
+    add(950,'visibility:hidden','red');
+    add(800,'opacity:0','red');
+    add(700,'left:-900px','red');
+    add(512,'width:48px;height:48px','red');
+  </script>`, true);
+  await expect.poll(() => loads(page)).toBe(1);
+  const pixel = await page.evaluate(async () => {
+    const img = new Image();
+    img.src = (await (window as unknown as Lab).__host.snapshot())!;
+    await img.decode();
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    ctx.drawImage(img, 0, 0, 1, 1);
+    return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+  });
+  expect(pixel[1]).toBeGreaterThan(245);
+  expect(pixel[0]).toBeLessThan(10);
+});
