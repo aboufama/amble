@@ -1,3 +1,4 @@
+import { track } from '../telemetry';
 import { CHANNEL, type FromPlayer, type PlayerError, type RunPackage, type ToPlayer, type WorldMode } from './protocol';
 import { modelPictures, PAGE_LINE_OFFSET, pageDocument } from './pageFrame';
 import { hashString } from '../project/ids';
@@ -222,6 +223,9 @@ export class PlayerHost {
       }
       case 'input':
         this.handlers.onInput?.(msg.pointer === true);
+        break;
+      case 'mouseLock':
+        track(msg.denied ? 'mouse-denied' : msg.locked ? 'mouse-locked' : 'mouse-released');
         break;
       case 'escape':
         this.handlers.onEscape?.();

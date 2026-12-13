@@ -78,3 +78,22 @@ for (const runtime of ['engine', 'canvas']) {
     }
   });
 }
+
+test('Phaser trial flags a duplicate movement step and accepts the corrected version in the same game', async ({ page }) => {
+  await page.goto('/#home');
+  await expect(page.getByRole('region', { name: 'Home' })).toBeVisible();
+  const result = await page.evaluate(async () => {
+    const { newProject } = await import('/src/project/defaults.ts' as string);
+    const { trialRun } = await import('/src/compiler/trial.ts' as string);
+    const p = newProject(), hero = p.sprites[0];
+    const play = async (extra: string) => {
+      const runSource = 'class Player extends Sprite {start(){this.velocity.x=120} update(dt){' + extra + '}}';
+      p.compiled = { code: [{targetId:hero.id, className:'Player', runSource}], sprites:[], assets:[] };
+      return await trialRun(p, 1);
+    };
+    return { broken: await play('this.x += this.velocity.x*dt'), fixed: await play('') };
+  });
+  expect(result.broken).toHaveLength(1);
+  expect(result.broken[0]).toContain('Velocity applied twice on x');
+  expect(result.fixed).toEqual([]);
+});

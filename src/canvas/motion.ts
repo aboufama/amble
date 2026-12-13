@@ -60,6 +60,23 @@ export function touches(a: Body, b: Body): boolean {
 
 /** Sweep to the earliest contact, then spend remaining time sliding along the surface. */
 export function move(a: Body, walls: Body[]) {
+  // A sweep starts outside its target. Resolve a spawn or resize inside
+  // a solid before sweeping so a small overlap cannot fall through it.
+  for (let pass = 0; pass < 4; pass++) {
+    let best = Infinity, ox = 0, oy = 0;
+    for (const b of walls) {
+      if (!b.active || b === a) continue;
+      const dx = a.x - b.x, dy = a.y - b.y;
+      const px = (a.w + b.w) / 2 - Math.abs(dx), py = (a.h + b.h) / 2 - Math.abs(dy);
+      if (px <= 1e-8 || py <= 1e-8 || Math.min(px, py) >= best) continue;
+      best = Math.min(px, py);
+      ox = px < py ? (dx < 0 ? -px : px) : 0;
+      oy = py <= px ? (dy <= 0 ? -py : py) : 0;
+    }
+    if (!ox && !oy) break;
+    a.x += ox;
+    a.y += oy;
+  }
   a.px = a.x;
   a.py = a.y;
   a.grounded = false;
@@ -89,6 +106,12 @@ export function move(a: Body, walls: Body[]) {
       }
       a.vy = a.grounded ? 0 : -a.vy * restitution;
     } else a.vx *= -restitution;
+  }
+  // Sliding may leave an edge during the unused part of the tick.
+  if (a.vy === 0) {
+    a.grounded = walls.some(b => b.active && b !== a &&
+      Math.abs(a.x - b.x) * 2 < a.w + b.w &&
+      Math.abs(a.y + a.h / 2 - (b.y - b.h / 2)) < 1e-7);
   }
 }
 

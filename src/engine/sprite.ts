@@ -11,6 +11,14 @@ import type { Game, TargetDef } from './game';
 const DEG = Math.PI / 180;
 let nextId = 1;
 
+// Matter's broad-phase bounds include projected velocity. Use the actual
+// vertices to keep the contact plane steady when the pose changes.
+function contactHeight(body: Body, normal: Point): number {
+  let low = Infinity;
+  for (const v of body.vertices!) low = Math.min(low, normal.x * v.x - normal.y * v.y);
+  return low;
+}
+
 /** What sprite helpers accept as a target: a sprite, a sprite's name, "mouse", "random", or a point. */
 export type TargetLike = Sprite | string | { x: number; y: number };
 
@@ -479,9 +487,9 @@ export class Sprite extends Entity {
       return;
     }
     if (index === this._costumeIndex) return;
+    const old = this._body && this._collider();
     this._costumeIndex = index;
-    this._sync();
-    this._refreshCollider();
+    this._refreshCollider(old);
   }
   /** Names of this sprite's costumes (yours first, then compiled ones). */
   get costumes(): string[] {
@@ -530,9 +538,11 @@ export class Sprite extends Entity {
     return this._size;
   }
   set size(v: number) {
-    this._size = Math.max(0, Number(v) || 0);
-    this._sync();
-    this._refreshCollider();
+    const size = Math.max(0, Number(v) || 0);
+    if (size === this._size) return;
+    const old = this._body && this._collider();
+    this._size = size;
+    this._refreshCollider(old);
   }
   /** Mirror horizontally. */
   get flipX(): boolean {
@@ -541,8 +551,7 @@ export class Sprite extends Entity {
   set flipX(v: boolean) {
     if (this._flipX === Boolean(v)) return;
     this._flipX = Boolean(v);
-    this._sync();
-    this._refreshCollider();
+    this._moved();
   }
   get visible(): boolean {
     return this._visible;
@@ -688,30 +697,11 @@ export class Sprite extends Entity {
     const a = this._drawnAngle() * DEG;
     const cos = Math.cos(a);
     const sin = Math.sin(a);
-    const xs: number[] = [];
-    const ys: number[] = [];
-    for (const [x, y] of [
-      [x0, y0],
-      [x1, y0],
-      [x0, y1],
-      [x1, y1],
-    ]) {
-      xs.push(this._x + x * cos - y * sin);
-      ys.push(this._y + x * sin + y * cos);
-    }
-    let left = Math.min(...xs);
-    let right = Math.max(...xs);
-    let top = Math.max(...ys);
-    let bottom = Math.min(...ys);
-    if (shrink !== 1) {
-      const sx = ((right - left) * (1 - shrink)) / 2;
-      const sy = ((top - bottom) * (1 - shrink)) / 2;
-      left += sx;
-      right -= sx;
-      bottom += sy;
-      top -= sy;
-    }
-    return { left, right, bottom, top };
+    const cx = this._x + ((x0 + x1) * cos - (y0 + y1) * sin) / 2;
+    const cy = this._y + ((x0 + x1) * sin + (y0 + y1) * cos) / 2;
+    const hw = (Math.abs((x1 - x0) * cos) + Math.abs((y1 - y0) * sin)) * shrink / 2;
+    const hh = (Math.abs((x1 - x0) * sin) + Math.abs((y1 - y0) * cos)) * shrink / 2;
+    return { left: cx - hw, right: cx + hw, bottom: cy - hh, top: cy + hh };
   }
 
   /**
@@ -818,13 +808,18 @@ export class Sprite extends Entity {
 
   /**
    * Gives this sprite a physics body (Matter). Options: type ("dynamic" | "static" | "kinematic"),
-   * shape ("box" | "circle" | "capsule"), mass, friction, bounce, fixedRotation, gravity, sensor, damping, scale.
+   * shape ("box" | "circle" | "capsule"), mass, friction, bounce, fixedRotation, gravity, sensor, damping, scale, align.
    * Collisions call `onCollide(other, info)` on both sprites.
    */
   addPhysics(opts: PhysicsOptions = {}): Body {
     this.removePhysics();
     this._physicsOpts = { ...opts };
     this._body = this._createBody(opts);
+    // A spawn can supply velocity before onSpawn gives the sprite a body.
+    if (!this._body.isStatic) {
+      this.game._physics.setVelocity(this._body, this._vel);
+      this._vel = { x: 0, y: 0 };
+    }
     return this._body;
   }
 
@@ -853,41 +848,57 @@ export class Sprite extends Entity {
   }
 
   /** Continuous push for this tick (units: mass * pixels per second squared). */
-  applyForce(x: number, y: number): void {
+  applyForce(x: number, y: number, at?: Point): void {
     const fx = Number(x) || 0;
     const fy = Number(y) || 0;
-    if (this._isDynamic()) this.game._physics.applyForce(this._body!, { x: fx, y: fy });
+    if (this._isDynamic()) this.game._physics.applyForce(this._body!, { x: fx, y: fy }, at);
     else this._vel = { x: this._vel.x + fx * this.game.dt, y: this._vel.y + fy * this.game.dt };
   }
 
-  /** True when standing on something solid (needs physics). */
+  /** True while supported by a solid surface and not separating from it. */
   isOnGround(): boolean {
-    if (!this._body) return false;
-    const b = this.bounds();
-    const cx = (b.left + b.right) / 2;
-    const halfW = ((b.right - b.left) / 2) * 0.8;
-    for (const x of [cx - halfW, cx, cx + halfW]) {
-      if (this.game._physics.raycast({ x, y: b.bottom + 2 }, { x, y: b.bottom - 3 }, this._body).length) return true;
+    return this.groundNormal() !== null;
+  }
+
+  /** @internal This actor expects the lower edge to match its support. */
+  _checkFooting(): boolean {
+    return this._physicsOpts?.align !== 'center' && this._physicsOpts?.fixedRotation === true;
+  }
+
+  /** Unit normal in stage coordinates, or null in the air. */
+  groundNormal(): Point | null {
+    if (this.game._motionAudit && (!this._body || this._body.isSensor)) {
+      warnOnce(this.name + ' (motion): Ground test without a solid body. Use a dynamic collider or test against the same terrain function used for drawing.');
     }
-    return false;
+    return this._body && this.game._physics.supportNormal(this._body);
+  }
+
+  /** Place the visible lower edge on a line through (this.x, surfaceY).
+   * Slope is rise/run in stage coordinates. For spawn or scripted support
+   * only. This does not change velocity, tilt the sprite or create a body. */
+  placeOn(surfaceY: number, slope = 0): void {
+    if (!Number.isFinite(surfaceY) || !Number.isFinite(slope)) return;
+    if (!this._look()) { this.y = surfaceY; return; }
+    const { x0, x1, y0, y1 } = this._drawnBox();
+    const a = this._drawnAngle() * DEG;
+    // The lowest signed height above the line in the sprite's own frame.
+    const u = Math.sin(a) - slope * Math.cos(a);
+    const v = Math.cos(a) + slope * Math.sin(a);
+    this.y = surfaceY - Math.min(x0 * u, x1 * u) - Math.min(y0 * v, y1 * v);
   }
 
   /** The collider: costume size, its middle relative to the rotation center (unrotated), all in stage pixels. */
   private _collider(): { width: number; height: number; dx: number; dy: number } {
     const look = this._look();
     if (!look) return { width: 1, height: 1, dx: 0, dy: 0 };
-    // The body is the box around what's drawn, so things stand on, and bump into, the drawing itself.
-    const s = this._size / 100;
-    const w = look.width * s;
-    const h = look.height * s;
-    const m = look.mask;
-    const l = m?.left ?? 0;
-    const r = m?.right ?? 0;
-    const t = m?.top ?? 0;
-    const b = m?.bottom ?? 0;
-    const cx = l + (1 - l - r) / 2;
-    const cy = t + (1 - t - b) / 2;
-    return { width: Math.max(1, w * (1 - l - r)), height: Math.max(1, h * (1 - t - b)), dx: (cx - look.originX) * w * (this._drawnFlipped() ? -1 : 1), dy: -(cy - look.originY) * h };
+    const { x0, x1, y0, y1 } = this._drawnBox();
+    const width = Math.max(1, x1 - x0), height = Math.max(1, y1 - y0);
+    const opts = this._physicsOpts;
+    const upright = opts?.fixedRotation && !opts.sensor && (opts.type ?? 'dynamic') === 'dynamic';
+    const bottom = opts?.align === 'bottom' || (!opts?.align && upright);
+    const diameter = opts?.shape === 'circle' || opts?.shape === 'sphere';
+    const bodyHeight = Math.max(1, (diameter ? Math.min(width, height) : height) * (opts?.scale ?? 1));
+    return { width, height, dx: (x0 + x1) / 2, dy: bottom ? y0 + bodyHeight / 2 : (y0 + y1) / 2 };
   }
 
   /** The angle the look is drawn at. */
@@ -957,7 +968,8 @@ export class Sprite extends Entity {
             }
           }
           // A jump key must not reduce horizontal speed when physics owns the vertical axis.
-          if (this._isDynamic()) dy = 0;
+          const falling = this._isDynamic() && this._physicsOpts?.gravity !== 0 && this.game._physics.gravity.y !== 0;
+          if (falling) dy = 0;
           // Diagonals no faster than straight lines.
           const len = Math.hypot(dx, dy);
           if (len > 1) {
@@ -966,7 +978,7 @@ export class Sprite extends Entity {
           }
           this.velocity.x = dx * v;
           // With gravity, up and down belong to jumping and falling.
-          if (!this._isDynamic()) this.velocity.y = dy * v;
+          if (!falling) this.velocity.y = dy * v;
           if (dx && opts.face !== false) this.flipX = dx < 0;
         }
         if (opts.stayOnStage) this.keepOnStage();
@@ -991,8 +1003,17 @@ export class Sprite extends Entity {
     const k = normalizeKey(key);
     const v = this._fromSteps(strength);
     this._jumping = this.run(function* jump() {
+      let lastGround = -Infinity, pressed = -Infinity;
       for (;;) {
-        if (this.game.input.wasPressed(k) && this.isOnGround()) this.velocity.y = v;
+        const t = this.game.time;
+        if (this.game.input.wasPressed(k)) pressed = t;
+        const supported = this.isOnGround();
+        if (supported) lastGround = t;
+        // Brief input buffering and ledge grace. Consume both on takeoff.
+        if (t - pressed <= 0.1 && t - lastGround <= 0.085 && (supported || this.velocity.y <= 1)) {
+          this.velocity.y = v;
+          lastGround = pressed = -Infinity;
+        }
         yield;
       }
     });
@@ -1175,7 +1196,7 @@ export class Sprite extends Entity {
     this._sync();
     if (this._body) {
       const kinematic = this._physicsOpts?.type === 'kinematic';
-      this.game._physics.place(this._body, this._bodyCenter(), this._physicsOpts?.fixedRotation && !kinematic ? null : this._drawnAngle(), kinematic);
+      this.game._physics.place(this._body, this._bodyCenter(), this._drawnAngle(), kinematic);
     }
   }
 
@@ -1201,13 +1222,36 @@ export class Sprite extends Entity {
     this._sync();
   }
 
-  /** Rebuilds the collider after the size/flip/costume changed. */
-  private _refreshCollider(): void {
-    if (!this._body || !this._physicsOpts) return;
-    const vel = this._readVelocity();
-    this.game._physics.removeBody(this._body);
-    this._body = this._createBody(this._physicsOpts);
-    if (this._isDynamic()) this.game._physics.setVelocity(this._body, vel);
+  /** A pose change must not launch a standing actor or reset motion.
+   * Reuse identical shapes so an animation cannot restart every contact. */
+  private _refreshCollider(old: { width: number; height: number } | null): void {
+    const body = this._body, opts = this._physicsOpts;
+    if (!old || !body || !opts) { this._sync(); return; }
+    const next = this._collider();
+    const resize = old.width !== next.width || old.height !== next.height;
+    // A jump command ends eligibility for another jump immediately. Until
+    // the body actually separates, a new pose still shares the launch plane.
+    const normal = opts.fixedRotation && !body.isStatic ? this.game._physics.supportNormal(body, true) : null;
+    const base = normal ? contactHeight(body, normal) : 0;
+    if (resize) {
+      const vel = this._readVelocity();
+      this.game._physics.removeBody(body);
+      this._body = this._createBody(opts);
+      if (!this._body.isStatic) {
+        this.game._physics.setVelocity(this._body, vel);
+        this._body.force.x = body.force.x;
+        this._body.force.y = body.force.y;
+        this._body.torque = body.torque;
+        if (!opts.fixedRotation) this.game._physics.M.Body.setAngularVelocity(this._body, body.angularVelocity);
+      }
+    } else {
+      this.game._physics.place(body, this._bodyCenter(), this._drawnAngle());
+    }
+    if (normal) {
+      this._y += (base - contactHeight(this._body!, normal)) / normal.y;
+      this.game._physics.place(this._body!, this._bodyCenter(), this._drawnAngle());
+    }
+    this._sync();
   }
 
   /** @internal */

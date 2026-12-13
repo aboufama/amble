@@ -10,16 +10,14 @@ import { PlayerHost } from '../player/host';
 import { buildRunPackage } from '../player/package';
 import type { Project } from '../project/types';
 
-const KEYS: Array<[string, string]> = [
-  ['Enter', 'Enter'],
-  [' ', 'Space'],
-  ['ArrowRight', 'ArrowRight'],
-  ['d', 'KeyD'],
-  ['ArrowLeft', 'ArrowLeft'],
-  ['ArrowUp', 'ArrowUp'],
-  ['ArrowDown', 'ArrowDown'],
-  ['w', 'KeyW'],
+// Visit the title, accelerate, jump while moving, coast, reverse and release.
+// Cover both common control families even during a one-second edit trial.
+const INPUTS: [number, string[]][] = [
+  [80, ['Enter']], [80, [' ']], [160, ['ArrowRight']], [140, ['ArrowRight', ' ']],
+  [120, []], [170, ['d', 'w']], [140, ['ArrowLeft']], [100, []],
+  [230, ['ArrowUp', 'ArrowRight']], [200, ['a']], [160, ['ArrowDown']], [330, []],
 ];
+const keyCode = (key: string) => key === ' ' ? 'Space' : key.length === 1 ? 'Key' + key.toUpperCase() : key;
 
 const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -52,7 +50,7 @@ export async function trialRun(project: Project, seconds: number, signal?: Abort
     host.silent = true;
     const pkg = buildRunPackage(project);
     const simulated = pkg.runtime === 'canvas';
-    host.load(pkg, true, simulated ? seconds : undefined);
+    host.load(pkg, true, seconds);
     // Wait for the engine to load the game (at most a few seconds), then play.
     const deadline = performance.now() + 8000;
     while (!loaded && !problems.size && performance.now() < deadline && !signal?.aborted) await pause(100);
@@ -61,17 +59,21 @@ export async function trialRun(project: Project, seconds: number, signal?: Abort
       problems.add(TRIAL_TIMEOUT);
     }
     const end = performance.now() + seconds * 1000;
+    let down: string[] = [];
     for (let i = 0; !simulated && loaded && performance.now() < end && !signal?.aborted; i++) {
-      const [key, code] = KEYS[i % KEYS.length];
-      host.key('down', key, code);
-      await pause(220);
-      host.key('up', key, code);
-      await pause(110);
+      const [ms, keys] = INPUTS[i % INPUTS.length];
+      for (const key of down) if (!keys.includes(key)) host.key('up', key, keyCode(key));
+      for (const key of keys) if (!down.includes(key)) host.key('down', key, keyCode(key));
+      down = keys;
+      await pause(Math.min(ms, Math.max(0, end - performance.now())));
     }
+    for (const key of down) host.key('up', key, keyCode(key));
   } finally {
     host.destroy();
     box.remove();
   }
+  const motion = [...problems].filter(p => p.includes(' (motion):')).length;
+  if (motion) track('motion-problems', motion);
   track('trial-2d', Math.round(performance.now() - started));
   track('trial-errors', problems.size);
   return [...problems].slice(0, 20);

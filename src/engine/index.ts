@@ -120,7 +120,7 @@ const host = (booted: Phaser.Game): GameHost => ({
   },
 });
 
-async function load(pkg: RunPackage | null, start: boolean): Promise<void> {
+async function load(pkg: RunPackage | null, start: boolean, trialSeconds = 0): Promise<void> {
   if (!pkg) return;
   // Editor previews never interrupt a game that is running (or about to).
   if (!start && (starting || game?.state === 'running' || game?.state === 'paused')) {
@@ -155,7 +155,7 @@ async function load(pkg: RunPackage | null, start: boolean): Promise<void> {
       // Only when the editor gave the game the focus and it still has it: someone typing in the
       // editor while the game loads keeps their place.
       if (document.hasFocus()) canvas?.focus();
-      game.start();
+      game.start(trialSeconds > 0);
     }
   } catch (err) {
     reportError(err, { phase: 'load' });
@@ -179,7 +179,7 @@ function handle(msg: ToPlayer): void {
       setSound(msg.on === true);
       break;
     case 'load':
-      void load(msg.pkg, msg.start);
+      void load(msg.pkg, msg.start, msg.trialSeconds);
       break;
     case 'greenFlag':
       // Always start from a fresh copy of the game so every run is identical.

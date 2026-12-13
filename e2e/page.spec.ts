@@ -875,3 +875,62 @@ for (let i=0; i<7; i++) pianoKey(i*1.1);`);
   expect(repairs[0].user).toContain('local position (0, 0.25, 0)');
   expect((await editor(page)).page).toContain('core.position.set(x, .2, 0)');
 });
+
+test('first-person look captures only on click, aims through the camera and releases on Escape and stop', async ({ page }) => {
+  await page.goto('/#home');
+  await expect(page.getByRole('region', { name: 'Home' })).toBeVisible();
+  await page.evaluate(async () => {
+    const { PlayerHost } = await import('/src/player/host.ts' as string);
+    const box = document.createElement('div');
+    box.id = 'look-test';
+    box.style.cssText = 'position:fixed;inset:0;z-index:999999;background:white';
+    document.body.append(box);
+    const host = new PlayerHost(box, { onEscape() { box.dataset.escape = 'yes'; } });
+    Object.assign(window, { stopLook: () => host.stop() });
+    host.load({ title:'Look', targets:[], mode:'3d', page:`<body style="margin:0"><canvas></canvas>
+      <script type="module">
+      import {mouseLook} from 'amble/1/look';
+      import {PerspectiveCamera,Vector3} from 'three';
+      const c=document.querySelector('canvas'), camera=new PerspectiveCamera(), look=mouseLook(c,camera);
+      let actions=0;
+      // Headless Chromium has no system cursor to confine. Drive its
+      // native event contract while keeping the real sandbox, camera and input.
+      let locked=null;
+      Object.defineProperty(document,'pointerLockElement',{get:()=>locked});
+      const change=el=>{locked=el;document.dispatchEvent(new Event('pointerlockchange'))};
+      c.requestPointerLock=async()=>{if(!navigator.userActivation.isActive)throw Error('gesture required');change(c)};
+      document.exitPointerLock=()=>change(null);
+      function sample(){
+        if(look.take()) actions++;
+        const dir=camera.getWorldDirection(new Vector3());
+        c.dataset.fallback=String(look.fallback);c.dataset.locked=String(look.locked);c.dataset.actions=String(actions);
+        c.dataset.x=String(dir.x);c.dataset.y=String(dir.y);
+        requestAnimationFrame(sample)
+      }
+      document.addEventListener('pointerlockchange',()=>c.dataset.actual=String(document.pointerLockElement===c));
+      sample();
+      </script>` }, true);
+  });
+  const box = page.locator('#look-test');
+  const c = page.frameLocator('#look-test iframe').locator('canvas');
+  await expect(c).toHaveAttribute('data-locked', 'false');
+  await c.click();
+  await expect(c).toHaveAttribute('data-locked', 'true', { timeout: 3500 });
+  await expect(c).toHaveAttribute('data-actions', '0');
+  await c.evaluate(el => el.ownerDocument.dispatchEvent(new MouseEvent('mousemove', {movementX:100, movementY:-50})));
+  await expect.poll(async () => Number(await c.getAttribute('data-x'))).toBeGreaterThan(0.15);
+  await expect.poll(async () => Number(await c.getAttribute('data-y'))).toBeGreaterThan(0.08);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(c).toHaveAttribute('data-actions', '1');
+  await page.keyboard.press('Escape');
+  await expect(c).toHaveAttribute('data-locked', 'false');
+  await expect(box).not.toHaveAttribute('data-escape', 'yes');
+  await box.evaluate(el => el.requestFullscreen());
+  await c.click();
+  await expect(c).toHaveAttribute('data-locked', 'true');
+  await expect(c).toHaveAttribute('data-actions', '1');
+  await page.evaluate(() => (window as unknown as {stopLook():void}).stopLook());
+  await expect(c).toHaveAttribute('data-actual', 'false');
+  await page.evaluate(() => document.exitFullscreen());
+});

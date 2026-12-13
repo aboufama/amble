@@ -7,6 +7,7 @@ Use literal imports. The module name and major version are part of a saved game.
 | Need | Import | Lifetime |
 | --- | --- | --- |
 | Timing, action input and seeded variation | `amble/1/core` | Create one clock and input map per game. Keep random streams for play and decoration separate. |
+| First-person mouse look | `amble/1/look` | Call `mouseLook(canvas, camera)` once. A click captures the pointer. Escape releases. Disable for menus. Read the center ray from the same camera. |
 | Camera and contact | `amble/1/motion` | Damp or spring one scalar at a time. Snap on cuts. Sweep a segment against an expanded axis-aligned box for fast movers. |
 | Material-specific effects | `amble/1/particles` | One bounded instanced batch per material. Step each emitting trail, step the pool, then draw once per visible frame. Reset trails and clear the pool on replay. The caller owns custom geometry and materials. |
 | Foot contact and reaching | `amble/1/rig` | Build one two-bone solver per limb. Reuse a foot lock through each stance. Release it for jumps and reset it on respawn. |

@@ -6,7 +6,8 @@ import { CameraRig } from './camera';
 import { Scheduler, STOP_GAME, isGenerator, type Coroutine } from './coroutines';
 import { Effects } from './effects';
 import { Input } from './input';
-import { PhysicsWorld, toWorld, type Body, type Matter, type Point } from './physics';
+import { MotionAudit } from './motionAudit';
+import { PhysicsWorld, toWorld, type Body, type Matter, type Point, type RayHit } from './physics';
 import { Entity, Sprite, Stage, withConstruction, type TargetLike } from './sprite';
 import { Ui } from './ui';
 import { loadCostumes, parseColor, type Costume } from './visuals';
@@ -90,6 +91,8 @@ export class Game {
   private tickCount = 0;
   private pendingMs = 0;
   private floor: Body | null = null;
+  /** @internal Active only while checking a build in the trial frame. */
+  _motionAudit?: MotionAudit;
   private failedChecks = new Set<string>();
   private textureKeys: string[] = [];
   private readonly prefix: string;
@@ -263,9 +266,10 @@ export class Game {
   // ---------------------------------------------------------------------------
 
   /** Starts the game: runs start() on the stage, then on every sprite. */
-  start(): void {
+  start(trial = false): void {
     if (this.state !== 'idle') return;
     this.state = 'running';
+    if (trial) this._motionAudit = new MotionAudit(warnOnce);
     this.time = 0;
     this.pendingMs = 0;
     this._audio.resume();
@@ -378,6 +382,7 @@ export class Game {
     this.tickCount++;
     this.time = this.tickCount * this.dt;
     const input = this.input;
+    this._motionAudit?.before(this.all);
     input.beginTick();
     this.updateMouseWorld();
 
@@ -409,15 +414,22 @@ export class Game {
       this._scheduler.stepAll();
       // After the scripts, so "when I touch" and "when <...>" see what the scripts just did.
       for (const e of this.entities()) this.callHook(e, 'update', [this.dt]);
-      for (const s of this.all) if (!s.destroyed) s._integrate(this.dt);
-      this.camera.tick(this.dt);
+      for (const s of this.all) if (!s.destroyed) {
+        this._motionAudit?.scripted(s, this.dt);
+        s._integrate(this.dt);
+      }
     } catch (err) {
       if (err !== STOP_GAME) reportError(err, { phase: 'run' });
     }
     if (this.state === 'running') {
       this._physics.step();
-      for (const s of this.all) if (!s.destroyed) s._fromBody();
+      for (const s of this.all) if (!s.destroyed) {
+        s._fromBody();
+        this._motionAudit?.resolved(s);
+      }
       this.collisions();
+      // Follow the resolved pose, including landings and collision callbacks.
+      this.camera.tick(this.dt);
     }
     this.flushDestroyed();
   }
@@ -850,7 +862,9 @@ export class Game {
    * Physics settings: `this.game.physics.gravity = { y: -2000 }` (stage pixels per second squared, up is +);
    * `raycast(from, to)` gives the first sprite in the way (or null); `matter` is Phaser's Matter.
    */
-  get physics(): { gravity: Point; raycast(from: Point, to: Point): Sprite | null; readonly matter: Phaser.Physics.Matter.MatterPhysics } {
+  get physics(): { gravity: Point; raycast(from: Point, to: Point): Sprite | null;
+    cast(from: Point, to: Point, ignore?: Sprite): RayHit<Sprite> | null;
+    readonly matter: Phaser.Physics.Matter.MatterPhysics } {
     const world = this._physics;
     const scene = this.scene;
     return {
@@ -862,6 +876,9 @@ export class Game {
       },
       raycast(from: Point, to: Point) {
         return world.raycast(from, to).find((h) => h.owner && !h.owner.destroyed)?.owner ?? null;
+      },
+      cast(from: Point, to: Point, ignore?: Sprite) {
+        return world.raycast(from, to, ignore?.body)[0] ?? null;
       },
       get matter() {
         return scene.matter;

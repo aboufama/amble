@@ -10,6 +10,8 @@ import type { Ui } from '../engine/ui';
 
 export interface Art {
   frames: HTMLImageElement[];
+  /** Empty space below each pose, in fractions of the image height. */
+  bottom: number[];
   w: number;
   h: number;
   color: string;
@@ -39,9 +41,10 @@ export async function loadArt(pkg: RunPackage) {
       await img.decode();
       return img;
     }));
-    const mask = alphaMask(frames[0], c.width, c.height);
+    const masks = frames.map(frame => alphaMask(frame, c.width, c.height));
+    const mask = masks[0];
     const color = '#' + (mask?.palette[0] ?? 0xffffff).toString(16).padStart(6, '0');
-    art.set(target.name, { frames, w: c.width, h: c.height, color });
+    art.set(target.name, { frames, bottom: masks.map(m => m?.bottom ?? 0), w: c.width, h: c.height, color });
   }));
   return art;
 }
@@ -169,14 +172,18 @@ export class Stage {
     }
     for (const b of this.bodies) {
       if (!b.active) continue;
-      const { frames } = art.get(b.name)!;
+      const { frames, bottom } = art.get(b.name)!;
+      const frame = Math.floor(Math.abs(b.phase) * frames.length) % frames.length;
+      // Keep the art planted through pose changes and landing squash. A
+      // top-down actor or a rotating object retains its authored center.
+      const feet = b.gravity > 0 && !b.angle ? b.h * bottom[frame] : 0;
       const x = b.px + (b.x - b.px) * alpha, y = b.py + (b.y - b.py) * alpha;
       const squash = pixel ? 0 : 0.12 * Math.sin(Math.PI * b.land / 0.11);
       ctx.save();
       ctx.translate(pixel ? Math.round(x) : x, pixel ? Math.round(y) : y + b.h * squash / 2);
       ctx.rotate(b.angle);
       ctx.scale((b.flip ? -1 : 1) / (1 - squash), 1 - squash);
-      ctx.drawImage(frames[Math.floor(Math.abs(b.phase) * frames.length) % frames.length], -b.w / 2, -b.h / 2, b.w, b.h);
+      ctx.drawImage(frames[frame], -b.w / 2, feet - b.h / 2, b.w, b.h);
       ctx.restore();
     }
     ctx.save();

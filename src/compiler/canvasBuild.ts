@@ -1,4 +1,5 @@
 import { asksForUI, UI_WRITING } from './gameUI';
+import { wantsPhysics } from './motion2d';
 import { dialogueGuide } from './dialogue';
 import { sanitizeSvg, svgDataUrl } from '../project/images';
 import { artBrief, styleDirection, styleWords } from '../project/styles';
@@ -86,7 +87,8 @@ export async function buildCanvas(project: Project, plans: ReturnType<typeof pla
   const answers = opts.answers ?? await opts.picks;
   const requests = piecesInUse(plans).map(r => r.words);
   const cues = [...requests, project.notes, answers];
-  const system = CANVAS_SYSTEM + (asksForUI(cues) ? '\n' + UI_WRITING : '') + dialogueGuide(cues);
+  const system = CANVAS_SYSTEM + (asksForUI(cues) ? '\n' + UI_WRITING : '') + dialogueGuide(cues) +
+    (wantsPhysics(cues) ? '\nUse evolving velocity and acceleration in seconds. The engine integrates vx, vy, gravity and wall collisions. Match the painted terrain with this.wall, use actual body dimensions, resolve momentum on contact, and release on takeoff. Never advance position a second time.' : '');
   const brief = [project.title, briefOf(plans), project.notes, size.hint, answers, opts.aim, artBrief(words).svg, styleDirection(words),
     ...requests, ...(opts.fixProblems ?? [])].filter(Boolean).join('\n');
   let previous = old ? JSON.stringify({ howToPlay: old.howToPlay, code: old.code[0].source, cast: old.assets.map(a => ({ name: a.targetName, role: a.description, ...(a.kind === 'image' ? {width:a.width,height:a.height} : {}) })) }) : '';

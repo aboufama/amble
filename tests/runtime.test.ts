@@ -1,6 +1,7 @@
 import { it, expect } from 'vitest';
-import { Scene, Vector3, Matrix4 } from 'three';
+import { PerspectiveCamera, Scene, Vector3, Matrix4 } from 'three';
 import { controls, fixed, random } from '../src/runtime/v1/core';
+import { mouseLook } from '../src/runtime/v1/look';
 import { spring, sweep } from '../src/runtime/v1/motion';
 import { particles } from '../src/runtime/v1/particles';
 import { physics } from '../src/runtime/v1/rigid';
@@ -100,4 +101,46 @@ it('limits capabilities by request and distinguishes open polish from an explici
   expect(polishRegression("import {particles} from 'amble/1/particles'", "function particles(){}")).toMatch(/engine imports/);
   expect(polishRegression('<canvas>', '<canvas><button>Shop</button>')).toMatch(/controls/);
   expect(polishRegression('<canvas>', '<canvas><script>const x = "KeyG"</script>')).toMatch(/bindings/);
+});
+
+it('offers pointer lock for first person aiming and keeps ordinary cameras unchanged', () => {
+  for (const ask of ['first-person exploration', 'FPS controls', 'make an FPS', 'lock the mouse', 'aim with the mouse', 'mouse look']) {
+    expect(runtimeGuide(ask)).toContain('amble/1/look:');
+  }
+  expect(runtimeGuide('improve frame rate to 60 fps')).not.toContain('amble/1/look:');
+  expect(runtimeGuide('an overhead maze')).toBe('');
+});
+
+it('falls back to dragging on denied mouse capture and clears movement on blur', async () => {
+  const win = new EventTarget();
+  const doc = Object.assign(new EventTarget(), { defaultView: win, pointerLockElement: null });
+  const canvas = Object.assign(new EventTarget(), {
+    ownerDocument: doc, focus() {}, requestPointerLock: async () => { throw new Error('denied'); },
+  });
+  const camera = new PerspectiveCamera();
+  const look = mouseLook(canvas as unknown as HTMLCanvasElement, camera);
+  const down = () => canvas.dispatchEvent(Object.assign(new Event('pointerdown'), {
+    button: 0, pointerType: 'mouse', pointerId: 4,
+  }));
+  const move = () => doc.dispatchEvent(Object.assign(new Event('mousemove'), { movementX: 100, movementY: -10 }));
+  down();
+  await Promise.resolve();
+  expect(look.fallback).toBe(true);
+  expect(look.take()).toBe(false);
+  move();
+  expect(look.yaw).toBe(0);
+  down();
+  move();
+  const dir = camera.getWorldDirection(new Vector3());
+  expect(dir.x).toBeGreaterThan(0);
+  expect(dir.y).toBeGreaterThan(0);
+  expect(look.take()).toBe(false);
+  const yaw = look.yaw;
+  win.dispatchEvent(new Event('blur'));
+  move();
+  expect(look.dragging).toBe(false);
+  expect(look.yaw).toBe(yaw);
+  look.dispose();
+  down();
+  expect(look.dragging).toBe(false);
 });

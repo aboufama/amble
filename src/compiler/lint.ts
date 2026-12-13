@@ -53,7 +53,7 @@ const ENGINE = new Set(['Phaser', 'Sprite', 'Stage', 'arguments', 'undefined', '
  * stage shares). Stage code that calls one fails as the game runs. Only these are flagged: anything
  * else may be the engine's own (the compiled blocks call internals like this._script()).
  */
-const SPRITE_ONLY = new Set(['addPhysics', 'animate', 'applyForce', 'applyImpulse', 'beSolid', 'bounceOffEdges', 'bounds', 'bringToFront', 'clone', 'destroy', 'directionTo', 'distanceTo', 'fallWithGravity', 'glideTo', 'goTo', 'hide', 'isOffStage', 'isOnGround', 'jumpWith', 'keepOnStage', 'moveForward', 'moveSideways', 'moveTowards', 'nextCostume', 'pointTowards', 'previousCostume', 'removePhysics', 'say', 'sayFor', 'sendToBack', 'setPosition', 'show', 'stopAnimation', 'touching', 'turn', 'walkWith']);
+const SPRITE_ONLY = new Set(['addPhysics', 'animate', 'applyForce', 'applyImpulse', 'beSolid', 'bounceOffEdges', 'bounds', 'bringToFront', 'clone', 'destroy', 'directionTo', 'distanceTo', 'fallWithGravity', 'glideTo', 'goTo', 'hide', 'isOffStage', 'isOnGround', 'groundNormal', 'placeOn', 'jumpWith', 'keepOnStage', 'moveForward', 'moveSideways', 'moveTowards', 'nextCostume', 'pointTowards', 'previousCostume', 'removePhysics', 'say', 'sayFor', 'sendToBack', 'setPosition', 'show', 'stopAnimation', 'touching', 'turn', 'walkWith']);
 
 const SOUND_CALLS = new Set(['playSound', 'playSoundUntilDone', 'music']);
 const SPRITE_CALLS = new Set(['find', 'findAll', 'spawn', 'count']);

@@ -133,3 +133,20 @@ describe('Canvas simulation', () => {
     expect(buildRunPackage(p)).toEqual(first);
   });
 });
+
+it('resolves embedded spawns, preserves resting contact and clears it on the tick that leaves a ledge', () => {
+  const s = new Body('runner', 0, 2, 10, 10);
+  const deck = new Body('deck', 0, 8, 20, 6);
+  s.gravity = 940;
+  move(s, [deck]);
+  expect(s.y).toBeCloseTo(0);
+  expect(s.grounded).toBe(true);
+  s.gravity = 0;
+  move(s, [deck]);
+  expect(s.grounded).toBe(true);
+  s.vx = 2200;
+  s.gravity = 940;
+  move(s, [deck]);
+  expect(s.grounded).toBe(false);
+  expect(s.x).toBeGreaterThan(15);
+});

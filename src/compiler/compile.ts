@@ -1,4 +1,5 @@
 import { asksForUI } from './gameUI';
+import { motionGuide, wantsPhysics, missingDynamics } from './motion2d';
 import { dialogueGuide } from './dialogue';
 import { buildCanvas, canvasEnabled } from './canvasBuild';
 import { traceEvent } from '../project/traces';
@@ -306,7 +307,8 @@ async function writePieces(
   const requests = [...tasks.map(task => task.request.words), opts.answers];
   const dialogue = opts.fixProblems?.length ? '' : dialogueGuide(requests);
   const ui = asksForUI(requests);
-  const system = piecesSystemPrompt(project.mode, { freedom, ui }) + dialogue;
+  const motion = mode3d ? '' : motionGuide(requests, revisable.map(task => task.request.words));
+  const system = piecesSystemPrompt(project.mode, { freedom, ui }) + dialogue + motion;
   const size = harness().sizeReminder && freedom ? freedomSize(freedom) + (harness().fullSize ? FULL_SIZE : '') : '';
   // A quick change (no new game, and code already written to change): it comes back as edits.
   const editing = harness().edits && !freedom && (revisable.length > 0 || Boolean(project.compiled?.sprites.length));
@@ -468,7 +470,7 @@ async function writePieces(
     ? await writeGameSplit({
         game: gameTask,
         system,
-        castSystem: piecesSystemPrompt(project.mode, { ui }) + dialogue,
+        castSystem: piecesSystemPrompt(project.mode, { ui }) + dialogue + motion,
         user: base,
         transport,
         settings,
@@ -952,7 +954,8 @@ async function fixCode(
   opts.onProgress?.({ stage: 'repairing', message: review ? 'Checking the game' : `Fixing ${problems.length} problem${problems.length > 1 ? 's' : ''}` });
   const fixed = await chatJson<PiecesReply>(transport, {
     model: settings.model,
-    system: piecesSystemPrompt(project.mode, { freedom }),
+    system: piecesSystemPrompt(project.mode, { freedom }) +
+      (project.mode === '3d' ? '' : motionGuide([...tasks.map(t => t.request.words), opts.answers])),
     user,
     schema: PIECES_SCHEMA as unknown as Record<string, unknown>,
     schemaName: 'amble_pieces',
@@ -1282,7 +1285,15 @@ export async function compileProject(project: Project, options: CompileOptions):
   const trial = newGame || repairEdit ? harness().trialRun : harness().tweakTrial;
   game.assets = await allArt();
   if (trial > 0 && reply && transport && !opts.offline) {
-    const play = () => trialRun({ ...project, compiled: game }, trial, opts.signal);
+    const physical = project.mode !== '3d' && wantsPhysics([...tasks.map(t => t.request.words), opts.answers]);
+    const play = async () => {
+      const problems = await trialRun({ ...project, compiled: game }, trial, opts.signal);
+      if (physical && !problems.includes(TRIAL_TIMEOUT)) {
+        const omission = missingDynamics(game.code);
+        if (omission) problems.push(omission);
+      }
+      return problems;
+    };
     opts.onProgress?.({ stage: 'checking', message: 'Trying the game' });
     let found = await play();
     // No player handshake means no evidence of a game-code error. Keep the warning

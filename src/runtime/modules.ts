@@ -2,6 +2,7 @@
  * need a new major version. Old projects have no imports and load no modules. */
 export const runtimeFiles = {
   'amble/1/core': 'core',
+  'amble/1/look': 'look',
   'amble/1/motion': 'motion',
   'amble/1/rig': 'rig',
   'amble/1/particles': 'particles',

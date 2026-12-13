@@ -20,6 +20,8 @@ export interface PhysicsOptions {
   damping?: number;
   /** Collider size as a fraction of the costume size (default 1). */
   scale?: number;
+  /** Fix the lower edge of a reduced hitbox to the art. Upright solid actors do this by default. */
+  align?: 'bottom' | 'center';
 }
 
 /** Stage pixels per second squared, up is +. */
@@ -35,6 +37,8 @@ export interface Matter {
   Bodies: typeof MatterJS.Bodies;
   Composite: typeof MatterJS.Composite;
   Query: typeof MatterJS.Query;
+  Detector: typeof MatterJS.Detector;
+  Collision: { collides(a: Body, b: Body): { normal: Point; bodyA: Body } | null };
 }
 export type Body = MatterJS.BodyType;
 
@@ -67,10 +71,19 @@ export function toStage(x: number, y: number): Point {
   return { x: x - STAGE_WIDTH / 2, y: STAGE_HEIGHT / 2 - y };
 }
 
+export interface RayHit<T> {
+  body: Body;
+  owner: T | null;
+  distance: number;
+  point: Point;
+  /** Outward surface normal, null at the origin inside a body. */
+  normal: Point | null;
+}
+
 export interface CollisionEvent<T> {
   a: T | null;
   b: T | null;
-  /** Where they touched and the direction from a to b, in stage coordinates (null for sensors). */
+  /** Where they touched and the contact normal from b toward a, in stage coordinates (null for sensors). */
   point: Point | null;
   normal: Point | null;
   sensor: boolean;
@@ -84,6 +97,9 @@ export class PhysicsWorld<T> {
   readonly M: Matter;
   private readonly owners = new Map<number, T>();
   private readonly gravityFactors = new Map<Body, number>();
+  // One transform per tick, even when scripts assign x, y and angle separately.
+  private readonly platforms = new Map<Body, { x: number; y: number; angle: number }>();
+  private readonly dynamic = new Map<Body, number>();
   private pending: Array<CollisionEvent<T>> = [];
   private gravityStage: Point = { x: 0, y: DEFAULT_GRAVITY };
 
@@ -153,6 +169,12 @@ export class PhysicsWorld<T> {
     else if (kind === 'capsule') body = M.Bodies.rectangle(at.x, at.y, w, h, { ...options, chamfer: { radius: Math.max(0, Math.min(w, h) / 2 - 0.5) } });
     else body = M.Bodies.rectangle(at.x, at.y, w, h, options);
     M.Body.setAngle(body, (-angle * Math.PI) / 180);
+    // Matter's setStatic overwrites both coefficients at construction.
+    // Leave the defaults alone, but honor explicit surface properties.
+    if (body.isStatic) {
+      if (opts.friction !== undefined) body.friction = options.friction!;
+      if (opts.bounce !== undefined) body.restitution = options.restitution!;
+    }
     if (type === 'dynamic') {
       M.Body.setMass(body, Math.max(0.0001, opts.mass ?? 1));
       if (opts.fixedRotation) M.Body.setInertia(body, Infinity);
@@ -160,6 +182,8 @@ export class PhysicsWorld<T> {
       if (factor === 0) (body as Body & { ignoreGravity: boolean }).ignoreGravity = true;
       else if (factor !== 1) this.gravityFactors.set(body, factor);
     }
+    if (type === 'kinematic') this.platforms.set(body, { ...body.position, angle: body.angle });
+    if (type === 'dynamic') this.dynamic.set(body, Math.min(w, h));
     this.owners.set(body.id, owner);
     this.scene.matter.world.add(body);
     return body;
@@ -168,6 +192,8 @@ export class PhysicsWorld<T> {
   removeBody(body: Body): void {
     this.owners.delete(body.id);
     this.gravityFactors.delete(body);
+    this.dynamic.delete(body);
+    this.platforms.delete(body);
     this.scene.matter.world.remove(body);
   }
 
@@ -192,11 +218,11 @@ export class PhysicsWorld<T> {
   }
 
   /** A push over one tick, in mass * pixels per second squared. */
-  applyForce(body: Body, force: Point): void {
+  applyForce(body: Body, force: Point, at?: Point): void {
     // Matter turns force / mass into pixels per step, per step, times the step in milliseconds squared:
     // (1/60 s)^2 * (1000/60 ms)^2 makes one unit of Matter force a millionth of ours.
     const k = 1 / (STEP * STEP * (1000 / STEP) ** 2);
-    this.M.Body.applyForce(body, body.position, { x: force.x * k, y: -force.y * k });
+    this.M.Body.applyForce(body, at ? toWorld(at.x, at.y) : body.position, { x: force.x * k, y: -force.y * k });
   }
 
   /** Steps the world one fixed tick. */
@@ -206,7 +232,56 @@ export class PhysicsWorld<T> {
       body.force.x += body.mass * g.x * g.scale * (factor - 1);
       body.force.y += body.mass * g.y * g.scale * (factor - 1);
     }
-    this.scene.matter.world.step(1000 / STEP);
+    // Only subdivide ticks at risk of skipping right through a thin surface.
+    // Scripts, inputs and animations still advance exactly once. Matter clears
+    // forces after each integration, so hold the same force for the entire tick.
+    let steps = 1;
+    for (const [body, width] of this.dynamic) {
+      const travel = Math.max(Math.abs(body.velocity.x), Math.abs(body.velocity.y));
+      steps = Math.max(steps, Math.min(8, Math.ceil(travel / (width * 0.5))));
+    }
+    if (steps === 1 && !this.platforms.size) {
+      this.scene.matter.world.step(1000 / STEP);
+      return;
+    }
+    const forces = [];
+    if (steps > 1) {
+      for (const body of this.dynamic.keys()) {
+        if (body.force.x || body.force.y || body.torque) forces.push({ body, ...body.force, torque: body.torque });
+      }
+    }
+    const moving = [];
+    for (const [body, prev] of this.platforms) {
+      const vx = body.position.x - prev.x, vy = body.position.y - prev.y;
+      const angle = body.angle - prev.angle;
+      const spin = Math.atan2(Math.sin(angle), Math.cos(angle));
+      if (steps > 1 && (vx || vy || spin)) {
+        moving.push({ body, vx, vy, spin });
+        this.M.Body.setPosition(body, prev);
+        this.M.Body.setAngle(body, body.angle - spin);
+      }
+      prev.x += vx;
+      prev.y += vy;
+      prev.angle += angle;
+      this.M.Body.setVelocity(body, { x: vx / steps, y: vy / steps });
+      this.M.Body.setAngularVelocity(body, spin / steps);
+    }
+    for (let i = 0; i < steps; i++) {
+      for (const { body, vx, vy, spin } of moving) {
+        this.M.Body.setPosition(body, { x: body.position.x + vx / steps, y: body.position.y + vy / steps });
+        this.M.Body.setAngle(body, body.angle + spin / steps);
+      }
+      if (i) for (const f of forces) {
+        f.body.force.x += f.x;
+        f.body.force.y += f.y;
+        f.body.torque += f.torque;
+      }
+      this.scene.matter.world.step(1000 / (STEP * steps));
+    }
+    for (const { body, vx, vy, spin } of moving) {
+      this.M.Body.setVelocity(body, { x: vx, y: vy });
+      this.M.Body.setAngularVelocity(body, spin);
+    }
   }
 
   /** Collisions that started during the last step. */
@@ -216,23 +291,71 @@ export class PhysicsWorld<T> {
     return events;
   }
 
-  /** Bodies that block (not sensors), except `ignore`. */
-  private solidBodies(ignore?: Body | null): Body[] {
-    return (this.M.Composite.allBodies(this.engine.world) as Body[]).filter((b) => b !== ignore && !b.isSensor);
+  /** Test the actual collider, including narrow and tilted supports. Project
+   * it down a fraction of a pixel so flush spawns work before the first step.
+   * Never move a live body or generate a collision event for a query. */
+  supportNormal(body: Body, includeSeparating = false): Point | null {
+    if (body.isSensor) return null;
+    const gap = 0.25;
+    const bounds = body.bounds;
+    let probe: Body | undefined;
+    for (const other of this.M.Composite.allBodies(this.engine.world) as Body[]) {
+      if (other === body || other.isSensor || !this.M.Detector.canCollide(body.collisionFilter, other.collisionFilter)) continue;
+      const b = other.bounds;
+      if (b.max.x <= bounds.min.x || b.min.x >= bounds.max.x || b.min.y > bounds.max.y + gap || b.max.y <= bounds.min.y) continue;
+      probe ??= { ...body, position: { x: body.position.x, y: body.position.y + gap },
+        vertices: body.vertices!.map(v => ({ ...v, y: v.y + gap })) };
+      const parts = other.parts;
+      for (let i = parts.length > 1 ? 1 : 0; i < parts.length; i++) {
+        if (parts[i].isSensor) continue;
+        const hit = this.M.Collision.collides(probe, parts[i]);
+        if (!hit) continue;
+        // Matter's normal points from B towards A in screen coordinates.
+        const sign = hit.bodyA === probe ? 1 : -1;
+        if (hit.normal.y * sign >= -0.5) continue;
+        const vx = body.velocity.x - other.velocity.x, vy = body.velocity.y - other.velocity.y;
+        if (includeSeparating || (vx * hit.normal.x + vy * hit.normal.y) * sign <= 0.01) {
+          return { x: hit.normal.x * sign, y: -hit.normal.y * sign };
+        }
+      }
+    }
+    return null;
   }
 
-  /** The bodies a ray from `from` to `to` (stage coordinates) passes through, nearest first. */
-  raycast(from: Point, to: Point, ignore?: Body | null): Array<{ body: Body; owner: T | null; distance: number }> {
-    const a = toWorld(from.x, from.y);
-    const b = toWorld(to.x, to.y);
-    const hits = this.M.Query.ray(this.solidBodies(ignore), a, b, 1) as unknown as Array<{ bodyA: Body; bodyB: Body }>;
-    const seen = new Set<Body>();
-    const out: Array<{ body: Body; owner: T | null; distance: number }> = [];
-    for (const hit of hits) {
-      const body = (hit.bodyA.parent ?? hit.bodyA) as Body;
-      if (seen.has(body)) continue;
-      seen.add(body);
-      out.push({ body, owner: this.ownerOf(body), distance: Math.hypot(body.position.x - a.x, body.position.y - a.y) });
+  /** Exact segment entry into solid convex parts, nearest first. A wide
+   * surface can start much closer than the center of a small obstacle. */
+  raycast(from: Point, to: Point, ignore?: Body | null): RayHit<T>[] {
+    const a = toWorld(from.x, from.y), b = toWorld(to.x, to.y);
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const length = Math.hypot(dx, dy);
+    const out: RayHit<T>[] = [];
+    for (const body of this.M.Composite.allBodies(this.engine.world) as Body[]) {
+      if (body === ignore || body.isSensor) continue;
+      const { min, max } = body.bounds;
+      if (min.x > Math.max(a.x, b.x) || max.x < Math.min(a.x, b.x) ||
+          min.y > Math.max(a.y, b.y) || max.y < Math.min(a.y, b.y)) continue;
+      let t = this.M.Query.point([body], a).length ? 0 : Infinity;
+      let normal: Point | null = null;
+      for (let i = body.parts.length > 1 ? 1 : 0; i < body.parts.length && t; i++) {
+        const part = body.parts[i];
+        if (part.isSensor) continue;
+        const vs = part.vertices!;
+        for (let j = 0; j < vs.length; j++) {
+          const v = vs[j], next = vs[(j + 1) % vs.length];
+          const ex = next.x - v.x, ey = next.y - v.y;
+          const cross = dx * ey - dy * ex;
+          if (!cross) continue;
+          const x = v.x - a.x, y = v.y - a.y;
+          const u = (x * dy - y * dx) / cross;
+          const along = (x * ey - y * ex) / cross;
+          if (u < 0 || u > 1 || along < 0 || along > 1 || along >= t) continue;
+          t = along;
+          const k = -Math.sign(cross) / Math.hypot(ex, ey);
+          normal = { x: ey * k, y: ex * k };
+        }
+      }
+      if (Number.isFinite(t)) out.push({ body, owner: this.ownerOf(body), distance: t * length,
+        point: toStage(a.x + t * dx, a.y + t * dy), normal });
     }
     return out.sort((p, q) => p.distance - q.distance);
   }

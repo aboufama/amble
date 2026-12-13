@@ -1,6 +1,7 @@
 /** The words for a capability cost context too. Show only the interfaces
  * already in use, or relevant to the requested change. */
 const api = {
+  look: "amble/1/look: import {mouseLook}. Once during setup create const look=mouseLook(renderer.domElement,camera). Click canvas to capture, Escape releases. With a menu call look.enable(false), then look.enable(true) and look.lock() inside Play's click. No automatic capture. The module owns camera rotation (yaw/pitch in radians) and consumes the capture click. Move relative to look.yaw. Aim along camera.getWorldDirection(dir) from the center reticle. Use look.take() for a press or look.down for hold. Keep one camera, no competing lookAt, mouse handlers or frame scaling. If look.fallback, allow drag to look and a keyboard action. Restore orientation via look.aim(yaw,pitch), dispose once on teardown.",
   core: "amble/1/core: fixed(step,draw,hz=60,maxSteps=8) returns {frame,reset()}. Pass .frame directly to renderer.setAnimationLoop. step(dtSeconds) owns input, simulation and effects. draw(alpha0to1) interpolates previous/current poses and renders once. controls({left:['KeyA','ArrowLeft'],...}) returns {down(action),take(action),axis(negative,positive),clear(),dispose()}. take consumes one press. Clear on replay. random(seed) returns a seeded RNG function. Use separate streams for levels and effects.",
   motion: "amble/1/motion: spring(initial,rate=12) returns {step(target,dt),snap(value)} returning scalar position. One per axis. damp(value,target,rate,dt) returns a number. sweep(from,to,center,half) uses {x,y,z}, returns null or first {t,nx,ny,nz} along a segment vs axis-aligned box. Expand half extents by mover size.",
   particles: "amble/1/particles: particles(scene,{colors:[hex,...],capacity:256,life:.6,size:.12,speed:2,gravity:-6,spin:4,geometry?,material?,random?}) creates one instanced batch. Use your art's geometry and palette. Call pool.burst(position,count,optionalVelocity), pool.step(dt) each simulation tick, pool.draw() once before render, pool.clear() on replay. Optional const wake=pool.trail(particlesPerSecond); wake.step(position,dt); wake.reset(). Positions and velocities are {x,y,z}.",
@@ -10,6 +11,7 @@ const api = {
 
 type Tool = keyof typeof api;
 const capabilities: [Tool, RegExp][] = [
+  ['look', /\b(?:first[ -]?person|(?:an?|make|build|create) fps|fps (?:game|shooter|controls?)|(?:lock|capture) (?:the |my )?(?:mouse|cursor|pointer)|pointer[ -]?lock|mouse[ -]?(?:look|aim|lock)|(?:look|aim)(?: around)? (?:using|with) (?:the |my )?mouse|mouse to (?:look|aim))\b/i],
   ['rig', /\b(?:ik|inverse kinematics|skeletal animation|foot[ -]?(?:plant\w*|lock\w*|slid\w*)|feet (?:slide|sliding|slip|skate|plant\w*)|plant(?:ed|ing)? (?:the |its |their )?feet|rigging|rigged)\b/i],
   ['rigid', /\b(?:rigid[ -]?bod\w*|rapier|ragdoll|(?:physics |hinge )joints?|tumbling (?:boxes|crates|blocks)|stack(?:ing)? (?:boxes|crates|blocks)|chain reaction)\b/i],
   ['particles', /\b(?:particle\w*|confetti|embers?|sparks?|fireworks?|dust trails?|exhaust plume|water splashes)\b/i],

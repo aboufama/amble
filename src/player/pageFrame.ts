@@ -89,6 +89,10 @@ const SHIM = `(() => {
   }
   const go = (on) => {
     running = on;
+    if (!on) {
+      window.dispatchEvent(new Event('amble-stop'));
+      if (document.pointerLockElement) document.exitPointerLock();
+    }
     for (const a of audio) (on ? a.resume() : a.suspend()).catch(() => {});
     if (on) { const waiting = held; held = []; for (const fn of waiting) raf(fn); }
     post({ type: 'status', state: on ? 'running' : 'stopped' });
@@ -225,7 +229,13 @@ const SHIM = `(() => {
   // (Escape leaves full screen: the editor can't hear keys pressed in here, so it is told.)
   window.addEventListener('pointerdown', (e) => { if (e.isTrusted) post({ type: 'input', pointer: true }); }, true);
   window.addEventListener('keydown', (e) => { if (e.isTrusted && !e.repeat) post({ type: 'input', pointer: false }); }, true);
-  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') post({ type: 'escape' }); }, true);
+  document.addEventListener('pointerlockchange', () => post({ type: 'mouseLock', locked: !!document.pointerLockElement }));
+  document.addEventListener('pointerlockerror', () => post({ type: 'mouseLock', denied: true }));
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (document.pointerLockElement) { document.exitPointerLock(); e.stopImmediatePropagation(); }
+    else post({ type: 'escape' });
+  }, true);
   post({ type: 'hello' });
   window.addEventListener('load', () => { post({ type: 'loaded' }); post({ type: 'status', state: running ? 'running' : 'idle' }); if (running && fast === 1) window.focus(); if (wantModels) setTimeout(() => askModels(0), 0); });
 })();`;
