@@ -404,3 +404,22 @@ it('cancels the provider if the browser stops reading before generation starts',
   await reader.cancel();
   await vi.waitFor(() => expect(aborted).toHaveBeenCalledTimes(1));
 });
+
+it('correlates OpenRouter generations without logging prompt or completion text', async () => {
+  const lines: Record<string, unknown>[] = [];
+  const { opts } = hosted({
+    baseUrl: 'https://openrouter.ai/api/v1',
+    log: entry => lines.push({ ...entry }),
+    fetch: async () => new Response(new ReadableStream({
+      start(controller) {
+        for (const s of [': keep-alive\n\ndata: {"id":"gen-1234-', 'splitID","choices":[{"text":"private-answer"}]}\n\n'])
+          controller.enqueue(new TextEncoder().encode(s));
+        controller.close();
+      },
+    })),
+  });
+  const res = await handleAmbleApi(own('/api/openai/chat/completions', chat()), opts);
+  expect(await res.text()).toContain('private-answer');
+  expect(lines[0]).toMatchObject({ generationId: 'gen-1234-splitID' });
+  expect(JSON.stringify(lines)).not.toContain('private-answer');
+});

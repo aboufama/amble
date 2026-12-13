@@ -1,4 +1,5 @@
 import type { Expansion } from './compiler/expansion';
+import { current, original } from 'immer';
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 import type { CompileProgress } from './compiler/compile';
@@ -67,6 +68,7 @@ export interface EditorState {
   projectLoads: number;
   /** Initial stage mode for this whole-project load, never saved in the game. */
   playPageOnLoad: boolean;
+  remixOnEdit: boolean;
   selectedId: string;
   tab: Tab;
   stageSize: StageSize;
@@ -128,7 +130,7 @@ export interface EditorState {
   /** The pending change and its target. */
   wish: { words: string; aim: string | null } | null;
 
-  setProject(project: Project, options?: { playPage?: boolean }): void;
+  setProject(project: Project, options?: { playPage?: boolean; remixOnEdit?: boolean }): void;
   update(fn: (draft: Project) => void): void;
   select(id: string): void;
   setTab(tab: Tab): void;
@@ -177,6 +179,10 @@ export interface AskState {
   done: boolean;
 }
 
+export function remixTitle(title: string) {
+  return ('Remix of ' + (title.trim() || 'Untitled game')).slice(0, 60);
+}
+
 let logId = 0;
 const initial = newProject();
 
@@ -185,6 +191,7 @@ export const useStore = create<EditorState>()(
     project: initial,
     projectLoads: 0,
     playPageOnLoad: false,
+    remixOnEdit: false,
     selectedId: initial.sprites[0]?.id ?? initial.stage.id,
     tab: 'code',
     stageSize: 'large',
@@ -222,6 +229,7 @@ export const useStore = create<EditorState>()(
         // Projects from older versions of Amble get the current blocks.
         s.project = migrateProject(project);
         s.projectLoads += 1;
+        s.remixOnEdit = Boolean(options?.remixOnEdit);
         s.playPageOnLoad = Boolean(options?.playPage && s.project.compiled?.page);
         s.expansion = null;
         s.models = { game: '', pictures: {} };
@@ -239,6 +247,17 @@ export const useStore = create<EditorState>()(
     update: (fn) =>
       set((s) => {
         fn(s.project as Project);
+        // Opening a shared game already allocated a private id. Playing,
+        // refreshing its build and no-op editor syncs are not creator edits.
+        if (s.remixOnEdit) {
+          const before = original(s.project)!;
+          const after = current(s.project);
+          if (Object.keys(after).some(k => k !== 'compiled' && after[k as keyof Project] !== before[k as keyof Project])) {
+            if (after.title === before.title) s.project.title = remixTitle(before.title);
+            s.remixOnEdit = false;
+            s.toast = { id: ++logId, message: 'You’re editing your own remix.', tone: 'info' };
+          }
+        }
       }),
     select: (id) =>
       set((s) => {
@@ -435,4 +454,4 @@ export function allSoundNames(t: Target): string[] {
 }
 
 // The end-to-end tests reach the store on the dev server (e.g. to add a key without the Settings dialog).
-if (import.meta.env.DEV) (window as unknown as { __ambleStore?: typeof useStore }).__ambleStore = useStore;
+if (import.meta.env.DEV && typeof window !== "undefined") (window as unknown as { __ambleStore?: typeof useStore }).__ambleStore = useStore;

@@ -7,7 +7,7 @@
 import { create } from 'zustand';
 import { type GameInfo } from './project/myGames';
 import { setFirstPublication } from './hub/visibility';
-import { useStore } from './store';
+import { remixTitle, useStore } from './store';
 import { fade } from './fade';
 import { cancelCompile, flushBlocks, getPlayer, hasGameLine, onBuilt, startGame, type Built } from './actions';
 import { hasBuild, is3d } from './project/world';
@@ -270,7 +270,7 @@ export async function openGame(project: Project, opts: OpenOptions = {}): Promis
     // Shared pages already contain the entire playable build. Mount it once
     // in play mode instead of starting a preview and replacing it on a timer.
     playPage = Boolean(opts.play && !opts.look && is3d(game) && game.compiled?.mode === '3d' && game.compiled.page);
-    s.setProject(game, { playPage });
+    s.setProject(game, { playPage, remixOnEdit: opts.fresh !== false && Boolean(opts.play && game.remixOf) });
     setOpenGameId(game.id);
     if (opts.look && opts.fresh !== false && !opts.keep) draft = { id: game.id };
   }
@@ -368,7 +368,7 @@ export async function remixGame(source: Project | string): Promise<void> {
   const current = useStore.getState().project;
   const game = typeof source !== 'string' ? source : source === current.id ? current : await loadGame(source);
   if (!game) throw new Error("That game couldn't be opened.");
-  const copy: Project = { ...structuredClone(game), id: uid('p'), title: ('Remix of ' + (game.title.trim() || 'Untitled game')).slice(0, 60) };
+  const copy: Project = { ...structuredClone(game), id: uid('p'), title: remixTitle(game.title) };
   if (copy.compiled && copy.compiled.inputHash === inputHash(game)) copy.compiled.inputHash = inputHash(copy);
   const opened = await openGame(copy, { keep: true, fresh: false });
   if (opened.id !== copy.id) return;

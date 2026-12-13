@@ -21,7 +21,7 @@ import type { CodexStatus } from './compiler/codexTypes';
 import { buildRunPackage, packageKey } from './player/package';
 import type { PlayerHost } from './player/host';
 import { findTarget, useStore } from './store';
-import { uniqueName } from './project/ids';
+import { hashString, uniqueName } from './project/ids';
 import { block, workspace, type JsonBlock } from './project/defaults';
 import { applyDial, projectDial, projectStyle, withBlockBelow, withoutFailedWish, withStyle } from './project/controls';
 import { gameMap, is3d } from './project/gameMap';
@@ -284,6 +284,12 @@ export async function compile(fixProblems?: string[], opts: { fromFlag?: boolean
         harness: harness(),
         options: { fresh: Boolean(opts.fresh), quiet: Boolean(opts.quiet), fromFlag: Boolean(opts.fromFlag), fix: fixProblems ?? [] },
       });
+  // Correlate edits and retries of one game without sending titles or source.
+  if (traceId) {
+    const firstBuild = !project.compiled;
+    const action = is3d(project) ? (firstBuild ? 'new-3d' : 'edit-3d') : (firstBuild ? 'new-2d' : 'edit-2d');
+    track(action, parseInt(hashString('project:' + project.id), 16), true, undefined, traceId);
+  }
   /** After this build: the flag was pressed for blocks that changed while it ran, so build those and play. */
   let playAgain = false;
   let editedDuringBuild = false;

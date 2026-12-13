@@ -82,6 +82,7 @@ export interface ProxyLog {
   effort?: string;
   inputBytes?: number;
   outputBytes?: number;
+  generationId?: string;
   queueMs?: number;
   queued?: number;
   chunks?: number;
@@ -486,6 +487,11 @@ function keepWarm(
   const encoder = new TextEncoder();
   const started = told?.now() ?? 0;
   let timedOut = false;
+  // OpenRouter identifies a model generation in its response envelope.
+  // Only retain a valid ID for correlation, never the response text.
+  let generationId: string | undefined;
+  let prefix = '';
+  const generation = /^gen-[a-zA-Z0-9_-]{6,96}$/;
   let outputBytes = 0;
   let chunks = 0;
   let firstByteMs: number | undefined;
@@ -523,6 +529,8 @@ function keepWarm(
       const upstream = await Promise.race([send(provider.signal), stopped]);
       clearInterval(timer);
       status = upstream.status;
+      const header = upstream.headers.get('x-generation-id');
+      if (header && generation.test(header)) generationId = header;
       if (told) firstMs = told.now() - started;
       if (!upstream.ok) {
         const text = await Promise.race([upstream.text(), stopped]);
@@ -545,6 +553,12 @@ function keepWarm(
           const { value, done } = await reader.read();
           if (done) break;
           if (told && firstByteMs === undefined) firstByteMs = told.now() - started;
+          if (told && !generationId && outputBytes < 1024) {
+            prefix += new TextDecoder().decode(value.subarray(0, 1024 - outputBytes));
+            const id = /(?:^|\n)\s*(?:data:\s*)?\{\s*"id"\s*:\s*"([^"]+)"/.exec(prefix)?.[1];
+            if (id && generation.test(id)) generationId = id;
+            if (generationId || prefix.length >= 1024) prefix = '';
+          }
           outputBytes += value.byteLength;
           chunks++;
           await write(value);
@@ -563,7 +577,7 @@ function keepWarm(
       if (release) await release().catch(() => { releaseFailed = true; });
       try {
         told?.log({ amble: 'proxy', path: told.path, kind: told.kind, status: timedOut ? 504 : provider.signal.aborted ? 499 : status,
-          firstMs, firstByteMs, outputBytes, chunks, ms: told.now() - started, inFlight: running,
+          firstMs, firstByteMs, outputBytes, chunks, ...(generationId ? { generationId } : {}), ms: told.now() - started, inFlight: running,
           ...(provider.signal.aborted ? { aborted: true } : {}), ...(timedOut ? { timedOut } : {}),
           ...(releaseFailed ? { releaseFailed } : {}) });
       } catch { /* A log sink failure cannot strand a response. */ }

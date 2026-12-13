@@ -303,3 +303,24 @@ it('a creator can remove a publication even if its upload response was lost', as
   expect((await handleHubApi(own('/' + id, { method: 'DELETE', headers: { 'x-amble-key': key } }),opts)).status).toBe(200);
   expect((await handleHubApi(own('/' + id),opts)).status).toBe(404);
 });
+
+it('uses the strong version from an identity read for conditional writes and never strips a weak validator', async () => {
+  const { blobStore } = await import('../api/hub.ts');
+  const store = blobStore('vercel_blob_rw_abcdefghijklmnop_FAKE', 'private');
+  const calls: string[] = [];
+  let weakOnly = false;
+  vi.doMock('@vercel/blob', () => ({
+    get: async (_path: string, opts: { headers: HeadersInit }) => {
+      const encoding = new Headers(opts.headers).get('accept-encoding') ?? 'default';
+      calls.push(encoding);
+      return { statusCode: 200, stream: new Response('{"projects":[]}').body,
+        blob: { etag: encoding === 'identity' && !weakOnly ? '"v7"' : 'W/"v7"' } };
+    },
+  }));
+  try {
+    expect((await store.read('hub/index.json'))?.etag).toBe('"v7"');
+    weakOnly = true;
+    await expect(store.read('hub/index.json')).rejects.toThrow();
+    expect(calls).toEqual(['identity', 'identity']);
+  } finally { vi.doUnmock('@vercel/blob'); }
+});

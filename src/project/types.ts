@@ -201,6 +201,8 @@ export interface Project {
   version: 1;
   id: string;
   title: string;
+  /** Public source of a remix. Never a publication credential. */
+  remixOf?: string;
   /** Overall description of the game in the author's words. */
   notes: string;
   /** 2D or 3D, chosen when the game is made. (Projects from the old Babylon 3D, without engine3d, open as 2D: see migrate.ts.) */

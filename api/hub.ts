@@ -1,4 +1,4 @@
-import { observe, boundedBytes } from '../server/observability.js';
+import { observe, boundedBytes, emit, identifiers } from '../server/observability.js';
 import { WindowLimit } from '../server/windowLimit.js';
 /**
  * The hub: games people share, for everyone to open, play and remix.
@@ -60,6 +60,7 @@ export interface HubStore {
 }
 
 export class StaleError extends Error {}
+class MissingVersionError extends Error {}
 /** `ifMatch` for a file that must not be there yet. */
 const NEW = 'new';
 
@@ -91,11 +92,18 @@ export function blobStore(token: string, access: 'public' | 'private' = 'public'
   return {
     async read(name) {
       const { get } = await blob();
-      const r = await get(name, { access, token, useCache: false }).catch((err: Error) => {
+      // A compressed GET can return a weak ETag that never matches Blob's
+      // conditional PUT. Read the stored representation, including on retries.
+      const r = await get(name, { access, token, useCache: false, headers: { 'Accept-Encoding': 'identity' } }).catch((err: Error) => {
         if (err?.name === 'BlobNotFoundError') return null;
         throw err;
       });
-      if (!r || r.statusCode !== 200) return null;
+      if (!r) return null;
+      if (r.statusCode !== 200) throw new Error('Unexpected Blob read status');
+      if (!r.blob.etag || r.blob.etag.startsWith('W/')) {
+        await r.stream.cancel();
+        throw new MissingVersionError();
+      }
       return { body: new Uint8Array(await new Response(r.stream).arrayBuffer()), etag: r.blob.etag };
     },
     async write(name, body, contentType, ifMatch) {
@@ -552,7 +560,7 @@ export function hubPath(request: Request): string | null {
   return m ? (m[1] ?? '').replace(/\/+$/, '') : null;
 }
 
-export async function handleHubApi(request: Request, opts: HubOptions): Promise<Response> {
+export async function handleHubApi(request: Request, opts: HubOptions, requestId?: string): Promise<Response> {
   const route = hubPath(request);
   if (route === null) return fail(404, 'Not found.');
   const store = opts.store;
@@ -612,7 +620,10 @@ export async function handleHubApi(request: Request, opts: HubOptions): Promise<
     if (method === 'DELETE') return await remove(request, id, opts, store);
     return fail(405, 'Use GET, PUT or DELETE.');
   } catch (err) {
-    return fail(502, `The hub's storage didn't answer: ${(err as Error).message}`);
+    const reason = err instanceof StaleError ? 'write-conflict' : err instanceof MissingVersionError ? 'bad-version'
+      : err instanceof Error && err.name === 'AbortError' ? 'timeout' : 'storage';
+    if (requestId) emit({ amble: 'hub-failure', requestId, reason, ...identifiers(request) });
+    return fail(502, 'The gallery could not save the change. Please try again.');
   }
 }
 
@@ -624,6 +635,6 @@ export default {
     const route = hubPath(request);
     const operation = route === null ? 'unknown' : !route ? 'gallery' : route.startsWith('like/') ? 'like'
       : route.endsWith('/thumb') ? 'thumbnail' : route.endsWith('/report') ? 'report' : 'game';
-    return observe(request, 'hub', operation, () => handleHubApi(request, (hostedHub ??= hubOptions(process.env, true))));
+    return observe(request, 'hub', operation, id => handleHubApi(request, (hostedHub ??= hubOptions(process.env, true)), id));
   },
 };

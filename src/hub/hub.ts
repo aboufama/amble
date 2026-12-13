@@ -54,7 +54,7 @@ export async function openHubProject(id: string, revision?: number): Promise<Pro
   const data = JSON.parse(text) as unknown;
   if (!isProject(data)) throw new Error("That game couldn't be opened.");
   // (Games shared before had their notes taken out altogether: none is the same as empty.)
-  const game = migrateProject({ ...data, notes: typeof data.notes === 'string' ? data.notes : '' });
+  const game = migrateProject({ ...data, remixOf: id, notes: typeof data.notes === 'string' ? data.notes : '' });
   // Its build stands for the game as it arrives: nothing is built again just for opening it.
   if (game.compiled && (game.compiled.code.length || game.compiled.page)) game.compiled = { ...game.compiled, inputHash: inputHash(game) };
   return game;
@@ -105,6 +105,9 @@ export async function shareToHub(project: Project, details: ShareDetails, update
       project.compiled.inputHash !== inputHash(project) || compileNeedsRequest(project)) {
     throw new Error('Finish building this game before sharing it.');
   }
+  const mine = update ? myShares()[update] : undefined;
+  if (update && !mine) throw new Error('That game is private now. Reopen Share to publish again.');
+  if (mine && mine.projectId !== project.id) throw new Error('A remix must be shared as a new game.');
   // Publishing without durable management keys would strand a public copy.
   try {
     localStorage.setItem('amble:storage-check', '1');
@@ -124,10 +127,8 @@ export async function shareToHub(project: Project, details: ShareDetails, update
   form.append('title', details.title);
   form.append('author', details.author);
   form.append('about', details.about);
-  const mine = update ? myShares()[update] : undefined;
   // Persist the removal capability BEFORE uploading. Losing the response (closing
   // the tab or a connection loss) must not strand a public game without its key.
-  if (update && !mine) throw new Error('That game is private now. Reopen Share to publish again.');
   let reserved = '';
   const headers: Record<string, string> = { 'x-amble-hub': '1' };
   if (mine) headers['x-amble-key'] = mine.key;
@@ -138,12 +139,21 @@ export async function shareToHub(project: Project, details: ShareDetails, update
     headers['x-amble-create'] = key;
     saveShares({ ...myShares(), [reserved]: { key, projectId: project.id, title: details.title, unconfirmed: true } });
   }
-  const res = await apiFetch(mine ? `/api/hub/${encodeURIComponent(update!)}` : '/api/hub', {
+  let res = await apiFetch(mine ? `/api/hub/${encodeURIComponent(update!)}` : '/api/hub', {
     method: mine ? 'PUT' : 'POST',
     headers,
     body: form,
   });
-  if (reserved && res.status >= 400 && res.status < 500) {
+  // The first request may have failed before the index was written, or
+  // succeeded but lost its reply. Only retry creation on a confirmed miss.
+  // The original creation key makes both attempts refer to the same game.
+  if (res.status === 404 && mine?.unconfirmed && update) {
+    reserved = update;
+    res = await apiFetch('/api/hub', {
+      method: 'POST', headers: { 'x-amble-hub': '1', 'x-amble-create': mine.key }, body: form,
+    });
+  }
+  if (reserved && res.status !== 409 && res.status >= 400 && res.status < 500) {
     const shares = myShares();
     delete shares[reserved];
     saveShares(shares);
@@ -153,7 +163,7 @@ export async function shareToHub(project: Project, details: ShareDetails, update
   changedAt = Date.now();
   const all = myShares();
   if (reserved) delete all[reserved];
-  all[body.id] = { key: body.key ?? mine!.key, projectId: project.id, title: details.title };
+  all[body.id] = { key: body.key ?? mine?.key ?? headers['x-amble-create'], projectId: project.id, title: details.title };
   saveShares(all);
   return body.id;
 }
