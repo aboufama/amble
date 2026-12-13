@@ -90,6 +90,9 @@ Every picture of the game is drawn in its own request, by an artist who cannot s
     const grid = pixelGrid(opts.width, opts.height, opts.kind === 'backdrop');
     lines.push(`Pixel grid: one pixel is ${grid.size} x ${grid.size} units, so this picture is ${grid.columns} x ${grid.rows} pixels; every x, y, width and height is a multiple of ${grid.size}.`);
   }
+  if (opts.kind === 'costume' && /\b(?:separate(?:ly)?|detached|independent(?:ly)?|open sockets?|empty sockets?)\b/i.test(opts.description)) {
+    lines.push('A part supplied separately is drawn by the game. Leave its attachment point open and omit that part entirely, including its outline and shadow.');
+  }
   if (opts.kind === 'costume' && opts.reference?.svg) lines.push(referenceNote(opts, opts.reference));
   return { system, user: lines.join('\n') };
 }

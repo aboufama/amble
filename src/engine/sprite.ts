@@ -3,7 +3,7 @@ import type { SoundHandle, PlayOptions } from './audio';
 import type { Coroutine, CoroutineOwner, TimerHandle } from './coroutines';
 import type { Body, PhysicsOptions, Point } from './physics';
 import { toStage, toWorld } from './physics';
-import { parseColor, type Costume } from './visuals';
+import { parseColor, supportContour, type Costume } from './visuals';
 import { warnOnce } from './bridge';
 import { normalizeKey } from './input';
 import type { Game, TargetDef } from './game';
@@ -878,13 +878,34 @@ export class Sprite extends Entity {
    * only. This does not change velocity, tilt the sprite or create a body. */
   placeOn(surfaceY: number, slope = 0): void {
     if (!Number.isFinite(surfaceY) || !Number.isFinite(slope)) return;
-    if (!this._look()) { this.y = surfaceY; return; }
-    const { x0, x1, y0, y1 } = this._drawnBox();
+    this.y = surfaceY + this.supportHeight(slope);
+  }
+
+  /** Vertical distance from an angled support line to the pivot when the
+   * current pose just touches it. A pure query for custom contact solvers. */
+  supportHeight(slope = 0): number {
+    const look = this._look();
+    if (!look || !Number.isFinite(slope)) return 0;
     const a = this._drawnAngle() * DEG;
     // The lowest signed height above the line in the sprite's own frame.
     const u = Math.sin(a) - slope * Math.cos(a);
     const v = Math.cos(a) + slope * Math.sin(a);
-    this.y = surfaceY - Math.min(x0 * u, x1 * u) - Math.min(y0 * v, y1 * v);
+    // A rectangular bound would lift a rotated round sprite by its
+    // transparent corners. Project only the filled portion of each column.
+    if (look.mask?.bits && Math.abs(u) > 1e-8 && Math.abs(v) > 1e-8) {
+      const columns = supportContour(look.mask);
+      const ax = u * look.width * (this._drawnFlipped() ? -1 : 1);
+      const ay = v * look.height;
+      let low = Infinity;
+      for (let i = 0; i < columns.length; i += 4) {
+        const x = columns[i + (ax < 0 ? 1 : 0)] - look.originX;
+        const y = look.originY - columns[i + (ay < 0 ? 2 : 3)];
+        low = Math.min(low, x * ax + y * ay);
+      }
+      if (Number.isFinite(low)) return -low * this._size / 100;
+    }
+    const { x0, x1, y0, y1 } = this._drawnBox();
+    return -Math.min(x0 * u, x1 * u) - Math.min(y0 * v, y1 * v);
   }
 
   /** The collider: costume size, its middle relative to the rotation center (unrotated), all in stage pixels. */

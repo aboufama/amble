@@ -37,6 +37,25 @@ export interface AlphaMask {
   palette: number[];
 }
 
+// Each column needs only its extreme opaque cells. Keep this lazy and
+// shared by every copy of a costume, including rotating projectiles.
+const extremes = new WeakMap<AlphaMask, number[]>();
+export function supportContour(mask: AlphaMask): number[] {
+  let result = extremes.get(mask);
+  if (result) return result;
+  result = [];
+  const { bits, w, h } = mask;
+  for (let x = 0; x < w; x++) {
+    let top = 0, end = h;
+    while (top < h && !bits[top * w + x]) top++;
+    if (top === h) continue;
+    while (!bits[(end - 1) * w + x]) end--;
+    result.push(x / w, (x + 1) / w, top / h, end / h);
+  }
+  extremes.set(mask, result);
+  return result;
+}
+
 /** The longest side of a mask, in cells: fine enough to tell a round shape from its corners. */
 const MASK_CELLS = 64;
 

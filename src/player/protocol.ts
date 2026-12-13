@@ -52,6 +52,8 @@ export interface RunTarget {
   className: string | null;
   /** Compiled (and instrumented) JavaScript for this target. */
   code: string | null;
+  /** Hidden motion trial only. A scripted surface offset to check against loaded art. */
+  trialSupportOffset?: number;
   costumes: RunCostume[];
   sounds: RunSound[];
   /** 1-based, like Scratch. */

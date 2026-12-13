@@ -45,6 +45,14 @@ export class MotionAudit {
     const prior = this.history.get(actor);
     if (!prior) return;
     const body = actor.body;
+    const assumed = actor._def.run.trialSupportOffset;
+    if (assumed !== undefined && actor.visible && !body && !actor.angle && !actor.isClone) {
+      const look = actor._look();
+      if (look?.mask && Math.abs(assumed - look.height * actor.size / 200) < 0.01 &&
+          Math.abs(assumed - actor.supportHeight()) > 2) {
+        this.issue(actor, 'Scripted ground offset uses half the image height including transparent margins. Measure the resting pose with supportHeight(slope) or use placeOn(surfaceY, slope) at spawn. Match support geometry to the visible art and preserve free flight.');
+      }
+    }
     // Avoid treating round, rolling, airborne or intentionally centered hitboxes
     // as feet. On a horizontal support an upright box has a known contact plane.
     let mismatch = false;

@@ -6,7 +6,9 @@ import { PhysicsWorld, toStage, type Body, type PhysicsOptions } from '../src/en
 import { MotionAudit } from '../src/engine/motionAudit';
 import { Scheduler } from '../src/engine/coroutines';
 import { Sprite } from '../src/engine/sprite';
-import { missingDynamics, motionGuide, wantsPhysics } from '../src/compiler/motion2d';
+import { badgeOffsets } from '../src/engine/badges';
+import { maskFromAlpha } from '../src/engine/visuals';
+import { missingDynamics, scriptedSupportOffset, motionGuide, wantsPhysics } from '../src/compiler/motion2d';
 
 // Exercise Phaser's actual Matter fork. Substitute only the display and scene wiring.
 function fixture() {
@@ -223,4 +225,65 @@ describe('2D generation and play checks', () => {
       expect(missingDynamics([{ source: 'class Actor {update(dt){' + source + '}}' }])).toBeUndefined();
     }
   });
+});
+
+it('measures the support plane from opaque pixels even with rotation, flip and scale', () => {
+  const s = fixture().actor('Rolling stone');
+  const look = s._look()!;
+  // Cross shape, so the four corners are clear.
+  look.width = look.height = 30;
+  look.mask = maskFromAlpha([0,1,0,1,1,1,0,1,0].flatMap(a => [0,0,0,a * 255]), 3, 3);
+  expect(s.supportHeight()).toBeCloseTo(15);
+  s.angle = 45;
+  expect(s.supportHeight()).toBeCloseTo(20 / Math.SQRT2);
+  expect(s.y).toBe(45);
+  s.flipX = true;
+  s.size = 50;
+  s.placeOn(2, 1);
+  expect(s.y).toBeCloseTo(2 + 7.5 * Math.SQRT2);
+  expect(s.supportHeight()).toBeCloseTo(10 / Math.SQRT2);
+});
+
+it('checks a scripted terrain assumption against the art while leaving correct and deliberately offset actors alone', () => {
+  const script = (expr: string) => 'class Rider extends Sprite {fit(r){this.setPosition(0,r.h(0)+' + expr +
+    ')} update(){const slope=0; if(this.game.input.isDown("right")) this.x++}}';
+  expect(scriptedSupportOffset(script('this.supportHeight()'))).toBeUndefined();
+  expect(scriptedSupportOffset(script('20').replace('r.h(0)', 'r.h(100)'))).toBeUndefined();
+  const problems: string[] = [];
+  const audit = new MotionAudit(message => problems.push(message));
+  const { actor } = fixture();
+  const s = actor('Rider');
+  s._def.run.trialSupportOffset = scriptedSupportOffset(script('20'));
+  expect(s._def.run.trialSupportOffset).toBe(20);
+  audit.before([s]);
+  for (let i = 0; i < 10; i++) audit.resolved(s);
+  expect(problems).toHaveLength(1);
+  expect(problems[0]).toContain('supportHeight');
+  const runner = actor('Runner');
+  runner._def.run.trialSupportOffset = scriptedSupportOffset(script('20'));
+  runner._look()!.mask!.bottom = 0;
+  const flyer = actor('Glider');
+  flyer._def.run.trialSupportOffset = scriptedSupportOffset(script('56'));
+  audit.before([runner, flyer]);
+  audit.resolved(runner);
+  audit.resolved(flyer);
+  expect(problems).toHaveLength(1);
+});
+
+it('separates backed keycaps and captions using measured widths without disturbing spaced text or deliberate layers', () => {
+  const boxes = [
+    {x: 274, y: 285, w: 62, h: 26}, {x: 312, y: 285, w: 64, h: 26},
+    {x: 100, y: 23, w: 70, h: 24}, {x: 410, y: 23, w: 62, h: 24},
+  ];
+  const [key, verb, title, score] = badgeOffsets(boxes);
+  expect(336 + key.x).toBeLessThan(312 + verb.x);
+  expect(title).toEqual({x:0,y:0});
+  expect(score).toEqual(title);
+  const [top, bottom] = badgeOffsets([{x: 15,y: 300,w: 60,h: 27}, {x: 14,y: 320,w: 69,h: 28}]);
+  expect(327 + top.y).toBeLessThan(320 + bottom.y);
+  expect(badgeOffsets([boxes[0], boxes[0]])).toEqual([title, title]);
+  const column = [262, 284, 311, 332].map(center => ({ x: 160, y: center - 13, w: 100, h: 26.5 }));
+  const placed = badgeOffsets(column).map(({y}, i) => y + column[i].y);
+  for (let i = 1; i < placed.length; i++) expect(placed[i] - placed[i-1]).toBeGreaterThanOrEqual(26.5);
+  expect(placed[3] + 26.5).toBeLessThanOrEqual(356);
 });

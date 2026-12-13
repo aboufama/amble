@@ -1,3 +1,4 @@
+import { badgeOffsets, type BadgeBox } from './badges';
 import type { ArtStyle } from '../project/styles';
 import { STAGE_HEIGHT, STAGE_WIDTH } from '../player/protocol';
 import { normalizeKey } from './input';
@@ -106,6 +107,8 @@ function place(el: HTMLElement, x: number, y: number): void {
  */
 export class Ui {
   readonly root: HTMLDivElement;
+  private badges = new Map<HTMLDivElement, BadgeBox>();
+  private badgesChanged = false;
   private texts = new Map<string, HTMLDivElement>();
   /** What each text last showed, to skip setting it again. */
   private readonly textKeys = new Map<string, string>();
@@ -154,6 +157,19 @@ export class Ui {
     const h = el.offsetHeight;
     const left = STAGE_WIDTH / 2 + x - (align === 'left' ? 0 : align === 'right' ? w : w / 2);
     const top = STAGE_HEIGHT / 2 - y - h / 2;
+    if (opts.background && opts.background !== 'transparent' && w && h) {
+      // offsetWidth/Height round to whole CSS pixels. Enclose the missing
+      // fractional edges too, e.g. two 26.4px badges placed 26px apart.
+      const box = { x: left + nudge(left, w, STAGE_WIDTH), y: top + nudge(top, h, STAGE_HEIGHT), w: w + 0.5, h: h + 0.5 };
+      const prev = this.badges.get(el);
+      if (!prev || prev.x !== box.x || prev.y !== box.y || prev.w !== box.w || prev.h !== box.h) {
+        this.badges.set(el, box);
+        this.badgesChanged = true;
+      }
+    } else if (this.badges.delete(el)) {
+      el.style.translate = '';
+      this.badgesChanged = true;
+    }
     const tx = align === 'left' ? '0px' : align === 'right' ? '-100%' : '-50%';
     el.style.transform = `translate(calc(${tx} + ${w ? nudge(left, w, STAGE_WIDTH) : 0}px), calc(-50% + ${h ? nudge(top, h, STAGE_HEIGHT) : 0}px))`;
   }
@@ -253,10 +269,17 @@ export class Ui {
   hide(id: string): void {
     const el = this.texts.get(id) ?? this.buttons.get(id) ?? this.values.get(id)?.el;
     if (el) el.style.display = 'none';
+    const text = this.texts.get(id);
+    if (text && this.badges.delete(text)) {
+      text.style.translate = '';
+      this.badgesChanged = true;
+    }
   }
 
   remove(id: string): void {
-    this.texts.get(id)?.remove();
+    const text = this.texts.get(id);
+    if (text && this.badges.delete(text)) this.badgesChanged = true;
+    text?.remove();
     this.buttons.get(id)?.remove();
     this.values.get(id)?.el.remove();
     this.shortcuts.delete(id);
@@ -367,6 +390,15 @@ export class Ui {
 
   /** Updates live values; called once per rendered frame. */
   refresh(): void {
+    if (this.badgesChanged) {
+      this.badgesChanged = false;
+      const offsets = badgeOffsets([...this.badges.values()]);
+      let i = 0;
+      for (const el of this.badges.keys()) {
+        const { x, y } = offsets[i++];
+        el.style.translate = x || y ? `${x}px ${y}px` : '';
+      }
+    }
     for (const entry of this.values.values()) {
       if (entry.el.style.display === 'none') continue;
       let text: string;

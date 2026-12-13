@@ -3,6 +3,7 @@
  * hidden player, with a few keys pressed the way a player would, and every error or warning it
  * reports is returned, so the code can be fixed before anyone presses the green flag.
  */
+import { scriptedSupportOffset } from './motion2d';
 import { gameCheck, runGameCheck } from './gameCheck';
 import { checkTitleMenu } from './menuTrial';
 import { track } from '../telemetry';
@@ -50,6 +51,13 @@ export async function trialRun(project: Project, seconds: number, signal?: Abort
     host.silent = true;
     const pkg = buildRunPackage(project);
     const simulated = pkg.runtime === 'canvas';
+    if (!simulated && pkg.mode === '2d') {
+      for (const t of pkg.targets) {
+        if (t.kind !== 'sprite' || !t.code) continue;
+        const offset = scriptedSupportOffset(t.code);
+        if (offset !== undefined) t.trialSupportOffset = offset;
+      }
+    }
     host.load(pkg, true, seconds);
     // Wait for the engine to load the game (at most a few seconds), then play.
     const deadline = performance.now() + 8000;
