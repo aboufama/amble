@@ -1,5 +1,11 @@
 # Working on Amble
 
+## Fix the harness
+
+Treat every game defect as evidence about the harness. Reproduce it, trace the decision that produced it and identify why validation let it through. State the general rule a good game should satisfy. Fix the shared layer that owns that rule, whether generation, context selection, validation, repair or runtime.
+
+Keep individual examples in regression tests. Verify the original case, a different game that exercises the same rule and a valid case that must stay unchanged. Preserve the simple first play. A compatibility fix can protect existing games immediately. The work is complete when future games benefit too.
+
 ## Find the current app
 
 - Start at [the live site](https://amble-virid.vercel.app/) and check the production deployment SHA against `git rev-parse HEAD`. Use `git ls-remote --symref origin HEAD` to confirm the default branch. Historically `main` lagged production.

@@ -111,6 +111,7 @@ what they become
 - Never the whole page again, unless the change truly rewrites most of it: then reply with the whole HTML document, starting with <!doctype html>.`;
 
 const PRESERVE = `# Keep the page true
+- Derive contact and appearance from the same shape. Give each exposed boundary one visible surface. Check it from moving viewpoints throughout the route.
 - Keep the "amble-game" JSON (how to play, the world, each character with what it does and who it meets) in step with the game. Update the literal JSON directly, never mutate it from JavaScript. Match each character name exactly in window.ambleModels.
 - Preserve the game’s palette, materials, animation timing, input bindings and HUD typography across edits. Keep key hints in sync. Fix warning causes without suppressing diagnostics.
 - window.ambleModels names the function that builds each character (it takes nothing, returns a new THREE.Group with the character facing +Z, and touches nothing else): Amble draws those on the map. A character is a skeleton of joints (empty groups where its parts are attached, in userData.rig.joints) with userData.animate(t, speed); one you add or reshape is built the same way, sculpted from extruded outlines, lathes and tubes, not stacked balls. Keep it in step too: a new character gets a function and an entry, one that is removed loses its entry. A page without window.ambleModels gets one with your edits when its characters are already built by functions like that; otherwise leave it out.

@@ -846,3 +846,32 @@ test('a public 3D link mounts one playing page and only an explicit restart repl
     release();
   }
 });
+
+test('the writer gets a geometric diagnosis even for a room outside the trial route', async ({ page }) => {
+  const calls: Call[] = [];
+  // A music game builds the next room up front. Each piano key has an
+  // opaque inset underneath its enamel. Only the shared builder needs editing.
+  const source = PAGE.replace('const speed = 1;', `const speed = 1;
+const recital = new THREE.Group();
+recital.visible = false;
+scene.add(recital);
+function pianoKey(x) {
+  const enamel = new THREE.Mesh(new THREE.BoxGeometry(1,.1,4), new THREE.MeshBasicMaterial({color:'white'}));
+  const core = new THREE.Mesh(new THREE.BoxGeometry(.92,.5,3.9), new THREE.MeshBasicMaterial({color:'black'}));
+  enamel.position.set(x, .45, 0);
+  core.position.set(x, .25, 0);
+  recital.add(enamel, core);
+}
+for (let i=0; i<7; i++) pianoKey(i*1.1);`);
+  const old = source.slice(source.indexOf('  const core = new THREE.Mesh'), source.indexOf('  recital.add')).trimEnd();
+  const corrected = old.replace('(.92,.5,3.9)', '(.92,.4,3.9)').replace('x, .25, 0', 'x, .2, 0');
+  const fix = ['<<<<<<< FIND', old, '=======', corrected, '>>>>>>> END'].join('\n');
+  await mockModel(page, calls, () => fix, { questions: [], starters: [] }, source);
+  await makeBoxGame(page);
+  const repairs = calls.filter(c => c.kind === 'edit');
+  expect(repairs).toHaveLength(1);
+  expect(repairs[0].system).toContain('Give each exposed boundary one visible surface');
+  expect(repairs[0].user).toContain('Overlapping opaque faces');
+  expect(repairs[0].user).toContain('local position (0, 0.25, 0)');
+  expect((await editor(page)).page).toContain('core.position.set(x, .2, 0)');
+});

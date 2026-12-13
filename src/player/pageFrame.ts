@@ -11,7 +11,7 @@
  * stranger's, in a shared project) can move the lock or run ahead of it.
  */
 import { runtimeImports } from '../runtime/modules';
-import { installBoxSurfaces } from './boxSurfaces';
+import { installBoxSurfaces, SURFACE_CONFLICT } from './boxSurfaces';
 import { CHANNEL } from './protocol';
 import { renderTitle } from './titleShot';
 import { soundSwitch } from './sound';
@@ -244,9 +244,9 @@ export function modelPictures(given: unknown): Record<string, string> {
 
 /** Run before the game's first module, using the same Three instance. Keep the
  * injected module on one line so errors keep pointing to the author's code. */
-function surfaceModule(page: string) {
+function surfaceModule(page: string, trial = false) {
   if (!/(BoxGeometry|PCFSoftShadowMap)/.test(page) || !/['"]three['"]/.test(page)) return '';
-  return `<script type="module">import * as T from 'three';(${installBoxSurfaces.toString().replace(/\r?\n/g, ' ')})(T);</script>`;
+  return `<script type="module">import * as T from 'three';(${installBoxSurfaces.toString().replace(/\r?\n/g, ' ')})(T,${JSON.stringify(trial ? SURFACE_CONFLICT : '')});</script>`;
 }
 
 /** How many lines the script above puts before the page's own (errors say lines of the page as it was written). */
@@ -281,7 +281,7 @@ export function pageDocument(page: string, opts: { origin: string; base: string;
     .replace(')(SOUND_ON);', `)(${opts.sound === false ? 'false' : 'true'});`)
     .replace('const wantModels = MODELS;', `const wantModels = ${opts.models ? 'true' : 'false'};`)
     .replace('const fast = FAST;', `const fast = ${Math.max(1, Math.min(16, Math.round(opts.fast ?? 1)))};`);
-  const head = `<meta http-equiv="Content-Security-Policy" content="${policy(opts.origin)}"><script>${shim}</script><script type="importmap">${importMap(`${opts.base}${THREE_PATH}`, page.includes('amble/1/') ? runtimeImports(opts.base) : {})}</script>${surfaceModule(page)}`;
+  const head = `<meta http-equiv="Content-Security-Policy" content="${policy(opts.origin)}"><script>${shim}</script><script type="importmap">${importMap(`${opts.base}${THREE_PATH}`, page.includes('amble/1/') ? runtimeImports(opts.base) : {})}</script>${surfaceModule(page, (opts.fast ?? 1) > 1)}`;
   return `<!doctype html><html><head>${head}</head>${page}`;
 }
 

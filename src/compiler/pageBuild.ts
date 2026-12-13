@@ -25,6 +25,7 @@ import { designHistory } from './gameUI';
 import { expandSelection, pageContext, type PageContext } from './pageContext';
 import { rangePatch, RANGE_RULES } from './pageRanges';
 import { pageTrial } from './trial';
+import { SURFACE_CONFLICT } from '../player/boxSurfaces';
 import type { PieceRequest } from './codegen';
 import type { CompileOptions } from './compile';
 import { svgDataUrl } from '../project/images';
@@ -249,7 +250,9 @@ export async function buildPageGame(project: Project, opts: CompileOptions, b: P
       if (opts.signal?.aborted) throw new DOMException('Stopped', 'AbortError');
       if (!problems.length) {
         // Give concrete runtime diagnostics one attempt. A failed optional edit must not lose a playable page.
-        const actionable = [...warnings].filter(w => /NaN|undefined|missing|invalid|not found|does not exist|cannot|failed/i.test(w));
+        const actionable = [...warnings].filter(w => w.startsWith(SURFACE_CONFLICT)
+          ? !previous?.warnings?.includes(w)
+          : /NaN|undefined|missing|invalid|not found|does not exist|cannot|failed/i.test(w));
         if (actionable.length && round < FIX_ROUNDS) {
           traceEvent('page warnings', actionable);
           opts.onProgress?.({ stage: 'repairing', message: 'Checking warnings' });

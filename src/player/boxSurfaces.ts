@@ -1,5 +1,7 @@
 import type * as Three from 'three';
 
+export const SURFACE_CONFLICT = 'Overlapping opaque faces compete for the same depth as the camera moves.';
+
 /**
  * A thin slab sometimes shares the exact top plane of its base and pillars.
  * Depth ties change with the camera, even with a very short near/far range.
@@ -8,9 +10,10 @@ import type * as Three from 'three';
  *
  * Serialized into the game's own module realm by pageFrame. No host imports.
  */
-export function installBoxSurfaces(T: typeof Three) {
+export function installBoxSurfaces(T: typeof Three, diagnostic = '') {
   type Box = Three.Mesh<Three.BoxGeometry, Three.MeshStandardMaterial>;
   const stacks = new WeakMap<Three.Object3D, Map<Box, Box>>();
+  const inspected = new WeakSet<Three.Scene>();
   const installed = new WeakSet<Three.WebGLRenderer>();
   const beforeTop = { start: 0, count: 12, materialIndex: 0 };
   const afterTop = { start: 18, count: 18, materialIndex: 0 };
@@ -71,7 +74,14 @@ export function installBoxSurfaces(T: typeof Three) {
     }
     for (const [box, key] of boxes) {
       const lid = widest.get(key)!;
-      if (box !== lid) lids.set(box, lid);
+      if (box === lid) continue;
+      lids.set(box, lid);
+      if (diagnostic && box.material !== lid.material && box.layers.test(lid.layers) && covers(box, lid)) {
+        const position = box.position.toArray().map(n => +n.toFixed(3)).join(', ');
+        console.warn(diagnostic + ' Inspect the BoxGeometry builder near local position (' + position +
+          '). Fix the shared construction rule while preserving the visible design and contact height. Check every use.');
+        diagnostic = '';
+      }
     }
     stacks.set(parent, lids);
     parent.addEventListener('childadded', invalidate);
@@ -89,6 +99,14 @@ export function installBoxSurfaces(T: typeof Three) {
     if (!(renderer instanceof T.WebGLRenderer)) return;
     /* Older saves request the soft shadow mode removed in Three r187. */
     if (renderer.shadowMap.type === T.PCFSoftShadowMap) renderer.shadowMap.type = T.PCFShadowMap;
+    /* Trials may never reach later levels. Inspect already constructed
+       siblings once, including those under hidden parents. No gameplay scan. */
+    if (diagnostic && !inspected.has(this) && !this.overrideMaterial && !renderer.clippingPlanes.length) {
+      inspected.add(this);
+      this.traverse(parent => {
+        if (diagnostic && parent.children.length > 1 && parent.children.some(o => (o as Box).geometry?.type === 'BoxGeometry')) index(parent);
+      });
+    }
     if (installed.has(renderer)) return;
     installed.add(renderer);
     const draw = renderer.renderBufferDirect;
