@@ -15,6 +15,8 @@ export function identifiers(req: Request) {
 const accountActions = new Set(['status', 'register', 'login', 'verify', 'logout', 'save', 'open', 'delete']);
 export function accountAction(req: Request) {
   const action = new URL(req.url).searchParams.get('action') || 'status';
+  const op = new URL(req.url).searchParams.get('op') ?? '';
+  if (action === 'library' && ['list', 'read', 'history', 'save', 'delete', 'picture', 'version', 'at', 'part'].includes(op)) return 'library-' + op;
   return accountActions.has(action) ? action : 'unknown';
 }
 

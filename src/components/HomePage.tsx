@@ -1,3 +1,5 @@
+import { earlierProject, earlierProjects } from '../project/legacy';
+import { staticSite } from '../project/cloud';
 import { isRecording, setRecording, subscribeRecording } from '../telemetry';
 import { Visibility } from './Visibility';
 import { AccountButton } from './Account';
@@ -155,6 +157,8 @@ export function HomePage() {
   // Everyone's games: what is typed in its search.
   const [search, setSearch] = useState('');
 
+  const [earlier, setEarlier] = useState<Awaited<ReturnType<typeof earlierProjects>>>([]);
+  useEffect(() => { void earlierProjects().then(setEarlier).catch(() => undefined); }, []);
   const [libraryError, setLibraryError] = useState(false);
   const refreshGames = async () => {
     const list = await listGames().catch(() => null);
@@ -196,12 +200,15 @@ export function HomePage() {
   }, [refreshHub]);
 
   useEffect(() => {
+    const refresh = () => { setGames([]); setThumbs({}); void refreshGames(); };
+    window.addEventListener('amble-library-change', refresh);
     // The game in the editor first gets saved as it is now, and pictured, so its card is up to date.
     void saveNow()
       .then(refreshGames)
       .then(() => pictureOpenGame())
       .then(refreshGames)
       .catch(() => undefined);
+    return () => window.removeEventListener('amble-library-change', refresh);
   }, []);
 
   useEffect(() => {
@@ -401,6 +408,14 @@ export function HomePage() {
             Your projects
           </h2>
         </div>
+        {staticSite && <p>This archive can open earlier projects. <a href="https://amble-virid.vercel.app/">Use Amble online</a> to create and save games.</p>}
+        {earlier.length > 0 && <details>
+          <summary>Earlier projects on this device ({earlier.length})</summary>
+          <p>{staticSite ? 'Open an earlier project to view it.' : 'Choose a project to save a private online copy. Your original will stay untouched.'}</p>
+          {earlier.map(g => <Key key={g.id} small disabled={busy} onClick={() => void open(() => earlierProject(g.id), { keep: !staticSite })}>
+            {staticSite ? 'Open' : 'Copy online'} · {g.title || 'Untitled game'}
+          </Key>)}
+        </details>}
         {libraryError && <p role="alert">Your saved projects could not be read. <Key small onClick={() => void refreshGames()}>Retry library</Key></p>}
         <div className="home-demos">
           <button type="button" className="home-demo home-new" onClick={() => void open(() => blankProject(), {})} disabled={busy}>

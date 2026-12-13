@@ -32,16 +32,16 @@ describe('saving before leaving a game', () => {
   });
 
   it('waits for the retry of the original snapshot even if autosave started first', async () => {
-    write.mockRejectedValueOnce(Error('quota')).mockResolvedValueOnce(undefined);
+    write.mockRejectedValueOnce(Error('offline')).mockResolvedValueOnce(undefined);
     void saves.save();
     expect(await saves.beforeSwitch(() => {})).toBe(true);
     expect(write.mock.calls).toEqual([[game], [game]]);
-    expect(dropAllTraces).toHaveBeenCalledOnce();
+    expect(dropAllTraces).not.toHaveBeenCalled();
     expect(failed).not.toHaveBeenCalled();
   });
 
   it('blocks a switch on repeated failure and preserves the dirty game for retry', async () => {
-    write.mockRejectedValueOnce(Error('quota')).mockRejectedValueOnce(Error('quota'));
+    write.mockRejectedValueOnce(Error('offline')).mockRejectedValueOnce(Error('offline'));
     expect(await saves.beforeSwitch(() => {})).toBe(false);
     expect(failed).toHaveBeenCalledOnce();
     write.mockResolvedValueOnce(undefined);

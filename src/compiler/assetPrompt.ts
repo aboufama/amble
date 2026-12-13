@@ -55,6 +55,8 @@ const COSTUME_CRAFT = `
 - Every shape sits inside the outline of the part it belongs to: nothing pokes out, no stray lines, and the stroke is the same weight everywhere.
 - 35 to 70 shapes for a character or a vehicle (a simple thing, like a coin, needs far fewer). The picture fills its canvas.`;
 
+const COSTUME_ONLY = 'Draw only the physical sprite, isolated in the requested pose. Omit all particles, exhaust, wakes, dust, speed lines, trails, external glow, shadows on the ground and other transient effects, even in references or action poses. The engine adds these separately. Keep attached parts, markings, highlights and internal shading. Directional art points RIGHT (+X), including top views and every animation frame. The engine turns it in play. Keep directionless objects neutral.';
+
 export function svgPrompt(opts: {
   kind: 'costume' | 'backdrop';
   mode: WorldMode;
@@ -80,7 +82,7 @@ Every picture of the game is drawn in its own request, by an artist who cannot s
 # Rules
 - The root <svg> must have xmlns="http://www.w3.org/2000/svg", width, height and viewBox="0 0 W H" exactly as requested.
 - ${opts.kind === 'backdrop' ? 'Fill the whole canvas (it is a background), in the same style as the sprites. Keep it simple enough that sprites stand out in front of it.' : 'Transparent background: do not draw a background rectangle. The subject should fill most of the canvas with about 4 px margin.'}
-- ${opts.kind === 'costume' ? 'Characters and vehicles face right unless told otherwise.' : 'No characters in the foreground.'}
+- ${opts.kind === 'costume' ? COSTUME_ONLY : 'No characters in the foreground.'}
 - You may draw with these, unless the art style rules some of them out: path, rect, circle, ellipse, polygon, polyline, line and g; linearGradient, radialGradient, pattern, clipPath, mask and use (pointing at an id in the same picture); and, only where the style calls for them, filters made of feGaussianBlur, feDropShadow, feOffset, feMerge, feFlood, feComposite, feColorMatrix, feTurbulence and feDisplacementMap. Give colours and strokes as attributes (fill="#ffcc00" stroke-width="3"), not with <style> or class.
 - No <image>, <foreignObject>, <script>, animation, links, event handlers, external references, CSS files or fonts: they are removed. No text unless asked.
 - Keep it under 12 KB.
@@ -118,7 +120,7 @@ export function imagePrompt(opts: {
     : '';
   return `A single game sprite for "${opts.gameTitle}": ${opts.description}. ${
     look ? `Art style: ${look}. Every picture of the game is in this style. Centered` : 'Flat cartoon style like Scratch costumes, bold clean outlines, bright colors, centered'
-  }, side view facing right, isolated on a transparent background, no text, no shadow on the ground.${same}`;
+  }, isolated on a transparent background, no text.${same} ${COSTUME_ONLY}`;
 }
 
 /**

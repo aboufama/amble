@@ -1,3 +1,4 @@
+import { facingSchema, type Facing } from '../project/facing';
 /**
  * The harness's "split" build of a new game: instead of one long reply that plans the game and then
  * writes all of its code, one after the other,
@@ -25,6 +26,7 @@ interface DesignSprite {
   y: number;
   size: number;
   direction: number;
+  facing?: Facing;
   visible: boolean;
   role: string;
 }
@@ -56,7 +58,7 @@ const DESIGN_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['name', 'description', 'x', 'y', 'size', 'direction', 'visible', 'role'],
+        required: ['name', 'description', 'x', 'y', 'size', 'direction', 'facing', 'visible', 'role'],
         properties: {
           name: str(),
           description: str('What it is and what it does.'),
@@ -64,6 +66,7 @@ const DESIGN_SCHEMA = {
           y: num(),
           size: num(),
           direction: num(),
+          facing: facingSchema,
           visible: { type: 'boolean' },
           role: str('Exactly what its class does: its hooks and behavior, its fields, the methods and fields other code uses on it (with their names), the messages it sends and handles, and the costume and sound names it uses.'),
         },
@@ -93,7 +96,7 @@ interface CodeReply {
 
 function planText(d: DesignReply): string {
   const lines = [`Title: ${d.title}`, `How to play: ${d.howToPlay}`, '', d.plan.trim(), '', '### The cast'];
-  for (const s of d.sprites ?? []) lines.push(`- "${s.name}" (starts at x=${s.x}, y=${s.y}, size ${s.size}%, ${s.visible ? 'visible' : 'hidden'}): ${s.description}\n  Role: ${s.role}`);
+  for (const s of d.sprites ?? []) lines.push(`- "${s.name}" (starts at x=${s.x}, y=${s.y}${s.facing ? ", facing " + s.facing + ", angle " + s.direction : ""}, size ${s.size}%, ${s.visible ? 'visible' : 'hidden'}): ${s.description}\n  Role: ${s.role}`);
   lines.push('', '### Art and sounds (use exactly these names)');
   for (const a of d.assets ?? []) lines.push(`- ${a.kind} "${a.name}" of "${a.target}"${a.kind === 'sound' ? '' : ` (${a.width} x ${a.height})`}: ${a.description}`);
   return lines.join('\n');
@@ -172,7 +175,7 @@ Plan the game now; the code is written next, by writers working at the same time
     title: design.title,
     howToPlay: design.howToPlay,
     pieces: [{ id: args.game.id, code: String(gameReply.game ?? '') }],
-    sprites: cast.map((s) => ({ name: s.name, description: s.description, x: s.x, y: s.y, size: s.size, direction: s.direction, visible: s.visible, code: code.get(String(s.name).trim()) ?? '' })),
+    sprites: cast.map((s) => ({ name: s.name, description: s.description, x: s.x, y: s.y, size: s.size, direction: s.direction, facing: s.facing, visible: s.visible, code: code.get(String(s.name).trim()) ?? '' })),
     assets: design.assets ?? [],
     warnings: design.warnings ?? [],
     questions: [],

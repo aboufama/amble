@@ -425,9 +425,11 @@ export class Game {
       this._physics.step();
       for (const s of this.all) if (!s.destroyed) {
         s._fromBody();
+        s._faceMotion();
         this._motionAudit?.resolved(s);
       }
       this.collisions();
+      this.effects.tick();
       // Follow the resolved pose, including landings and collision callbacks.
       this.camera.tick(this.dt);
     }

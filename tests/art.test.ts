@@ -372,10 +372,10 @@ describe('art styles', () => {
         expect(prompt).not.toMatch(/Scratch|cartoon style/);
       }
     }
-    expect(sprite('like a comic book')).toBe('A single game sprite for "Rex": a green T-rex. Art style: like a comic book. Every picture of the game is in this style. Centered, side view facing right, isolated on a transparent background, no text, no shadow on the ground.');
+    expect(sprite('like a comic book')).toContain('A single game sprite for "Rex": a green T-rex. Art style: like a comic book. Every picture of the game is in this style. Centered, isolated on a transparent background, no text.');
     expect(scene('like a comic book')).toBe('A 2D video game background for "Rex": a cave. Art style: like a comic book. Every picture of the game is in this style. No text, no characters in the foreground.');
     // No style: as before.
-    expect(sprite('')).toBe('A single game sprite for "Rex": a green T-rex. Flat cartoon style like Scratch costumes, bold clean outlines, bright colors, centered, side view facing right, isolated on a transparent background, no text, no shadow on the ground.');
+    expect(sprite('')).toContain('A single game sprite for "Rex": a green T-rex. Flat cartoon style like Scratch costumes, bold clean outlines, bright colors, centered, isolated on a transparent background, no text.');
     expect(scene('')).toBe('A colorful 2D video game background for "Rex": a cave. Flat, friendly cartoon style like Scratch, clean shapes, no text, no characters in the foreground.');
     expect(imagePrompt({ kind: 'costume', mode: '2d', description: 'a green T-rex', gameTitle: 'Rex' })).toBe(sprite(''));
   });
@@ -516,4 +516,20 @@ describe('making SVG safe', () => {
     expect(svgFromDataUrl('data:image/png;base64,AAAA')).toBeNull();
     expect(svgFromDataUrl('data:image/svg+xml;base64,@@@')).toBeNull();
   });
+});
+
+it('separates transient effects from directional art across art styles, retaining attached details and scenery', () => {
+  const svg = '<svg><g id="body"><path d="M1 1H8V7Z"/></g><g id="speed-lines"><g><path d="M0 0H2"/></g></g><g id="exhaust"><circle r="1"/></g><g id="exhaust-pipe"><rect width="3" height="1"/></g></svg>';
+  const clean = sanitizeSvg(svg, 10, 10, { costume: true });
+  expect(clean).toContain('id="body"');
+  expect(clean).toContain('id="exhaust-pipe"');
+  expect(clean).not.toMatch(/id="(speed-lines|exhaust)"/);
+  expect(sanitizeSvg(svg, 10, 10)).toContain('id="speed-lines"');
+  for (const [spriteName, description] of [['Shard', 'crystal with speed lines'], ['Skiff', 'boat leaving a wake'], ['Runner', 'running through dust']]) {
+    const opts = { kind: 'costume', mode: '2d', width: 64, height: 48, spriteName, description, gameTitle: 'Test' } as const;
+    for (const prompt of [svgPrompt(opts).system, svgPrompt({ ...opts, style: artBrief('pixel art') }).system, imagePrompt(opts)]) {
+      expect(prompt).toContain('Omit all particles');
+      expect(prompt).toContain('RIGHT (+X)');
+    }
+  }
 });

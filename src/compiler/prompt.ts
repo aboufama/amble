@@ -222,7 +222,7 @@ function describeTarget(t: Target, plan: TargetPlan, input: PiecesPromptInput, i
   if (t.kind === 'sprite') {
     const s = t as SpriteTarget;
     if (s.variables?.length) lines.push(`Variables for this sprite only: ${s.variables.map((v) => `"${v}"`).join(', ')}`);
-    const pos = `x=${s.x}, y=${s.y}, direction ${s.direction}°, rotation style "${s.rotationStyle}"`;
+    const pos = `x=${s.x}, y=${s.y}, direction ${s.direction}°${s.facing ? ", facing " + s.facing : ""}, rotation style "${s.rotationStyle}"`;
     lines.push(`Starts at ${pos}, size ${s.size}%, ${s.visible ? 'visible' : 'hidden'}`);
   }
   const label = t.kind === 'stage' ? 'Backdrops' : 'Costumes';
@@ -251,7 +251,7 @@ function describeCompiled(compiled: CompiledGame | null, editing = false): strin
   if (compiled.sprites.length) {
     lines.push(`## Characters added by earlier compiles (they exist; use them by name). To change one, ${editing ? 'edit it (with its name in "in")' : 'list it in "sprites" again with its whole new class'}.`);
     for (const s of compiled.sprites) {
-      lines.push(`- "${s.name}": ${s.description}`);
+      lines.push(`- "${s.name}": ${s.description}${s.facing ? " (facing " + s.facing + ", starts at " + s.direction + "°)" : ""}`);
       const source = compiled.code.find((c) => c.targetId === s.id)?.source;
       if (source) lines.push(`\`\`\`js\n${source}\n\`\`\``);
     }

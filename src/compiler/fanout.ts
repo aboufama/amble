@@ -1,3 +1,4 @@
+import { facingSchema, type Facing } from '../project/facing';
 /**
  * The harness's "fan-out" build of a new game (`fanout`): one short outline, streamed, and everything
  * else started from it while it is still being written.
@@ -36,6 +37,7 @@ interface OutlineSprite {
   y: number;
   size: number;
   direction: number;
+  facing?: Facing;
   visible: boolean;
   costumes: OutlineCostume[];
   role: string;
@@ -74,7 +76,7 @@ const OUTLINE_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['name', 'base', 'description', 'x', 'y', 'size', 'direction', 'visible', 'costumes', 'role'],
+        required: ['name', 'base', 'description', 'x', 'y', 'size', 'direction', 'facing', 'visible', 'costumes', 'role'],
         properties: {
           name: str('A name that is also its class name (letters only, e.g. "Hen").'),
           base: str('The character whose class this one extends, or "".'),
@@ -83,6 +85,7 @@ const OUTLINE_SCHEMA = {
           y: num(),
           size: num(),
           direction: num(),
+          facing: facingSchema,
           visible: { type: 'boolean' },
           costumes: {
             type: 'array',
@@ -140,7 +143,7 @@ function planText(o: Partial<Outline>, upTo: 'backdrops' | 'cast'): string {
 }
 
 function castLine(s: OutlineSprite): string {
-  return `- "${s.name}"${s.base ? ` (extends ${s.base})` : ''}, starts at x=${s.x}, y=${s.y}, size ${s.size}%, ${s.visible ? 'visible' : 'hidden'}: ${s.description}\n  Costumes: ${(s.costumes ?? []).map((c) => `"${c.name}"`).join(', ') || 'none'}\n  Role: ${s.role}`;
+  return `- "${s.name}"${s.base ? ` (extends ${s.base})` : ''}, starts at x=${s.x}, y=${s.y}${s.facing ? ", facing " + s.facing + ", angle " + s.direction : ""}, size ${s.size}%, ${s.visible ? 'visible' : 'hidden'}: ${s.description}\n  Costumes: ${(s.costumes ?? []).map((c) => `"${c.name}"`).join(', ') || 'none'}\n  Role: ${s.role}`;
 }
 
 const clean = (s: unknown) => String(s ?? '').trim();
@@ -279,7 +282,7 @@ export async function writeGameFanout(args: {
     title: outline.title,
     howToPlay: outline.howToPlay,
     pieces: [{ id: args.game.id, code: stageCode }],
-    sprites: cast.map((s) => ({ name: s.name, description: s.description, x: s.x, y: s.y, size: s.size, direction: s.direction, visible: s.visible, code: code.get(s.name) ?? '' })),
+    sprites: cast.map((s) => ({ name: s.name, description: s.description, x: s.x, y: s.y, size: s.size, direction: s.direction, facing: s.facing, visible: s.visible, code: code.get(s.name) ?? '' })),
     assets,
     warnings: outline.warnings ?? [],
     questions: [],

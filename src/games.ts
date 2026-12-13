@@ -14,22 +14,29 @@ import { hasBuild, is3d } from './project/world';
 import { inputHash } from './compiler/plan';
 import { uid } from './project/ids';
 import { blankProject, isBlankProject } from './project/examples';
-import { deleteGame, hasGame, keepGamesSafe, listGames, loadGame, saveGame, saveThumb, setOpenGameId, thumbsOf } from './project/myGames';
+import { deleteGame, hasGame, listGames, loadGame, saveGame, saveThumb, setOpenGameId, thumbsOf } from './project/myGames';
 import { BLANK, liveliness } from './project/liveliness';
 import { deleteTraces, gameTraces, linkTraceVersion, tracePlay } from './project/traces';
 import { downloadBlob, safeFilename } from './project/persistence';
-import { addVersion, deleteVersions, listVersions, loadVersion, setVersionAt, setVersionThumb, versionAtOf } from './project/versions';
+import { addVersion, history, listVersions, loadVersion, setVersionAt, setVersionThumb } from './project/versions';
 import type { Project } from './project/types';
 
 import { track } from './telemetry';
-import { Autosave } from './project/autosave';
+import { Autosave, type SaveIssue } from './project/autosave';
 
-export const useSaveFailure = create<{ kind: 'conflict' | 'storage' | null }>(() => ({kind: null}));
+export const useSaveFailure = create<{ kind: SaveIssue | null }>(() => ({kind: null}));
 const saves = new Autosave(
   () => useStore.getState().project,
   kind => useSaveFailure.setState({ kind }),
   () => useSaveFailure.setState({ kind: null }),
 );
+
+export function saveCurrentAsNew() {
+  saves.changed(true);
+  return saves.save();
+}
+
+export function hasUnsavedChanges() { return saves.unsaved(); }
 
 export function saveNow(): Promise<boolean> {
   flushBlocks();
@@ -38,8 +45,10 @@ export function saveNow(): Promise<boolean> {
 
 /** Shows the game's versions (marking `at` as the one it is at, else the one it was left at). */
 async function showVersions(gameId: string, at?: string | null): Promise<void> {
-  const list = await listVersions(gameId);
-  const where = at === undefined ? await versionAtOf(gameId) : at;
+  const data = await history(gameId).catch(() => null);
+  if (!data) return;
+  const list = data.versions;
+  const where = at === undefined ? data.at : at;
   if (useStore.getState().project.id !== gameId) return;
   useStore.getState().setVersions(list, list.some((v) => v.id === where) ? where : (list[0]?.id ?? null));
 }
@@ -69,7 +78,6 @@ async function keepVersion(b: Built): Promise<void> {
   }
   const v = await addVersion(game, b.words, { aim: b.aim, ...(b.trace ? { trace: b.trace } : {}) });
   if (b.trace) await linkTraceVersion(b.trace, v.id);
-  await setVersionAt(game.id, null);
   await showVersions(game.id, v.id);
   // The new version's pictures start over: a picture of it soon, then better ones as it plays.
   best = { gameId: game.id, score: -1, versionId: v.id };
@@ -138,7 +146,7 @@ async function offerPicture(gameId: string, url: string): Promise<void> {
   }
   // A blank stage never pictures a card: its name shows instead.
   if (score >= BLANK && (await hasGame(gameId))) {
-    await saveThumb(gameId, url);
+    await saveThumb(gameId, url.length < 80_000 ? url : await smallPicture(url, 320));
     kept = true;
   }
   // (Only a picture that was kept is one to beat: a game that isn't in Your projects yet has none, and its
@@ -160,7 +168,7 @@ export async function goToVersion(versionId: string): Promise<void> {
   const s = useStore.getState();
   if (s.versionAt === versionId) return;
   cancelCompile();
-  const game = await loadVersion(versionId);
+  const game = await loadVersion(s.project.id, versionId).catch(() => null);
   if (!game || game.id !== s.project.id) {
     s.notify("That version couldn't be opened.", 'error');
     return;
@@ -177,7 +185,8 @@ export async function goToVersion(versionId: string): Promise<void> {
 
 /** Saves the open game a moment after each change, and when the page goes away. Keeps each build as a version. */
 export function startAutosave(): () => void {
-  keepGamesSafe();
+  const reconnect = () => { if (useSaveFailure.getState().kind === 'storage') void saveNow(); };
+  window.addEventListener('online', reconnect);
   saves.opened(useStore.getState().project);
   void showVersions(useStore.getState().project.id);
   pictureGame(useStore.getState().project.id);
@@ -221,6 +230,7 @@ export function startAutosave(): () => void {
   document.addEventListener('visibilitychange', hidden);
   return () => {
     unsubscribe();
+    window.removeEventListener('online', reconnect);
     stopVersions();
     stopPlayPictures();
     window.removeEventListener('beforeunload', away);
@@ -266,7 +276,11 @@ export async function openGame(project: Project, opts: OpenOptions = {}): Promis
     void pictureOpenGame().catch(() => undefined);
     const game = opts.fresh === false ? project : { ...project, id: uid('p') };
     if (opts.publish) setFirstPublication(game.id, true);
-    if (opts.keep) await saveGame(game);
+    if (opts.keep) {
+      const before = useStore.getState().project;
+      await saveGame(game);
+      if (before !== useStore.getState().project) throw new Error('Copy saved. Your current project changed and is still open.');
+    }
     // Shared pages already contain the entire playable build. Mount it once
     // in play mode instead of starting a preview and replacing it on a timer.
     playPage = Boolean(opts.play && !opts.look && is3d(game) && game.compiled?.mode === '3d' && game.compiled.page);
@@ -384,7 +398,7 @@ export async function copyGame(id: string, open = false): Promise<Project> {
   const s = useStore.getState();
   let game: Project | null;
   if (s.project.id === id) {
-    if (!(await saveNow())) throw new Error('Cannot copy until the current project is saved. Download your changes first.');
+    if (!(await saveNow())) throw new Error('Cannot copy until the current project is saved. Keep this tab open and retry.');
     game = useStore.getState().project;
   } else game = await loadGame(id);
   if (!game) throw new Error("That game couldn't be copied.");
@@ -430,7 +444,6 @@ export async function removeGame(id: string, card?: GameInfo): Promise<void> {
     throw error;
   }
   setFirstPublication(id, false);
-  void deleteVersions(id).catch(() => undefined);
   void deleteTraces(id).catch(() => undefined);
   if (!open) return;
   const next = (await listGames().catch(() => []))[0];

@@ -5,6 +5,7 @@ import { hasBuild } from '../project/world';
 // A publishing choice belongs to the creating browser. Never trust a field in a
 // downloaded game, a backup or a remix to authorize a new publication.
 const pendingKey = (id: string) => 'amble:publish-first:' + id;
+const pending = new Map<string, boolean>();
 const uploading = new Set<string>();
 export const galleryAvailable = typeof location !== 'undefined' && location.hostname !== 'aboufama.github.io';
 
@@ -12,6 +13,7 @@ export function visibility(id: string) {
   if (uploading.has(id)) return 'Publishing';
   const shared = shareOf(id);
   if (shared) return shared.share.unconfirmed ? 'Check sharing' : 'Public';
+  if (pending.has(id)) return pending.get(id) ? 'Public when ready' : 'Private';
   try {
     if (localStorage.getItem(pendingKey(id))) return 'Public when ready';
   } catch { /* no browser storage */ }
@@ -19,8 +21,11 @@ export function visibility(id: string) {
 }
 
 export function setFirstPublication(id: string, publish: boolean) {
-  if (publish) localStorage.setItem(pendingKey(id), '1');
-  else localStorage.removeItem(pendingKey(id));
+  try {
+    if (publish) localStorage.setItem(pendingKey(id), '1');
+    else localStorage.removeItem(pendingKey(id));
+    pending.delete(id);
+  } catch { pending.set(id, publish); }
   window.dispatchEvent(new Event('amble-visibility'));
 }
 

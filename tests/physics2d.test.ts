@@ -24,12 +24,12 @@ function fixture() {
   }) } } as unknown as Game['scene'];
   const physics = new PhysicsWorld<string>(scene, M);
   const game = { scene, _physics: physics, height: 360, dt: 1 / 60, _register() {} } as unknown as Game;
-  function actor(name = 'Cart', originX = 0.5) {
+  function actor(name = 'Cart', originX = 0.5, facing?: import('../src/project/facing').Facing, direction = 0) {
     const costumes = [4, 11, 11].map((bottom, i) => ({
       name: 'frame' + i, key: 'actor', width: 60, height: 40, originX, originY: 0.5, density: 1,
       mask: { top: 0.1, bottom: bottom / 40, left: 0, right: 0 },
     }));
-    return new Sprite(game, { name, run: { direction: 0, size: 100, visible: true, x: 0, y: 45 }, costumes } as unknown as TargetDef);
+    return new Sprite(game, { name, run: { direction, facing, size: 100, visible: true, x: 0, y: 45 }, costumes } as unknown as TargetDef);
   }
   function deck(x = 0, y = -4, width = 200, height = 8, opts: PhysicsOptions = {}, angle = 0) {
     return physics.createBody('deck', { x, y }, { width, height }, angle, { type: 'static', ...opts });
@@ -286,4 +286,31 @@ it('separates backed keycaps and captions using measured widths without disturbi
   const placed = badgeOffsets(column).map(({y}, i) => y + column[i].y);
   for (let i = 1; i < placed.length; i++) expect(placed[i] - placed[i-1]).toBeGreaterThanOrEqual(26.5);
   expect(placed[3] + 26.5).toBeLessThanOrEqual(356);
+});
+
+it('follows actual movement, retains facing at rest and preserves independent aim and directionless art', () => {
+  const { actor } = fixture();
+  const runner = actor('Runner', 0.5, 'horizontal', 180);
+  expect(runner.flipX).toBe(true);
+  runner.x += 7;
+  runner._faceMotion();
+  expect(runner.flipX).toBe(false);
+  runner.x -= 5;
+  runner._faceMotion();
+  runner.y += 8;
+  runner._faceMotion();
+  expect(runner.flipX).toBe(true);
+  const ship = actor('Skiff', 0.5, 'travel');
+  ship.y -= 10;
+  ship._faceMotion();
+  expect(ship.angle).toBe(-90);
+  ship._faceMotion();
+  expect(ship.angle).toBe(-90);
+  for (const facing of ['aim', 'none', undefined] as const) {
+    const fixed = actor('Pickup', 0.5, facing, 30);
+    fixed.x -= 8;
+    fixed._faceMotion();
+    expect(fixed.angle).toBe(facing === 'none' ? 0 : 30);
+    expect(fixed.flipX).toBe(false);
+  }
 });

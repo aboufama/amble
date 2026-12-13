@@ -1,3 +1,4 @@
+import type { Facing } from '../project/facing';
 /**
  * Types shared by the editor and the sandboxed game player (iframe).
  * Everything here must be structured-clone friendly (it goes through postMessage).
@@ -67,6 +68,7 @@ export interface RunTarget {
   height?: number;
   size: number;
   direction: number;
+  facing?: Facing;
   visible: boolean;
   rotationStyle: RotationStyleName;
   layerOrder: number;

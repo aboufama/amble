@@ -24,6 +24,10 @@ test('a passkey saves a private copy, revokes logout and restores to a new proje
   await button('Create account').click();
   const dialog = page.getByRole('dialog', { name: 'Saved projects' });
   await expect(dialog).toBeVisible();
+  await expect.poll(async () => page.evaluate(async () => {
+    const list = await fetch('/api/account?action=library&op=list', { method: 'POST', headers: { 'x-amble-account': '1' } });
+    return (await list.json()).games.map((g: { title: string }) => g.title);
+  })).toEqual(['Lemon moon']);
   await button('Save a copy').click();
   await expect(dialog.getByText('Saved a private copy of Lemon moon.')).toBeVisible();
   const account = await page.evaluate(() => fetch('/api/account', { headers: { 'x-amble-account': '1' } }).then(res => res.json()));
@@ -54,7 +58,8 @@ test('a passkey saves a private copy, revokes logout and restores to a new proje
   await page.getByLabel('Project title').fill('Edited locally');
   await button('Log in to save').click();
   await button('Log in with a passkey').click();
-  await expect(dialog.getByText('Lemon moon')).toBeVisible();
+  await expect(page.getByLabel('Project title')).toHaveValue('Lemon moon');
+  await expect(dialog.getByText('Edited locally')).toHaveCount(0);
   await button('Open copy').click();
   await expect(page.getByLabel('Project title')).toHaveValue('Lemon moon');
   await button('Back to your projects').click();

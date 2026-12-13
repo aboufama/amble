@@ -1,3 +1,4 @@
+import { library } from '../server/library.js';
 import { observe, accountAction, boundedText, boundedBytes } from '../server/observability.js';
 import { WindowLimit } from '../server/windowLimit.js';
 /** Passkeys and private backups use their own namespace. The gallery never lists them.
@@ -52,7 +53,7 @@ export async function handleAccount(req: Request, opts: AccountOptions): Promise
   if ((!opts.local && url.protocol !== 'https:') || req.method !== (status ? 'GET' : 'POST') ||
       (!status && req.headers.get('origin') !== origin) || req.headers.get('x-amble-account') !== '1' ||
       !['same-origin', null].includes(req.headers.get('sec-fetch-site'))) return fail(403, 'Open Amble to continue.');
-  if (!status && limited(req)) return fail(429, 'Please wait a few minutes before trying again.');
+  if (!status && action !== 'library' && limited(req)) return fail(429, 'Please wait a few minutes before trying again.');
   const prefix = opts.local ? 'amble-' : '__Host-amble-';
   if (status && !req.headers.get('cookie')?.includes(prefix + 'session=')) return reply(null);
   const cookie = (name: string, data: string, age: number) => {
@@ -95,6 +96,17 @@ export async function handleAccount(req: Request, opts: AccountOptions): Promise
     }
     const auth = action === 'verify';
     const session = readCookie<Session>('session');
+    if (action === 'library' && !session) {
+      let guest = readCookie<{ id: string; expires: number }>('guest');
+      if (!guest) {
+        if (url.searchParams.get('op') !== 'list' || req.headers.has('x-amble-library')) return fail(401, 'Allow cookies or sign back in to save.');
+        if (limited(req)) return fail(429, 'Please wait before starting another session.');
+        const age = 365 * 86400;
+        guest = { id: random(), expires: Date.now() + age * 1000 };
+        cookie('guest', seal('guest', json(guest)).toString('base64url'), age);
+      }
+      return await library(req, store, 'guests/v1/' + guest.id + '/', headers, seal, unseal);
+    }
     const ticket = readCookie<Ticket>('challenge');
     if (auth && !ticket) return fail(401, 'That login expired. Please try again.');
     if (!auth && !session) return status ? reply(null) : fail(401, 'Please log in again.');
@@ -145,6 +157,7 @@ export async function handleAccount(req: Request, opts: AccountOptions): Promise
       return status ? reply(null) : fail(401, 'Please log in again.');
     }
     if (status) return current(account);
+    if (action === 'library') return await library(req, store, dir + 'library/', headers, seal, unseal);
     if (action === 'save' && req.headers.get('x-amble-owner') !== account.name) {
       return fail(409, 'Your account changed in another tab. Reopen Saved projects before saving.');
     }
@@ -157,7 +170,7 @@ export async function handleAccount(req: Request, opts: AccountOptions): Promise
     if (action === 'save') {
       if (account.backups.length >= 25) return fail(409, 'Your account has 25 saves. Delete a saved copy to make space.');
       const bytes = await boundedBytes(req, 4_000_000);
-      if (!bytes) return fail(413, 'Game too large for a cloud save. Save it to your computer instead.');
+      if (!bytes) return fail(413, 'Game too large for a backup.');
       let game;
       try { game = JSON.parse(gunzipSync(bytes, { maxOutputLength: 60_000_000 }).toString()); }
       catch { return fail(400, 'Invalid game file.'); }

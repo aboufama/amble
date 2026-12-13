@@ -1,11 +1,15 @@
+import { resetLibrary, revisionOf } from '../project/cloud';
+import { dropAllTraces } from '../project/traces';
+import { blankProject } from '../project/examples';
+import { uid } from '../project/ids';
 import { accountExpiry, apiFetch, stopRecording } from '../telemetry';
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import { useStore } from '../store';
-import { listGames, loadGame, type GameInfo } from '../project/myGames';
+import { listGames, loadGame, loadStartingGame, setOpenGameId, type GameInfo } from '../project/myGames';
 import { isProject } from '../project/persistence';
-import { openGame, saveNow } from '../games';
+import { openGame, saveNow, saveCurrentAsNew, hasUnsavedChanges, useSaveFailure } from '../games';
 import { Modal } from './Dialogs';
 import { Key } from './Keys';
 import './account.css';
@@ -55,6 +59,7 @@ export function AccountButton({ home = false }: { home?: boolean }) {
     const changed = (event: StorageEvent) => {
       if (event.key !== sessionChange) return;
       stopRecording();
+      if (!hasUnsavedChanges() && useStore.getState().compile.status !== 'running') { location.reload(); return; }
       check();
     };
     window.addEventListener('storage', changed);
@@ -78,13 +83,14 @@ export function AccountDialog() {
   const home = useStore(s => s.home);
   const current = useStore(s => s.project);
   const [games, setGames] = useState<GameInfo[]>([]);
+  const [bring, setBring] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [deleting, setDeleting] = useState('');
   const close = () => useStore.getState().setDialog(null);
   useEffect(() => {
-    if (account) void saveNow().then(listGames).then(setGames).catch(() => setError("Couldn’t read the projects in this browser."));
+    if (account) void saveNow().then(listGames).then(setGames).catch(() => setError("Couldn’t read your online projects."));
   }, [account]);
   const run = async (action: () => Promise<void>) => {
     if (busy) return;
@@ -96,13 +102,33 @@ export function AccountDialog() {
     catch (err) { setError(err instanceof Error ? err.message : 'Please try again.'); }
     finally { setBusy(false); }
   };
-  const update = async (action: string, body?: Blob | string, id?: string) => {
+  const update = async (action: string, body?: Blob | string, id?: string, registering = false) => {
     const identityChange = action === 'logout' || action === 'verify';
-    if (identityChange) stopRecording();
+    const reconnect = useSaveFailure.getState().kind === 'session' && action === 'verify';
+    if (identityChange) {
+      if (useStore.getState().compile.status === 'running') throw new Error('Wait for the build to finish first.');
+      if (!reconnect && !(await saveNow())) throw new Error('Retry the online save before changing accounts.');
+      stopRecording();
+    }
     const data = await (await request(action, body, id)).json();
     if (identityChange) notifyOtherTabs();
     revision++;
     useSession.setState({ account: data });
+    if (identityChange && !reconnect) {
+      const state = useStore.getState();
+      const carry = action === 'verify' && (registering || bring) && !state.home && revisionOf(state.project.id);
+      resetLibrary();
+      dropAllTraces();
+      setGames([]);
+      const project = carry ? { ...state.project, id: uid('p') } : (await loadStartingGame()) ?? blankProject();
+      state.setProject(project);
+      setOpenGameId(project.id);
+      if (carry) {
+        // A new private id keeps the guest version and all share credentials separate.
+        await saveCurrentAsNew();
+      }
+      window.dispatchEvent(new Event('amble-library-change'));
+    } else if (reconnect && !(await saveNow())) throw new Error('Sign back in to the original account to resume saving.');
   };
   const login = (register: boolean) => run(async () => {
     if (!window.PublicKeyCredential || !window.isSecureContext) throw new Error('Use a browser that supports passkeys on the live Amble site.');
@@ -113,13 +139,13 @@ export function AccountDialog() {
     } catch {
       throw new Error('Passkey sign-in was cancelled or unavailable. You can keep working as a guest.');
     }
-    await update('verify', JSON.stringify(credential));
+    await update('verify', JSON.stringify(credential), undefined, register);
   });
   const save = (id: string) => run(async () => {
     const game = id === current.id ? current : await loadGame(id);
     if (!game) throw new Error("Couldn't open that project.");
     const file = await new Response(new Blob([JSON.stringify(game)]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
-    if (file.size > 4_000_000) throw new Error('This game is too large for a cloud save. Use Save to your computer in More.');
+    if (file.size > 4_000_000) throw new Error('This game is too large for a backup.');
     await update('save', file);
     setNote('Saved a private copy of ' + game.title + '.');
   });
@@ -143,7 +169,7 @@ export function AccountDialog() {
             <strong>{account.name}</strong>
             <Key small disabled={busy} onClick={() => void run(async () => { await update('logout'); close(); })}>Log out</Key>
           </div>
-          <p>Save a private copy to your account. Later changes stay in this browser until you save another copy.</p>
+          <p>Your projects save automatically to your account. Save a copy to keep a separate backup.</p>
           <div className="account-list">
             {choices.map(g => (
               <div key={g.id} className="account-row">
@@ -153,7 +179,7 @@ export function AccountDialog() {
             ))}
           </div>
           <h3>In your account</h3>
-          <p>Opening a save adds a separate copy to this browser. Local copies stay here after logout.</p>
+          <p>Opening a backup creates a separate project.</p>
           <div className="account-list">
             {!account.backups.length && <p>No cloud saves yet.</p>}
             {account.backups.map(b => (
@@ -181,7 +207,11 @@ export function AccountDialog() {
             <Key kind="accent" disabled={busy} onClick={() => void login(false)}>Log in with a passkey</Key>
             <Key disabled={busy} onClick={() => void login(true)}>Create account</Key>
           </div>
-          <p>New here? Choose Create account to set up your first passkey. You can also keep your projects in this browser as a guest.</p>
+          <p>Guest projects save online. Clearing cookies loses guest access.</p>
+          {!home && <>
+            <p>Creating an account copies your current saved game into it.</p>
+            <label><input type="checkbox" checked={bring} onChange={event => setBring(event.target.checked)} /> Also copy this game when signing in to an existing account</label>
+          </>}
           <Key small disabled={busy} onClick={close}>Continue as guest</Key>
         </>
       )}

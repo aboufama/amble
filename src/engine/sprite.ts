@@ -1,3 +1,4 @@
+import { facingOf, type Facing } from '../project/facing';
 import type * as Phaser from 'phaser';
 import type { SoundHandle, PlayOptions } from './audio';
 import type { Coroutine, CoroutineOwner, TimerHandle } from './coroutines';
@@ -310,6 +311,9 @@ export class Sprite extends Entity {
   private _opacity = 1;
   private _tint: string | null = null;
   private _angle = 0;
+  private readonly _facing?: Facing;
+  private _lastX = 0;
+  private _lastY = 0;
   private _rotationStyle: 'all around' | 'left-right' | "don't rotate" = 'all around';
   private _animation: Coroutine | null = null;
   private _animationKey = '';
@@ -345,7 +349,15 @@ export class Sprite extends Entity {
     this._x = Number(init.x) || 0;
     this._y = Number(init.y) || 0;
     this._rotationStyle = init.rotationStyle ?? 'all around';
-    this._angle = normalizeDeg(init.direction);
+    this._facing = facingOf(init.facing);
+    this._lastX = this._x;
+    this._lastY = this._y;
+    this._angle = this._facing === 'none' ? 0 : normalizeDeg(init.direction);
+    if (this._facing === 'travel' || this._facing === 'aim') this._rotationStyle = 'all around';
+    if (this._facing === 'horizontal') {
+      this._rotationStyle = 'left-right';
+      this._flipX = Math.cos(this._angle * DEG) < -1e-6;
+    }
     this._size = init.size;
     this._visible = init.visible;
     this._layer = init.layerOrder;
@@ -974,7 +986,7 @@ export class Sprite extends Entity {
           this.moveTowards({ x: input.mouse.x, y: input.mouse.y }, v * this.game.dt);
           dx = this.x - before.x;
           dy = this.y - before.y;
-          if (dx && opts.face !== false) this.flipX = dx < 0;
+          if (dx && opts.face !== false && !this._facing) this.flipX = dx < 0;
         } else {
           dx = key('right', 'd') - key('left', 'a');
           dy = sideways ? 0 : key('up', 'w') - key('down', 's');
@@ -1000,7 +1012,7 @@ export class Sprite extends Entity {
           this.velocity.x = dx * v;
           // With gravity, up and down belong to jumping and falling.
           if (!falling) this.velocity.y = dy * v;
-          if (dx && opts.face !== false) this.flipX = dx < 0;
+          if (dx && opts.face !== false && !this._facing) this.flipX = dx < 0;
         }
         if (opts.stayOnStage) this.keepOnStage();
         const now = Boolean(dx || dy);
@@ -1189,7 +1201,7 @@ export class Sprite extends Entity {
 
   private _drawnFlipped(): boolean {
     let flip = this._flipX;
-    if (this._rotationStyle === 'left-right' && Math.cos(this._angle * DEG) < -1e-6) flip = !flip;
+    if (this._facing !== 'horizontal' && this._rotationStyle === 'left-right' && Math.cos(this._angle * DEG) < -1e-6) flip = !flip;
     return flip;
   }
 
@@ -1218,6 +1230,24 @@ export class Sprite extends Entity {
     if (this._body) {
       const kinematic = this._physicsOpts?.type === 'kinematic';
       this.game._physics.place(this._body, this._bodyCenter(), this._drawnAngle(), kinematic);
+    }
+  }
+
+  /** Face resolved displacement, including scripted movement. A blocked actor
+   * keeps its heading. Leave manual aim, decorative spin and old games alone. */
+  _faceMotion(): void {
+    if (this._facing !== 'horizontal' && this._facing !== 'travel') return;
+    const dx = this._x - this._lastX, dy = this._y - this._lastY;
+    this._lastX = this._x;
+    this._lastY = this._y;
+    if (!this._visible || Math.abs(dx) + Math.abs(dy) > 200) return;
+    if (this._facing === 'horizontal') {
+      if (Math.abs(dx) < 0.01) return;
+      this._angle = dx < 0 ? 180 : 0;
+      this.flipX = dx < 0;
+    } else if (dx * dx + dy * dy > 0.0001) {
+      const angle = Math.atan2(dy, dx) / DEG;
+      if (Math.abs(this._angle - angle) > 0.001) this.angle = angle;
     }
   }
 

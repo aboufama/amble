@@ -1,3 +1,4 @@
+import { facingSchema, type Facing } from '../project/facing';
 /** JSON schemas for Structured Outputs (strict mode: every property required, no extras). */
 import type { MapNote } from '../project/types';
 
@@ -51,7 +52,7 @@ export interface PiecesReply {
   /** Editing (a quick change): changes to code already written. */
   edits?: CodeEdit[];
   pieces: Array<{ id: string; code: string }>;
-  sprites: Array<{ name: string; description: string; x: number; y: number; size: number; direction: number; visible: boolean; code: string }>;
+  sprites: Array<{ name: string; description: string; x: number; y: number; size: number; direction: number; facing?: Facing; visible: boolean; code: string }>;
   assets: AssetRequest[];
   warnings: string[];
   /** Questions about words you had to guess at, each for one piece (shown on its block). */
@@ -94,7 +95,7 @@ export const PIECES_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['name', 'description', 'x', 'y', 'size', 'direction', 'visible', 'code'],
+        required: ['name', 'description', 'x', 'y', 'size', 'direction', 'facing', 'visible', 'code'],
         properties: {
           name: str(),
           description: str('What it is and what it does.'),
@@ -102,6 +103,7 @@ export const PIECES_SCHEMA = {
           y: num(),
           size: num('Percent, usually 100.'),
           direction: num('Angle in degrees, counter-clockwise (0 = facing right).'),
+          facing: facingSchema,
           visible: { type: 'boolean' },
           code: str('JavaScript: its whole class, `class <Name> extends Sprite { ... }`.'),
         },

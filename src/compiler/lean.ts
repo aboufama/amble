@@ -1,3 +1,4 @@
+import { facingSchema, type Facing } from '../project/facing';
 /**
  * The harness's "lean" reply for a new game (`lean`): one reply, as before, but it starts with a
  * compact cast list instead of a long asset list:
@@ -31,6 +32,7 @@ interface LeanCharacter {
   y: number;
   size: number;
   direction: number;
+  facing?: Facing;
   visible: boolean;
   /** 3D: meters tall, where it starts along z, and the moves its model needs besides idle and walk. */
   z?: number;
@@ -156,7 +158,7 @@ Another writer writes every cast member's class at the same time as you write th
 /** The plan the cast writer works from: the main reply's header, as text. */
 export function headerText(h: LeanHeader): string {
   const lines = [`Title: ${h.title ?? ''}`, `How to play: ${h.howToPlay ?? ''}`, '', '### The cast'];
-  for (const c of h.cast) lines.push(`- "${clean(c.name)}" (${Number(c.width) || 0} x ${Number(c.height) || 0}, starts at x=${c.x}, y=${c.y}, ${c.visible === false ? 'hidden' : 'visible'}): ${clean(c.description)} Costumes: ${(c.costumes ?? []).map((x) => `"${clean(x.name)}" (${clean(x.pose)})`).join(', ')}`);
+  for (const c of h.cast) lines.push(`- "${clean(c.name)}" (${Number(c.width) || 0} x ${Number(c.height) || 0}, starts at x=${c.x}, y=${c.y}${c.facing ? ", facing " + c.facing + ", angle " + c.direction : ""}, ${c.visible === false ? 'hidden' : 'visible'}): ${clean(c.description)} Costumes: ${(c.costumes ?? []).map((x) => `"${clean(x.name)}" (${clean(x.pose)})`).join(', ')}`);
   lines.push('', '### Backdrops', ...(h.backdrops ?? []).map((b) => `- "${clean(b.name)}": ${clean(b.looks)}`));
   lines.push('', '### Sounds', ...(h.sounds ?? []).map((x) => `- "${clean(x.name)}": ${clean(x.sound)}`));
   lines.push('', '### Contract', clean(h.contract));
@@ -205,7 +207,7 @@ export const LEAN_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['name', 'description', 'width', 'height', 'costumes', 'x', 'y', 'size', 'direction', 'visible'],
+        required: ['name', 'description', 'width', 'height', 'costumes', 'x', 'y', 'size', 'direction', 'facing', 'visible'],
         properties: {
           name: str('Also its class name: letters only, e.g. "Hen".'),
           description: str('One sentence: what it is, what it looks like, what it does.'),
@@ -215,7 +217,8 @@ export const LEAN_SCHEMA = {
           x: num(),
           y: num(),
           size: num(),
-          direction: num(),
+          direction: num('Starting angle in degrees, 0 right, 90 up, 180 left.'),
+          facing: facingSchema,
           visible: { type: 'boolean' },
         },
       },
@@ -380,7 +383,7 @@ export function fromLean(r: LeanReply): PiecesReply {
     title: r.title,
     howToPlay: r.howToPlay,
     pieces: r.pieces ?? [],
-    sprites: cast.map((c) => ({ name: clean(c.name), description: clean(c.description), x: c.x, y: Array.isArray(c.moves) ? 0 : c.y, size: Array.isArray(c.moves) ? 100 : c.size, direction: c.direction ?? 0, visible: c.visible, code: code.get(clean(c.name)) ?? '', ...(Array.isArray(c.moves) ? { z: Number(c.z) || 0, height: Number(c.height) || 1.2 } : {}) })),
+    sprites: cast.map((c) => ({ name: clean(c.name), description: clean(c.description), x: c.x, y: Array.isArray(c.moves) ? 0 : c.y, size: Array.isArray(c.moves) ? 100 : c.size, direction: c.direction ?? 0, facing: c.facing, visible: c.visible, code: code.get(clean(c.name)) ?? '', ...(Array.isArray(c.moves) ? { z: Number(c.z) || 0, height: Number(c.height) || 1.2 } : {}) })),
     assets: [...cast.flatMap(costumesOf), ...backdropsOf(r.backdrops), ...propsOf(r.props), ...soundsOf(r.sounds)],
     warnings: r.warnings ?? [],
     questions: r.questions ?? [],

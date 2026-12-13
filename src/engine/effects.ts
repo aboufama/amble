@@ -1,3 +1,5 @@
+import type { Sprite } from './sprite';
+import { TrailPath } from './trail';
 import type { ArtStyle } from '../project/styles';
 import { burstDefaults, drawParticle } from './particleArt';
 import type * as Phaser from 'phaser';
@@ -10,6 +12,9 @@ export interface BurstOptions {
   /** Defaults to the closest visible costume or backdrop. */
   color?: string | number;
   count?: number;
+  /** Cone in stage degrees. Omit direction for a radial burst. */
+  direction?: number;
+  spread?: number;
   /** Speed of the particles (pixels per second). */
   speed?: number;
   /** Particle size (pixels). */
@@ -23,7 +28,83 @@ export interface BurstOptions {
 // Generated trails and weather use this key directly. Phaser shares textures across scenes.
 export const DOT_TEXTURE = 'amble-dot';
 
+type TrailOptions = Pick<BurstOptions, 'color' | 'size' | 'speed' | 'lifetime' | 'gravity' | 'spread'> & {
+  spacing?: number;
+  offset?: number;
+};
+type Emitter = Phaser.GameObjects.Particles.ParticleEmitter;
+const limit = (n: number | undefined, fallback: number, min: number, max: number) =>
+  Number.isFinite(n) ? Math.max(min, Math.min(max, n!)) : fallback;
+
 export class Effects {
+  private readonly emitters = new Set<Emitter>();
+  private readonly trails = new Map<Sprite, { step: () => void; stop: () => void }>();
+
+  private room() {
+    let left = 300;
+    for (const e of this.emitters) left -= e.getAliveParticleCount();
+    return Math.max(0, left);
+  }
+
+  private retire(emitter: Emitter, life: number) {
+    this.scene.time.delayedCall(life * 1000 + 100, () => {
+      if (this.emitters.delete(emitter)) emitter.destroy();
+    });
+  }
+
+  /** One reusable world-space emitter per moving sprite. Old drops stay
+   * behind on turns. Repeated calls from update cannot leak emitters. */
+  trail(sprite: Sprite, opts: TrailOptions = {}) {
+    const active = this.trails.get(sprite);
+    if (active) return active;
+    if (sprite.destroyed || this.trails.size >= 32 || this.emitters.size >= 64) return { stop() {} };
+    const pixel = this.style === 'pixel';
+    const color = parseColor(opts.color ?? sprite.palette[0], 0xffffff);
+    const size = limit(opts.size, this.defaults.size * 0.65, 1, 64);
+    const life = limit(opts.lifetime, this.defaults.life, 0.04, 3);
+    const speed = limit(opts.speed, this.defaults.speed * 0.22, 0, 600);
+    const spread = limit(opts.spread, 32, 0, 360) * Math.PI / 180;
+    const spacing = limit(opts.spacing, Math.max(3, size * 0.7), 2, 120);
+    const offset = limit(opts.offset, 0, 0, 200);
+    const emitter = this.scene.add.particles(0, 0, this.texture(color), {
+      lifespan: life * 1000, speed: 0, emitting: false, maxParticles: 64,
+      scale: pixel ? Math.round(size) / 64 : { start: size / 64, end: size / 256 },
+      alpha: { start: 0.85, end: 0 }, tint: color, gravityY: opts.gravity ? 400 : 0,
+      blendMode: this.style === 'neon' ? 'ADD' : 'NORMAL',
+    });
+    this.emitters.add(emitter);
+    const visible = () => sprite.visible && sprite.opacity > 0;
+    const path = new TrailPath(sprite.x, sprite.y, visible(), spacing);
+    const emit = (x: number, y: number, nx: number, ny: number) => {
+      if (this.room() < 1) return;
+      const p = toWorld(x - nx * offset, y - ny * offset);
+      const drop = emitter.emitParticleAt(p.x, p.y, 1);
+      if (!drop) return;
+      const a = Math.atan2(ny, -nx) + (Math.random() - 0.5) * spread;
+      drop.velocityX = Math.cos(a) * speed;
+      drop.velocityY = Math.sin(a) * speed;
+    };
+    const handle = {
+      stop: () => {
+        if (this.trails.get(sprite) !== handle) return;
+        this.trails.delete(sprite);
+        this.retire(emitter, life);
+      },
+      step: () => {
+        if (sprite.destroyed) return handle.stop();
+        emitter.setDepth(sprite.layer - 0.01);
+        path.step(sprite.x, sprite.y, visible(), emit);
+      },
+    };
+    this.trails.set(sprite, handle);
+    return handle;
+  }
+
+  /** @internal Runs after contacts have resolved. */
+  tick() {
+    for (const trail of this.trails.values()) trail.step();
+  }
+
   private readonly inks = new Map<number, string>();
   private readonly defaults;
 
@@ -63,6 +144,9 @@ export class Effects {
   }
 
   dispose(): void {
+    this.trails.clear();
+    for (const emitter of this.emitters) emitter.destroy();
+    this.emitters.clear();
     for (const key of this.inks.values()) this.scene.textures.remove(key);
     this.inks.clear();
   }
@@ -132,20 +216,26 @@ export class Effects {
   burst(opts: BurstOptions = {}): void {
     const { x = 0, y = 0 } = opts;
     const now = this.scene.time.now;
+    const room = this.room();
+    if (!room || this.emitters.size >= 64) return;
     this.expire(now);
     this.recent.push({ x, y, at: now });
     const defaults = this.defaults;
-    const count = Math.max(1, Math.min(500, Math.round(opts.count ?? defaults.count)));
+    const count = Math.round(limit(opts.count, Math.min(room, defaults.count), 1, room));
+    const direction = limit(opts.direction, 0, -36000, 36000);
+    const half = limit(opts.spread, 60, 0, 360) / 2;
     const speed = opts.speed ?? defaults.speed;
     const size = opts.size ?? defaults.size;
-    const life = Math.max(0.05, opts.lifetime ?? defaults.life);
+    const life = limit(opts.lifetime, defaults.life, 0.05, 10);
     const requested = parseColor(opts.color, -1);
     const color = requested < 0 ? this.sample(x, y) : requested;
     const at = toWorld(x, y);
     const pixel = this.style === 'pixel';
     const emitter = this.scene.add.particles(at.x, at.y, this.texture(color), {
       speed: { min: speed * 0.4, max: speed },
-      angle: { min: 0, max: 360 },
+      angle: Number.isFinite(opts.direction)
+        ? (half ? { min: -direction - half, max: -direction + half } : -direction)
+        : { min: 0, max: 360 },
       lifespan: { min: life * 600, max: life * 1000 },
       scale: pixel ? Math.max(1, Math.round(size)) / 64 : { start: size / 64, end: (size / 64) * 0.5 },
       alpha: { start: 1, end: 0 },
@@ -157,6 +247,7 @@ export class Effects {
     });
     emitter.setDepth(1e9);
     emitter.explode(count);
-    this.scene.time.delayedCall(life * 1000 + 200, () => emitter.destroy());
+    this.emitters.add(emitter);
+    this.retire(emitter, life);
   }
 }

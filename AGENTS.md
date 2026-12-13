@@ -29,6 +29,7 @@ Keep individual examples in regression tests. Verify the original case, a differ
 | Repeated edits and earned outcomes | `src/compiler/quality.ts`, `pageContext.ts`, `pageSystems.ts`, `pageRanges.ts`, `gameCheck.ts` and `tests/pageGrowth.test.ts` |
 | Optional 3D stage and menu suggestions | `src/compiler/expansion.ts`, `src/project/expansions.ts`, `src/actions.ts`, `WishBox` in `StagePanel.tsx`. Test both decisions in `e2e/page.spec.ts`. |
 | World mode, sandbox and trials | `src/project/world.ts`, `src/player/package.ts`, `host.ts`, `pageFrame.ts`, `src/compiler/trial.ts` |
+| Autosave and versions | `src/project/cloud.ts`, `myGames.ts`, `versions.ts`, `server/library.ts`, `e2e/durability.spec.ts`. Keep project data off browser storage. `legacy.ts` is a read-only bridge. |
 | Login and private backups | `src/components/Account.tsx`, `api/account.ts`, `e2e/account.spec.ts` |
 | Session diagnostics and version history | `src/telemetry.ts`, `api/events.ts`, `src/project/traces.ts`, `src/project/versions.ts` |
 | First publication and privacy | `src/hub/visibility.ts`, `src/components/Visibility.tsx`, `src/components/IdeaBox.tsx` |

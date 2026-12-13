@@ -1,3 +1,4 @@
+import { facingOf } from '../project/facing';
 import { useEffect, useMemo, useState } from 'react';
 import { useStore } from '../store';
 import { useGameMap } from './useGameMap';
@@ -25,6 +26,8 @@ export function CharacterSheet() {
 
   if (!c) return null;
   const own = c.own && !c.world ? project.sprites.find((s) => s.id === c.id) : undefined;
+  const actor = !c.world && project.mode === '2d' && project.compiled?.runtime !== 'canvas'
+    ? own ?? project.compiled?.sprites.find(s => s.id === c.id) : undefined;
   const assets = (project.compiled?.assets ?? []).filter((a) => a.targetId === (c.world ? project.stage.id : c.id));
   const drawn = assets.filter((a) => a.kind === 'image') as CostumeAsset[];
   // The world's scenes: the backdrops its builds drew (else the stage's own).
@@ -60,6 +63,21 @@ export function CharacterSheet() {
           <Icon name="x" size={16} />
         </Key>
       </div>
+      {actor && <label className="sheet-facing">Facing
+        <select value={actor.facing ?? ''} onChange={event => {
+          const facing = facingOf(event.target.value);
+          useStore.getState().update(p => {
+            const target = p.sprites.find(s => s.id === actor.id) ?? p.compiled?.sprites.find(s => s.id === actor.id);
+            if (target) target.facing = facing;
+          });
+        }}>
+          <option value="">Use game code</option>
+          <option value="horizontal">Left or right</option>
+          <option value="travel">Direction of travel</option>
+          <option value="aim">Aim independently</option>
+          <option value="none">None</option>
+        </select>
+      </label>}
       {c.does.length > 0 && (
         <div className="sheet-chips">
           {c.does.map((d) => (

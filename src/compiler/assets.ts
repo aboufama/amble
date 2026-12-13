@@ -144,7 +144,7 @@ async function poseFrom(job: AssetJob, ctx: AssetContext, size: { width: number;
     });
     if (reply.redraw || !Array.isArray(reply.turns)) return null;
     const posed = poseSvg(from.svg, reply.turns);
-    return posed === from.svg ? null : sanitizeSvg(posed, size.width, size.height);
+    return posed === from.svg ? null : sanitizeSvg(posed, size.width, size.height, { costume: true });
   } catch (err) {
     if (ctx.signal?.aborted) throw err;
     return null;
@@ -179,7 +179,7 @@ async function makeSvgImage(job: AssetJob, ctx: AssetContext): Promise<CompiledA
     onText: sketcher([job], ctx),
   });
   // Pixel art keeps its hard edges whether or not the artist remembered to ask for them.
-  const svg = sanitizeSvg(reply.svg, size.width, size.height, { crispEdges: ctx.style.pixel });
+  const svg = sanitizeSvg(reply.svg, size.width, size.height, { crispEdges: ctx.style.pixel, costume: job.kind === 'costume' });
   return sketched(svgAsset(job, size, svg), job, ctx);
 }
 
@@ -219,7 +219,7 @@ export async function makeSvgSheet(jobs: AssetJob[], ctx: AssetContext): Promise
   const user = [
     `Game: ${ctx.gameTitle}`,
     `Sprite: ${first.targetName}`,
-    `Draw these ${jobs.length} costumes${style.words ? `, in the game's art style (${style.name})` : ''}. Draw the first one, then make each other one by copying it and changing only what its description asks (a leg forward, wings down, eyes closed): the same shapes, colours, line weight, size and position on the canvas, with the same viewBox, torso anchor and foot baseline for related poses, so the character doesn't flicker when the frames swap. A costume that is plainly something else (an explosion, a broken version) is drawn as asked, in the same style.`,
+    `Draw these ${jobs.length} costumes${style.words ? `, in the game's art style (${style.name})` : ''}. Draw the first one, then make each other one by copying it and changing only what its description asks (a leg forward, wings down, eyes closed): the same shapes, colours, line weight, size and position on the canvas, with the same viewBox, torso anchor and foot baseline for related poses, so the character doesn't flicker when the frames swap. Keep the same right-facing axis on every directional frame. Leave all transient effects to the engine.`,
     ...jobs.map((j, i) => `- "${j.name}": ${sizes[i].width} x ${sizes[i].height} px: ${j.description}`),
   ].join('\n') + picksLine(ctx);
   const reply = await chatJson<SvgSheetReply>(ctx.transport, {
@@ -241,7 +241,7 @@ export async function makeSvgSheet(jobs: AssetJob[], ctx: AssetContext): Promise
     const raw = byName.get(job.name) ?? (!String(at?.name ?? '').trim() ? at?.svg : undefined);
     if (!raw) return null;
     try {
-      return sketched(svgAsset(job, sizes[i], sanitizeSvg(raw, sizes[i].width, sizes[i].height, { crispEdges: ctx.style.pixel })), job, ctx);
+      return sketched(svgAsset(job, sizes[i], sanitizeSvg(raw, sizes[i].width, sizes[i].height, { crispEdges: ctx.style.pixel, costume: job.kind === 'costume' })), job, ctx);
     } catch {
       return null;
     }

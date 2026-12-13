@@ -1,5 +1,4 @@
 import { expect, test, type Page } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
 
 test.use({ storageState: { cookies: [], origins: [] }, reducedMotion: 'reduce' });
 
@@ -12,6 +11,7 @@ test.beforeEach(async ({ context }) => {
   await context.route('**/api/**', async route => {
     const url = new URL(route.request().url());
     if (url.pathname === '/api/account') {
+      if (url.searchParams.get('action') === 'library') return route.continue();
       if (url.searchParams.get('action') === 'logout') loggedIn = false;
       return route.fulfill({ json: loggedIn ? { name: 'Test User', backups: [], expires: Date.now() + 600_000 } : null });
     }
@@ -61,27 +61,28 @@ test('a stale save preserves both edits, including after another tab deletes a g
   await expect(page.locator('.my-game')).toHaveCount(1);
 });
 
-test('storage failure stays visible, permits a file download, and retries the actual edit', async ({ page }) => {
-  await saved(page);
-  await page.evaluate(() => {
-    const put = IDBObjectStore.prototype.put;
-    IDBObjectStore.prototype.put = function (value, key) {
-      if (String(key).startsWith('amble:game:') && !sessionStorage.getItem('resume-writes')) {
-        throw new DOMException('Storage full', 'QuotaExceededError');
-      }
-      return put.call(this, value, key);
-    };
+test('autosave and reload work when browser storage is full, with no project writes or downloads', async ({ page }) => {
+  await page.addInitScript(() => {
+    IDBObjectStore.prototype.put = IDBObjectStore.prototype.add = () => { throw new DOMException('Storage full', 'QuotaExceededError'); };
   });
+  await saved(page);
+  await page.reload();
+  await expect(title(page)).toHaveValue('Shared desktop');
+  expect(await page.evaluate(async () => (await indexedDB.databases()).map(d => d.name))).not.toContain('keyval-store');
+});
+
+test('online save failure stays visible and retries the actual edit without downloading it', async ({ page }) => {
+  await saved(page);
+  const path = '**/api/account?action=library&op=save*';
+  await page.route(path, route => route.fulfill({ status: 503, json: { error: 'Offline' } }));
   await rename(page, 'Unsaved revision');
   await expect(button(page, 'Retry save')).toBeVisible();
   await button(page, 'More').click();
   await page.getByRole('menuitem', { name: 'Make a copy' }).click();
   await expect(title(page)).toHaveValue('Unsaved revision');
   await page.waitForTimeout(6500); // Past the lifetime of ordinary toasts.
-  const download = page.waitForEvent('download');
-  await button(page, 'Download current file').click();
-  expect(JSON.parse(await readFile(await (await download).path(), 'utf8')).title).toBe('Unsaved revision');
-  await page.evaluate(() => sessionStorage.setItem('resume-writes', '1'));
+  await expect(button(page, 'Download current file')).toHaveCount(0);
+  await page.unroute(path);
   await button(page, 'Retry save').click();
   await expect(button(page, 'Retry save')).toHaveCount(0);
   await page.reload();
@@ -113,4 +114,59 @@ test('logout stops debug recording in both open tabs', async ({ page, context })
   await button(page, 'Log out').click();
   await expect(button(page, 'Log in to save')).toBeVisible();
   for (const tab of [page, other]) await expect(button(tab, 'Stop recording')).toHaveCount(0);
+});
+
+test('an older browser project transfers only on request and stays intact', async ({ page }) => {
+  await page.goto('/#home');
+  await expect(button(page, 'New project')).toBeVisible();
+  await page.evaluate(async () => {
+    const { newProject } = await import('/src/project/defaults.ts' as string);
+    const p = { ...newProject(), id: 'old-project', title: 'Early skiff' };
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open('keyval-store');
+      req.onupgradeneeded = () => req.result.createObjectStore('keyval');
+      req.onsuccess = () => {
+        const tx = req.result.transaction('keyval', 'readwrite');
+        tx.objectStore('keyval').put([ { id: p.id, title: p.title } ], 'amble:games');
+        tx.objectStore('keyval').put(p, 'amble:game:' + p.id);
+        tx.oncomplete = () => { req.result.close(); resolve(); };
+        tx.onerror = () => reject(tx.error);
+      };
+    });
+  });
+  await page.reload();
+  await page.getByText('Earlier projects on this device', { exact: false }).click();
+  await expect(card(page, 'Early skiff')).toHaveCount(0);
+  await button(page, 'Copy online · Early skiff').click();
+  await expect(title(page)).toHaveValue('Early skiff');
+  await rename(page, 'Cloud skiff');
+  await button(page, 'Back to your projects').click();
+  await expect(card(page, 'Cloud skiff')).toBeVisible();
+  await page.reload();
+  await page.getByText('Earlier projects on this device', { exact: false }).click();
+  await expect(button(page, 'Copy online · Early skiff')).toBeVisible();
+  await expect(card(page, 'Cloud skiff')).toBeVisible();
+});
+
+test('a project larger than one HTTP request round-trips through the online library', async ({ page }) => {
+  const parts: number[] = [];
+  page.on('request', r => {
+    if (r.url().includes('action=library&op=part')) parts.push(r.postDataBuffer()?.length ?? 0);
+  });
+  await page.goto('/#home');
+  await expect(button(page, 'New project')).toBeVisible();
+  const result = await page.evaluate(async () => {
+    const { newProject } = await import('/src/project/defaults.ts' as string);
+    const { saveGame, loadGame, deleteGame } = await import('/src/project/myGames.ts' as string);
+    const p = newProject();
+    // Incompressible bytes in a synthetic inline asset exercise multipart writes.
+    const bytes = Array.from({ length: 72 }, () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(60000))))).join('');
+    p.stage.costumes[0].dataUrl = 'data:image/png;base64,' + bytes;
+    await saveGame(p);
+    const saved = await loadGame(p.id);
+    await deleteGame(p.id);
+    return saved?.stage.costumes[0].dataUrl === p.stage.costumes[0].dataUrl;
+  });
+  expect(result).toBe(true);
+  expect(parts).toEqual([4_000_000]);
 });

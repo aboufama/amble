@@ -1,6 +1,7 @@
 import { track } from '../telemetry';
 import { GameConflict, gameLike, hasGame, saveGame } from './myGames';
-import { dropAllTraces } from './traces';
+import { CloudError } from './cloud';
+export type SaveIssue = 'storage' | 'conflict' | 'session' | 'size';
 import type { Project } from './types';
 
 /** Serializes immutable snapshots. A switch must wait for a successful write, including the retry. */
@@ -12,8 +13,8 @@ export class Autosave {
   private writing = Promise.resolve(true);
 
   private pendingWrites = 0;
-  private problem: 'conflict' | 'storage' | null = null;
-  constructor(private current: () => Project, private onFailure: (kind: 'storage' | 'conflict') => void,
+  private problem: SaveIssue | null = null;
+  constructor(private current: () => Project, private onFailure: (kind: SaveIssue) => void,
     private onRecovered: () => void = () => {}) {}
 
   unsaved() { return this.dirty || this.pendingWrites > 0 || !!this.problem; }
@@ -65,9 +66,9 @@ export class Autosave {
         try {
           await saveGame(project);
         } catch (e) {
-          if (e instanceof GameConflict) throw e;
+          if (e instanceof GameConflict || (e instanceof CloudError && e.status < 500)) throw e;
           track('save-retry');
-          await dropAllTraces().catch(() => undefined);
+          await new Promise(resolve => setTimeout(resolve, 350));
           await saveGame(project);
         }
         this.remember(project);
@@ -75,9 +76,11 @@ export class Autosave {
         return true;
       } catch (error) {
         console.warn('Saving the game failed', error);
-        this.dirty = true;
+        if (this.pendingWrites === 1) this.dirty = true;
         track('save-failed', Math.round(performance.now() - started), true);
-        this.problem = error instanceof GameConflict ? 'conflict' : 'storage';
+        this.problem = error instanceof GameConflict ? 'conflict'
+          : error instanceof CloudError && error.status === 401 ? 'session'
+          : error instanceof CloudError && error.status === 413 ? 'size' : 'storage';
         this.onFailure(this.problem);
         return false;
       }
@@ -89,7 +92,7 @@ export class Autosave {
     return this.writing;
   }
 
-  /** Capture edits made while IndexedDB was busy before replacing the editor's project. */
+  /** Capture edits made during a cloud save before replacing the editor's project. */
   async beforeSwitch(flush: () => void): Promise<boolean> {
     flush();
     const id = this.current().id;

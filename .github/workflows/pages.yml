@@ -37,6 +37,8 @@ jobs:
         run: |
           cd dist
           touch .nojekyll
+          # The generated branch has no package.json. Vercel reads config from the pushed branch.
+          printf '%s\n' '{"git":{"deploymentEnabled":{"gh-pages":false}}}' > vercel.json
           git init -q
           git checkout -q -b gh-pages
           git add -A

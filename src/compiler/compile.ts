@@ -1,3 +1,4 @@
+import { facingOf } from '../project/facing';
 import { asksForUI } from './gameUI';
 import { motionGuide, wantsPhysics, missingDynamics } from './motion2d';
 import { dialogueGuide } from './dialogue';
@@ -238,7 +239,7 @@ function applyEdits(reply: PiecesReply, edits: CodeEdit[], project: Project, rev
   const setSprite = (s: CompiledSprite, code: string) => {
     const x = reply.sprites.find((y) => String(y.name).trim() === s.name);
     if (x) x.code = code;
-    else reply.sprites.push({ name: s.name, description: s.description, x: s.x, y: s.y, size: s.size, direction: s.direction, visible: s.visible, code });
+    else reply.sprites.push({ name: s.name, description: s.description, x: s.x, y: s.y, size: s.size, direction: s.direction, facing: s.facing, visible: s.visible, code });
   };
   const missed: string[] = [];
   for (const e of edits) {
@@ -1139,6 +1140,7 @@ export async function compileProject(project: Project, options: CompileOptions):
       y: Number(s.y) || 0,
       size: Number(s.size) > 0 ? Number(s.size) : 100,
       direction: Number(s.direction) || 0,
+      ...(project.mode === '2d' ? { facing: facingOf(s.facing) ?? previous?.sprites.find(x => x.name === name)?.facing } : {}),
       visible: s.visible !== false,
       rotationStyle: 'all around',
       ...(project.mode === '3d' ? { z: Number((s as { z?: number }).z) || 0, height: Number((s as { height?: number }).height) || 1.2 } : {}),

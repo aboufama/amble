@@ -2928,3 +2928,19 @@ body,
   max-width: calc(100vw - 24px);
   width: max-content;
 }
+
+.sheet-facing {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.sheet-facing select {
+  font: inherit;
+  color: inherit;
+  padding: 3px 6px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  background: transparent;
+}

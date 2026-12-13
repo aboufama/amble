@@ -97,3 +97,41 @@ test('Phaser trial flags a duplicate movement step and accepts the corrected ver
   expect(result.broken[0]).toContain('Velocity applied twice on x');
   expect(result.fixed).toEqual([]);
 });
+
+test('Phaser turns moving artwork, emits along the path, and leaves no stream after a stop', async ({ page }) => {
+  await page.goto('/#home');
+  await expect(page.getByRole('region', { name: 'Home' })).toBeVisible();
+  const result = await page.evaluate(async () => {
+    const { newProject } = await import('/src/project/defaults.ts' as string);
+    const { trialRun } = await import('/src/compiler/trial.ts' as string);
+    const p = newProject(), hero = p.sprites[0];
+    hero.facing = 'travel';
+    const runSource = `class Sail extends Sprite {
+      start() {
+        this.velocity.y = 90;
+        this.wake = this.game.effects.trail(this, { spacing: 3, offset: 8, speed: 20, spread: 0, lifetime: 0.15 });
+        this.t = 0;
+      }
+      update(dt) {
+        this.t += dt;
+        if (this.t > 0.15 && !this.turned) {
+          if (Math.abs(this.angle - 90) > 1) throw Error("failed to face travel");
+          const emitters = this.game.scene.children.list.filter(c => c.type === 'ParticleEmitter');
+          if (!emitters.some(e => e.getAliveParticleCount() > 0)) throw Error("no wake");
+          this.turned = true;
+          this.velocity.set(-110, 0);
+        }
+        if (this.t > 0.35 && !this.stoppedWake) {
+          if (Math.abs(Math.abs(this.angle) - 180) > 1) throw Error("failed to turn");
+          this.stoppedWake = true;
+          this.wake.stop();
+          this.game.effects.burst({x: this.x, y: this.y, direction: 90, spread: 40, lifetime: 0.08});
+        }
+        if (this.t > 0.82 && this.game.scene.children.list.some(c => c.type === 'ParticleEmitter')) throw Error("leaked emitter");
+      }
+    }`;
+    p.compiled = { code: [{ targetId: hero.id, className: 'Sail', runSource }], sprites: [], assets: [] };
+    return await trialRun(p, 1.1);
+  });
+  expect(result).toEqual([]);
+});

@@ -41,7 +41,7 @@ this.hud(text) top left, this.hint(text) bottom center, this.burst(actor), this.
 
 function drawing(c: Character, pixel: boolean) {
   if (!c.name?.trim() || !Number.isFinite(c.width + c.height) || Math.min(c.width, c.height) < 1 || Math.max(c.width, c.height) > 180) throw new Error('Each drawing needs a name and a size up to 180px.');
-  return sanitizeSvg(c.svg, c.width, c.height, { crispEdges: pixel });
+  return sanitizeSvg(c.svg, c.width, c.height, { crispEdges: pixel, costume: true });
 }
 
 export function canvasGame(project: Project, reply: CanvasReply, plans: ReturnType<typeof planProject>, model: string): CompiledGame {
@@ -107,7 +107,7 @@ export async function buildCanvas(project: Project, plans: ReturnType<typeof pla
       },
     });
     const reply = await chatJson<CanvasReply>(transport, {
-      model: settings.model, system, user: [brief, previous && 'Previous game: ' + previous, ...problems].join('\n'),
+      model: settings.model, system, user: [brief, 'Draw only the physical subject on each sprite. Keep particles, speed lines, glow, wakes and exhaust separate in play.', previous && 'Previous game: ' + previous, ...problems].join('\n'),
       schemaName: 'amble_canvas', schema, signal: opts.signal, reasoningEffort: settings.reasoningEffort, kind: 'code', onText,
       onProgress: p => opts.onProgress?.({ stage: attempt ? 'repairing' : 'writing', message: attempt ? 'Fixing the game' : 'Making the game', chars: p.chars }),
     });

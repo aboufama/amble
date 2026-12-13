@@ -92,6 +92,7 @@ export function buildRunPackage(project: Project): RunPackage {
       ...(mode === '3d' && Number(height) > 0 ? { height: Number(height) } : {}),
       size: s.size,
       direction: s.direction,
+      ...(mode === '2d' && s.facing ? { facing: s.facing } : {}),
       visible: s.visible,
       rotationStyle: s.rotationStyle,
       layerOrder: layer,

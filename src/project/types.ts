@@ -1,3 +1,4 @@
+import type { Facing } from '../project/facing';
 import type { Dial } from '../blocks/spec';
 import type { RotationStyleName, WorldMode } from '../player/protocol';
 
@@ -71,6 +72,7 @@ export interface SpriteTarget extends TargetBase {
   size: number;
   /** Angle in degrees counter-clockwise (0 = right). */
   direction: number;
+  facing?: Facing;
   visible: boolean;
   rotationStyle: RotationStyleName;
 }
@@ -96,6 +98,7 @@ export interface CompiledSprite {
   y: number;
   size: number;
   direction: number;
+  facing?: Facing;
   visible: boolean;
   rotationStyle: RotationStyleName;
   /** 3D games: where it starts along z (x is across; meters), and how tall it is (meters). */

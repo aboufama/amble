@@ -196,6 +196,8 @@ const writeAttributes = (attrs: Array<[string, string]>) => attrs.map(([name, va
 const SVG_TOKEN = /<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<\?[\s\S]*?\?>|<![^>]*>|<\/([A-Za-z_][\w:.-]*)\s*>|<([A-Za-z_][\w:.-]*)((?:\s+[^\s=<>"'/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>=`/]+))?)*)\s*(\/?)>|([^<]+)|</g;
 
 export interface SanitizeOptions {
+  /** Only generated costumes. Imported art and scenery can contain effects. */
+  costume?: boolean;
   /** Pixel art: edges are drawn without smoothing (`shape-rendering="crispEdges"` on the root). */
   crispEdges?: boolean;
 }
@@ -235,7 +237,11 @@ export function sanitizeSvg(svg: string, width: number, height: number, opts: Sa
         continue;
       }
       // (A style sheet holds text, not elements.)
-      if (DROPPED_WHOLE.has(lower) || open[open.length - 1].kept === 'style') {
+      // Remove only explicitly named effect layers. Detached geometry can be
+      // intentional (eyes, propellers or an accessory), so never crop by area.
+      const effect = opts.costume && lower === 'g' &&
+        /(?:^|\s)id\s*=\s*["'](?:fx|vfx|particles?|exhaust(?:-plume)?|speed[-_ ]?lines|motion[-_ ]?trail|dust[-_ ]?cloud|engine[-_ ]?trail|wake|sparks)(?:[-_]?[0-9]+)?["']/i.test(attrText);
+      if (effect || DROPPED_WHOLE.has(lower) || open[open.length - 1].kept === 'style') {
         if (!selfClosing) dropping = 1;
         continue;
       }
